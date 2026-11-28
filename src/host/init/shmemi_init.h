@@ -31,6 +31,8 @@ int32_t aclshmemi_control_barrier_all();
 int32_t is_alloc_size_symmetric(size_t size);
 bool aclshmemi_user_buffer_heap_engine_supported(data_op_engine_type_t engine);
 
+shm::transport::UdmaQpConfig aclshmemi_make_udma_qp_config(
+    const shm::transport::UdmaQpConfig& preset, uint32_t count, bool shared_jetty);
 int32_t update_device_state(void);
 int32_t aclshmemx_instance_ctx_set_impl(uint64_t instance_id);
 // Resolve a null stream and enqueue quiet while the selected Host context is locked.

@@ -95,6 +95,7 @@ private:
     Result InitTransManager();
 
     void ReleaseResources();
+    int32_t UnReserveMemorySpaceLocked() noexcept;
     int32_t SetThreadAclDevice();
 
 private:

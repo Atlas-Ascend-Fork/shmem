@@ -520,6 +520,12 @@ Finalize barrier **只**保证：已进入 finalize 的全体 PE 在拆 Bootstra
 
 ---
 
+### 初始化失败后的重试
+
+所有参与 PE 完成本次失败退出后，再修正配置并约定新的引导参数。DEFAULT 实际使用 TCP 时，建议更换端点；非零实例的输入端口仍为 0，通过统一修改 `SHMEM_INSTANCE_PORT_RANGE` 更换端点。地址来自 UID 时（UNIQUEID 或 DEFAULT 回退），应重新生成并分发 UID。复用原端点前须确认旧服务和连接均已关闭，固定等待时长不能保证这一条件。
+
+---
+
 ## 十三、源码索引
 
 | 主题 | 路径 | 关键符号 |

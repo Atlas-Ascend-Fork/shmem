@@ -140,7 +140,7 @@ rank 0: 广播 uid                              // 库不负责广播
 |------|--------|
 | `ACLSHMEMX_INIT_WITH_DEFAULT` | 合法 `ip_port`，或 fallback 到 UID |
 | `ACLSHMEMX_INIT_WITH_UNIQUEID` | rank 0 生成 UID 并广播 |
-| `ACLSHMEMX_INIT_WITH_MPI` | `MPI_Comm*`（仅 `MPI_COMM_WORLD` / `MPI_COMM_SELF`）；`attr.my_pe`/`n_pes` 与 MPI rank/size 一致 |
+| `ACLSHMEMX_INIT_WITH_MPI` | 组内通信域的 `MPI_Comm*`（`MPI_COMM_WORLD`、`MPI_COMM_SELF` 或应用创建的子组）；`nullptr` 表示 `MPI_COMM_WORLD`。自定义通信域要求应用先初始化 MPI。域内全体成员须参与，`attr.my_pe`/`n_pes` 须与该通信域的 rank/size 一致。bootstrap 插件在集合操作前拒绝组间通信域 |
 
 Default/UID 走 `aclshmem_bootstrap_config_store.so`；MPI 走 `aclshmem_bootstrap_mpi.so`。
 
@@ -220,7 +220,7 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 同一进程可通过 `instance_id` 维护多套 SHMEM 上下文。多 instance 共享 `init_manager` 与 HYBM 全局初始化，各有独立堆与 Bootstrap 句柄。
 
 - `aclshmemi_instance_ctx_create`（仅 `instance_id != 0`）
-- `instance_id != 0` 且（`ip_port` 非空 **或** `comm_args == nullptr`）时调用 `aclshmemi_instance_port_selection`：URL 模板端口须为 **0**，按 `SHMEM_INSTANCE_PORT_RANGE` 填入 `start_port + instance_id`；纯 UID（`ip_port` 为空且 `comm_args` 有效）跳过
+- MPI bootstrap 跳过 TCP 选端口，包括 `comm_args == nullptr` 的情况。DEFAULT/UID bootstrap 在 `instance_id != 0` 且（`ip_port` 非空 **或** `comm_args == nullptr`）时调用 `aclshmemi_instance_port_selection`：URL 模板端口须为 **0**，按 `SHMEM_INSTANCE_PORT_RANGE` 填入 `start_port + instance_id`；纯 UID（`ip_port` 为空且 `comm_args` 有效）跳过
 - `aclshmemx_instance_ctx_set_impl` 切换 `g_state`、`g_boot_handle` 等
 
 详见 [multi_instance.md](multi_instance.md)。

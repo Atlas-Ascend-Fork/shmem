@@ -83,9 +83,10 @@ private:
     uint32_t mype_{0};
     uint32_t npes_{1};
 
-    static sdma_op_res_info_t op_res_info_;
-    static void* op_res_info_device_ptr_;
-    static std::vector<host_stream_info_t> streams_;
+    sdma_op_res_info_t op_res_info_{};
+    void* op_res_info_device_ptr_{nullptr};
+    std::vector<host_stream_info_t> streams_;
+    void* notify_arr_[ACLSHMEM_MAX_AIV_PER_NPU] = {};
 };
 } // namespace device
 } // namespace transport

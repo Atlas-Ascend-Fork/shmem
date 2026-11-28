@@ -520,6 +520,12 @@ The two sides have **mismatched barrier rounds** and cannot wait for each other.
 
 ---
 
+### Retrying after initialization failure
+
+After all participating PEs finish the failed attempt, correct the configuration and agree on new bootstrap inputs. If DEFAULT selected TCP, use a new endpoint; for a nonzero instance, keep the input port at zero and change SHMEM_INSTANCE_PORT_RANGE consistently on all PEs. For a UID endpoint (UNIQUEID or DEFAULT fallback), generate and distribute a new UID. Before reusing an endpoint, ensure the old service and connections have closed; a fixed delay does not guarantee this.
+
+---
+
 ## Chapter 13. Source code index
 
 | Topic | Path | Key symbols |

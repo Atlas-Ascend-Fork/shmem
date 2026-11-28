@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <utility>
 #include "shmemi_logger.h"
+#include "init/shmemi_init.h"
 
 namespace shm {
 namespace transport {
@@ -47,15 +48,21 @@ void CompositeTransportManager::CloseManagersReverse()
 
 Result CompositeTransportManager::OpenDevice(const TransportOptions& options)
 {
+    auto synchronize_status = [&](Result status) {
+        return options.rankCount > 1 ? aclshmemi_collective_status_gate(status, options.rankCount, &g_boot_handle) :
+                                       status;
+    };
     for (auto type : order_) {
         auto manager = managerFactory_(type);
-        if (manager == nullptr) {
+        auto ret = synchronize_status(manager == nullptr ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_SUCCESS);
+        if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("create transport manager failed, type: " << type);
             CloseManagersReverse();
-            return ACLSHMEM_NOT_SUPPORTED;
+            return ret;
         }
 
-        auto ret = manager->OpenDevice(options);
+        // All PEs must finish this backend before another backend can enter collectives.
+        ret = synchronize_status(manager->OpenDevice(options));
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("open transport manager failed, type: " << type << ", ret: " << ret);
             (void)manager->CloseDevice();

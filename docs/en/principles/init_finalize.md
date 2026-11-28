@@ -140,7 +140,7 @@ Each PE fills in `my_pe`, `n_pes`, and `local_mem_size` in `aclshmemx_init_attr_
 |------|--------|
 | `ACLSHMEMX_INIT_WITH_DEFAULT` | A valid `ip_port`, or fall back to UID |
 | `ACLSHMEMX_INIT_WITH_UNIQUEID` | rank 0 generates a UID and broadcasts it |
-| `ACLSHMEMX_INIT_WITH_MPI` | `MPI_Comm*`. If SHMEM initializes MPI itself (MPI is not yet initialized), only `MPI_COMM_WORLD` / `MPI_COMM_SELF` are accepted; if the application has already called `MPI_Init`, any valid communicator can be passed (it is duplicated internally). `attr.my_pe`/`n_pes` must match the MPI rank/size |
+| `ACLSHMEMX_INIT_WITH_MPI` | `MPI_Comm*` for an intracommunicator (`MPI_COMM_WORLD`, `MPI_COMM_SELF`, or an application-created subgroup); `nullptr` selects `MPI_COMM_WORLD`. Custom communicators require the application to initialize MPI. All members must participate, and `attr.my_pe`/`n_pes` must match the communicator rank/size. The bootstrap plugin rejects intercommunicators before bootstrap collectives |
 
 Default/UID uses `aclshmem_bootstrap_config_store.so`; MPI uses `aclshmem_bootstrap_mpi.so`.
 
@@ -220,7 +220,7 @@ The following subsections expand in the call order of Section 3.1.
 A single process can maintain multiple sets of SHMEM contexts through `instance_id`. Multiple instances share `init_manager` and HYBM global initialization, and each has an independent heap and Bootstrap handle.
 
 - `aclshmemi_instance_ctx_create` (only for `instance_id != 0`)
-- When `instance_id != 0` and (`ip_port` is not empty **or** `comm_args == nullptr`), call `aclshmemi_instance_port_selection`: the port in the URL template must be **0**, and fill in `start_port + instance_id` according to `SHMEM_INSTANCE_PORT_RANGE`; pure UID (where `ip_port` is empty and `comm_args` is valid) skips this step
+- MPI bootstrap skips TCP port selection, including when `comm_args == nullptr`. For DEFAULT/UID bootstrap, when `instance_id != 0` and (`ip_port` is not empty **or** `comm_args == nullptr`), call `aclshmemi_instance_port_selection`: the port in the URL template must be **0**, and fill in `start_port + instance_id` according to `SHMEM_INSTANCE_PORT_RANGE`; pure UID (where `ip_port` is empty and `comm_args` is valid) skips this step
 - `aclshmemx_instance_ctx_set_impl` switches `g_state`, `g_boot_handle`, and so on
 
 For details, see [multi_instance.md](multi_instance.md).

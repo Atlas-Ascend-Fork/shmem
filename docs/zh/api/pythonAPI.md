@@ -1497,7 +1497,7 @@
     |instance_id|[in]|实例 ID；仅接受 0 到 254 范围内的非 bool 整数|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-66. **aclshmemx_set_qp_num** — 配置数据操作引擎创建的 QP 数量。该配置为进程级配置，必须在 ACLSHMEM 初始化前调用，并且所有 PE 必须使用相同的参数。
+66. **aclshmemx_set_qp_num** — 在进程中没有已初始化实例时，为单个引擎设置后续初始化使用的默认数量。重复成功调用以最后一次为准；失败不修改预设。
 
     ```python
     def aclshmemx_set_qp_num(engine: OpEngineType, qp_num: int) -> int
@@ -1505,11 +1505,87 @@
 
     |参数/返回值|方向|含义|
     |-|-|-|
-    |engine|[in]|数据操作引擎。``OpEngineType.SDMA`` 的取值范围为 ``[1, min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU)]``，每个 QP 对应一个本地 device-only stream 且不绑定对端；``OpEngineType.UDMA`` 在 Ascend950 上可用，``OpEngineType.ROCE`` 要求 XSCALE 或 HNS_1825 后端|
-    |qp_num|[in]|SDMA 的取值范围为 ``[1, min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU)]``；UDMA 和 ROCE 的取值范围为 ``[1, ACLSHMEM_MAX_QP_NUM]``（当前最大值为 56），每个对端连接创建一个 QP 组|
-    |返回值|[out]|成功返回 ``0``；参数非法返回 ``ACLSHMEM_INVALID_VALUE``；引擎或当前配置不支持时返回 ``ACLSHMEM_NOT_SUPPORTED``|
+    |engine|输入|单个引擎：SDMA、UDMA 或 ROCE。UDMA 数据面要求 Ascend950，ROCE 数量配置要求 RDMA v2。|
+    |qp_num|输入|SDMA 请求创建 transport 时使用的本地设备流数，范围为 1 至设备向量核数与 72 的较小值。直接 UDMA 和 RDMA v2 请求每个对端的逻辑 QP 索引数，范围为 1 至 56。setter 不立即创建资源。|
+    |返回值|输出|成功返回 0；数量可转换为 `uint32_t` 但超出引擎范围时返回 `ACLSHMEM_INVALID_VALUE`；引擎、构建能力或实例状态不支持时返回 `ACLSHMEM_NOT_SUPPORTED`。|
 
-    配置在任一 ACLSHMEM 实例初始化后被冻结；最后一个实例 ``aclshmem_finalize`` 后，QP 数量重置为 1。启用 UDMA relay（``ACLSHMEM_RELAY_SUPPORT=ON``）时仅支持 ``qp_num == 1``，多 QP 配置会在初始化阶段返回 ``ACLSHMEM_NOT_SUPPORTED``。
+    绑定层接受 0 至 `2**32 - 1` 的数量整数。`-1`、`2**32` 等值会在调用原生 setter 前抛出 `TypeError`。三个 `RuntimeConfig` 数量属性赋值时采用相同转换规则；可表示的值会被保存，其引擎范围在初始化时校验。
+
+    使用数量字段时，请保留 `InitAttr().option_attr.version` 的默认值。已识别的历史版本（包括 0）会使整个 `runtime_config` 被忽略，数量使用进程预设；未知版本使初始化返回 `ACLSHMEM_INVALID_PARAM`。
+
+    `attributes.runtime_config` 的 `sdma_qp_num`、`udma_qp_num`、`rdma_qp_num` 默认均为 0，继承相应进程预设（初始为 1）。非零值只覆盖本实例，不改变预设，与 setter 调用和属性赋值的先后顺序无关。所有数量字段都参与校验，包括未启用引擎的字段；非 RDMA v2 构建要求 `rdma_qp_num=0`。越界报错，不自动缩减。通过 `option_attr.data_op_engine_type` 单独选择启用的引擎。各 PE 必须使用相同有效数量与引擎掩码。
+
+    任一实例初始化后，通过绑定参数转换的数量 setter 调用均返回 `ACLSHMEM_NOT_SUPPORTED`，包括 0、引擎范围外的数量和同值写入；超出 `uint32_t` 范围的整数仍先抛出 `TypeError`。没有存活实例时，受支持引擎的 setter 不接受 0，只有初始化属性中的 0 表示继承。新实例可通过自己的初始化参数覆盖数量。最后一个实例销毁后，各引擎进程预设恢复为 1。在 UDMA relay 构建中，启用 UDMA 的实例要求有效 UDMA 数量为 1，否则初始化返回 `ACLSHMEM_NOT_SUPPORTED`。
+
+    以下例子要求 Ascend950 直接 UDMA。每个 PE 先选择设备，并使用同一实例的 UID、本 PE rank、PE 总数和对称内存大小准备 `attributes`；所有 PE 按相同顺序初始化和销毁实例。
+
+    ```python
+    import shmem as ash
+
+    engine = ash.OpEngineType.UDMA
+    attributes.option_attr.data_op_engine_type = engine
+    attributes.runtime_config.udma_qp_num = 4
+    status = ash.aclshmemx_init_attr(ash.InitMode.UNIQUEID, attributes)
+    if status != 0:
+        raise RuntimeError(status)
+    try:
+        result = ash.aclshmemx_get_qp_num(engine)
+        if result != (0, 4):
+            raise RuntimeError(result)
+    finally:
+        status = ash.aclshmemx_finalize(attributes.instance_id)
+        if status != 0:
+            raise RuntimeError(status)
+    ```
+
+    `aclshmemx_get_qp_num(engine)` 返回 `(status, Q)`。当前 Host 上下文初始化前，Q 为进程预设；成功初始化后，为当前实例已启用引擎的成功配置数量，包括单 PE。SDMA 返回配置的本地流数，UDMA/ROCE 的逻辑索引范围为 `[0,Q)`。查询不报告特定 peer 的可达性或实际物理资源；单 PE 可以返回非零 Q 而不创建 transport。初始化后修改调用方属性不改变查询值。禁用引擎、MTE 和非 RDMA v2 的 ROCE 查询返回 `ACLSHMEM_NOT_SUPPORTED`；出错时不能使用 Q。
+
+    Host 当前上下文由 `aclshmemx_instance_ctx_set(id)` 选择，且为进程共享。多线程可切换实例时，调用方必须把上下文选择和依赖它的查询作为整体，与其他上下文切换操作共同串行化。新实例的零值字段继承进程预设，与当前查询结果无关。原生 C/C++ 的 `aclshmemx_init_attr_with_buffers` 采用相同数量规则，但保持自己的引擎支持范围；当前 Python 未绑定该入口。
+
+    **UDMA 网络层策略：** 仅适用于直接 UDMA 多链路构建，通过原生 C/C++ `aclshmemx_set_qp_net_layer` 配置；Python 顶层包未导出该 setter 和 `NetLayer`。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `ACLSHMEM_NET_LAYER_DEFAULT` 清除所有 q>=4 的显式条目。
+
+    **多实例示例：** 同样要求直接 UDMA；`a`、`b` 已分别准备各自实例的 UID、rank 和 PE 总数，各 PE 对同一实例使用相同有效配置。示例按单线程执行，不包含数据面通信验证。
+
+    ```python
+    ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    for attr, instance_id, requested in ((a, 1, 4), (b, 2, 0)):
+        attr.instance_id = instance_id
+        attr.option_attr.data_op_engine_type = ash.OpEngineType.UDMA
+        attr.runtime_config.udma_qp_num = requested
+        ret = ash.aclshmemx_init_attr(ash.InitMode.UNIQUEID, attr)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+    for instance_id, expected in ((1, 4), (2, 8), (1, 4)):
+        ret = ash.aclshmemx_instance_ctx_set(instance_id)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+        status, q = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+        if status != 0:
+            raise RuntimeError(status)
+        assert q == expected
+        status, _ = ash.aclshmemx_get_qp_num(ash.OpEngineType.SDMA)
+        assert status != 0  # 当前实例未启用 SDMA
+    ret = ash.aclshmemx_finalize(2)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    ret = ash.aclshmemx_instance_ctx_set(1)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    result = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+    if result != (0, 4):
+        raise RuntimeError(result)
+    ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
+    if ret == 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    ret = ash.aclshmemx_finalize(1)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    result = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+    if result != (0, 1):
+        raise RuntimeError(result)
+    ```
 
 67. **aclshmemx_set_attr_uniqueid_args** — 使用唯一 ID 参数填充 ``InitAttr``。
 
@@ -1821,6 +1897,7 @@
     |ip_port|[in]|通信服务器的 IP 和端口|
     |local_mem_size|[in]|当前 PE 分配的对称内存大小（字节）|
     |option_attr|[in]|``OptionalAttr`` 可选属性配置|
+    |runtime_config|[in]|`RuntimeConfig`：本实例三种数量请求及 UDMA shared-jetty 模式；数量默认 0 表示继承进程预设。|
     |instance_id|[in]|多实例 ID，绑定层仅接受 0 到 254 范围内的非 bool 整数，默认 0|
 
 5. **TeamConfig** 类 — Team 配置。

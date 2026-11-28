@@ -114,7 +114,7 @@ int32_t MemEntityDefault::ReserveMemorySpace(void** reservedMem) noexcept
     if (dramSegment_ != nullptr) {
         auto ret = dramSegment_->ReserveMemorySpace(&dramGva_);
         if (ret != ACLSHMEM_SUCCESS) {
-            UnReserveMemorySpace();
+            (void)UnReserveMemorySpaceLocked();
             SHM_LOG_ERROR("Failed to reserver DRAM memory space ret: " << ret);
             return ret;
         }
@@ -126,6 +126,11 @@ int32_t MemEntityDefault::ReserveMemorySpace(void** reservedMem) noexcept
 int32_t MemEntityDefault::UnReserveMemorySpace() noexcept
 {
     std::lock_guard<std::mutex> lock(mutex_);
+    return UnReserveMemorySpaceLocked();
+}
+
+int32_t MemEntityDefault::UnReserveMemorySpaceLocked() noexcept
+{
     if (!initialized) {
         SHM_LOG_INFO("the object is not initialized, please check whether Initialize is called.");
         return ACLSHMEM_NOT_INITED;

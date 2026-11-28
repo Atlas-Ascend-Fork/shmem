@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "composite_transport_manager.h"
+#include "init/shmemi_init.h"
 
 namespace shm {
 
@@ -211,6 +212,29 @@ TEST(CompositeTransportManagerTest, OpenDeviceFailureRollsBackOpenedManagersInRe
         state->events,
         (std::vector<std::string>{
             "create:1", "open:1", "create:0", "open:0", "create:2", "open:2", "close:2", "close:0", "close:1"}));
+}
+
+TEST(CompositeTransportManagerTest, PeerOpenFailureStopsBeforeNextBackend)
+{
+    auto state = std::make_shared<MockState>();
+    auto manager = MakeManager(state);
+    const auto original_allgather = g_boot_handle.allgather;
+    static int exchanges = 0;
+    exchanges = 0;
+    g_boot_handle.allgather = [](const void* send, void* recv, int bytes, aclshmemi_bootstrap_handle_t*) -> int {
+        EXPECT_EQ(bytes, sizeof(int32_t));
+        auto* statuses = static_cast<int32_t*>(recv);
+        statuses[0] = *static_cast<const int32_t*>(send);
+        statuses[1] = ++exchanges == 2 ? ACLSHMEM_INVALID_PARAM : ACLSHMEM_SUCCESS;
+        return ACLSHMEM_SUCCESS;
+    };
+    TransportOptions options{};
+    options.rankCount = 2;
+    const auto status = manager.OpenDevice(options);
+    g_boot_handle.allgather = original_allgather;
+    EXPECT_EQ(status, ACLSHMEM_INVALID_PARAM);
+    EXPECT_EQ(exchanges, 2);
+    EXPECT_EQ(state->events, (std::vector<std::string>{"create:1", "open:1", "close:1"}));
 }
 
 TEST(CompositeTransportManagerTest, RegisterFailureUnregistersAlreadyRegisteredManagersInReverseOrder)

@@ -151,6 +151,38 @@ if [[ -x "./bin/${TOPO_UT_TARGET}" ]]; then
     "./bin/${TOPO_UT_TARGET}" --gtest_output="xml:${TOPO_UT_TARGET}_detail.xml" --gtest_filter=${TEST_FILTER} || TOPO_UT_RC=$?
 fi
 
+# MPI bootstrap UT: 需要 2 个 PE、2 张卡以及可用的 mpiexec
+MPI_UT_RC=0
+MPI_UT_TARGET="aclshmem_mpi_unittest"
+if [[ -x "./bin/${MPI_UT_TARGET}" ]] && command -v mpiexec >/dev/null 2>&1 && [[ "$GNPU_NUM" -ge 2 ]]; then
+    # Each case finalizes MPI; a fresh process group is required for the next case.
+    if MPI_TEST_LIST=$("./bin/${MPI_UT_TARGET}" --gtest_list_tests --gtest_filter="${TEST_FILTER}"); then
+        MPI_TESTS=$(printf '%s\n' "$MPI_TEST_LIST" | awk '
+            /^[^[:space:]].*\.$/ { suite = $1; next }
+            /^[[:space:]]+[^[:space:]#]/ { if (suite != "") print suite $1 }
+        ')
+        while IFS= read -r MPI_TEST; do
+            [[ -n "$MPI_TEST" ]] || continue
+            MPI_REPORT="${MPI_UT_TARGET}_${MPI_TEST//./_}_detail.xml"
+            # Only rank 0 writes XML; other ranks must not overwrite its report.
+            OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+                SHMEM_UT_FIRST_DEVICE="$FIRST_NPU" \
+                mpiexec -n 2 bash -c '
+                    rank="${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-0}}"
+                    if [[ "$rank" == "0" ]]; then
+                        exec "$0" --gtest_output="xml:$1" --gtest_filter="$2"
+                    else
+                        exec "$0" --gtest_filter="$2"
+                    fi
+                ' "./bin/${MPI_UT_TARGET}" "$MPI_REPORT" "$MPI_TEST" </dev/null || MPI_UT_RC=$?
+        done <<< "$MPI_TESTS"
+    else
+        MPI_UT_RC=$?
+    fi
+elif [[ -x "./bin/${MPI_UT_TARGET}" ]]; then
+    echo "Skip ${MPI_UT_TARGET}: mpiexec or at least 2 devices is unavailable."
+fi
+
 # HBM 内存泄漏检查: UT 运行后再次采样并与基线对比, 检测到泄漏时最终退出码非 0
 HBM_RC=0
 bash "$PROJECT_ROOT/tests/unittest/scripts/hbm_leak_check.sh" after "$FIRST_NPU" "$GNPU_NUM" "$HBM_STATE_FILE" || HBM_RC=$?
@@ -195,5 +227,8 @@ if [ "$UT_RC" -ne 0 ]; then
 fi
 if [ "$TOPO_UT_RC" -ne 0 ]; then
     exit "$TOPO_UT_RC"
+fi
+if [ "$MPI_UT_RC" -ne 0 ]; then
+    exit "$MPI_UT_RC"
 fi
 exit "$HBM_RC"

@@ -181,20 +181,41 @@ typedef enum : uint32_t {
 
 /**
  * @struct aclshmem_runtime_config_t
- * @brief Process-level runtime configuration appended to aclshmemx_init_attr_t.
+ * @brief Runtime options for aclshmemx_init_attr_t.
  *
- * - aclshmem_config_state_t udma_shared_jetty: shared-jetty mode of the UDMA engine (Ascend950
- *   only). DEFAULT means "not specified" (library default until the first successful
- *   initialization, the frozen value afterwards); ENABLED requires the channel config APIs of the
- *   running libhcomm.so (otherwise initialization fails with ACLSHMEM_NOT_SUPPORTED).
- * - uint32_t reserved[15]: reserved for future ABI-compatible extensions. New consumers take slots
- *   in order, an all-zero word means "not specified", and unknown non-zero words are rejected.
+ * udma_shared_jetty selects the Ascend950 UDMA shared-jetty mode. DEFAULT uses
+ * the process default (initially disabled). The first successful initialization
+ * freezes the mode until the last instance is finalized. ENABLED requires channel
+ * configuration support in the loaded HCOMM runtime.
+ *
+ * The following fields request counts for this initialization. Zero inherits the
+ * corresponding process preset (initially 1). A nonzero value must be valid even
+ * when the corresponding engine is disabled. Select engines separately with
+ * option_attr.data_op_engine_type. Count overrides leave the process presets unchanged.
+ *
+ * - sdma_qp_num requests local streams when an SDMA transport is created. Valid
+ *   nonzero values are 1 through min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU).
+ * - udma_qp_num sets the number of logical QP indices per peer, from 1 through
+ *   ACLSHMEM_MAX_QP_NUM. An instance using UDMA relay requires an effective count of 1.
+ * - rdma_qp_num sets the number of logical ROCE QP indices per peer, from 1 through
+ *   ACLSHMEM_MAX_QP_NUM. A nonzero request requires an RDMA v2 build.
+ * - reserved is reserved for future extensions. Set every element to zero.
  */
 typedef struct aclshmem_runtime_config {
     aclshmem_config_state_t udma_shared_jetty = ACLSHMEM_CONFIG_DEFAULT;
-    uint32_t reserved[15] = {};
+    uint32_t sdma_qp_num = 0;
+    uint32_t udma_qp_num = 0;
+    uint32_t rdma_qp_num = 0;
+    uint32_t reserved[12] = {};
 } aclshmem_runtime_config_t;
 #define shmem_runtime_config_t aclshmem_runtime_config_t
+
+static_assert(sizeof(aclshmem_runtime_config_t) == 64, "Runtime config size must remain 64 bytes");
+static_assert(alignof(aclshmem_runtime_config_t) == 4, "Runtime config alignment must remain 4 bytes");
+static_assert(offsetof(aclshmem_runtime_config_t, sdma_qp_num) == 4, "SDMA count ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, udma_qp_num) == 8, "UDMA count ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_num) == 12, "RDMA count ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 16, "Runtime reserved ABI offset");
 
 /**
  * @struct aclshmemx_init_attr_t
@@ -211,7 +232,8 @@ typedef struct aclshmem_runtime_config {
  * - aclshmem_init_optional_attr_t option_attr: Optional Parameters.
  * - void *comm_args: Parameters required for communication during the bootstrap phase when initializing different
  * flags.
- * - aclshmem_runtime_config_t runtime_config: Process-level runtime configuration; see aclshmem_runtime_config_t.
+ * - aclshmem_runtime_config_t runtime_config: Shared mode and per-initialization QP counts; see
+ *   aclshmem_runtime_config_t.
  *   The attribute layout (whether runtime_config is read) is selected by option_attr.version, so callers must not
  *   overwrite option_attr wholesale and clobber the version written by the default member initializer.
  */

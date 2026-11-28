@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -133,48 +134,6 @@ std::map<uint32_t, aclshmem_instance_ctx*> aclshmem_ctx_domain = {{0, g_instance
 std::map<uint32_t, aclshmem_context*> aclshmem_resource_domain = {{0, new aclshmem_context(0)}};
 
 namespace {
-int32_t query_vector_core_count(uint32_t& aiv_count)
-{
-    aiv_count = 0;
-    int32_t device_id = -1;
-    auto ret = aclrtGetDevice(&device_id);
-    if (ret != ACL_SUCCESS) {
-        SHM_LOG_ERROR("aclrtGetDevice failed when initializing the core sync pool, ret=" << ret);
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    int64_t vector_core_num = 0;
-    const auto device_info_ret = aclrtGetDeviceInfo(device_id, ACL_DEV_ATTR_VECTOR_CORE_NUM, &vector_core_num);
-    if (device_info_ret != ACL_SUCCESS || vector_core_num <= 0) {
-        const int64_t device_info_value = vector_core_num;
-        int64_t capability_value = 0;
-        const auto capability_ret =
-            aclGetDeviceCapability(device_id, ACL_DEVICE_INFO_VECTOR_CORE_NUM, &capability_value);
-        if (capability_ret != ACL_SUCCESS || capability_value <= 0) {
-            SHM_LOG_ERROR(
-                "failed to query vector core count for core sync pool, device_id="
-                << device_id << ", aclrtGetDeviceInfo_ret=" << device_info_ret << ", aclrtGetDeviceInfo_value="
-                << device_info_value << ", aclGetDeviceCapability_ret=" << capability_ret
-                << ", aclGetDeviceCapability_value=" << capability_value);
-            return ACLSHMEM_INNER_ERROR;
-        }
-        SHM_LOG_WARN(
-            "aclrtGetDeviceInfo did not return a valid vector core count, device_id="
-            << device_id << ", ret=" << device_info_ret << ", value=" << device_info_value
-            << "; aclGetDeviceCapability succeeded, value=" << capability_value);
-        vector_core_num = capability_value;
-    }
-    if (vector_core_num > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
-        SHM_LOG_ERROR(
-            "invalid vector core count for core sync pool, device_id=" << device_id
-                                                                       << ", vector_core_num=" << vector_core_num);
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    aiv_count = static_cast<uint32_t>(vector_core_num);
-    SHM_LOG_INFO("initialize core sync pool for " << aiv_count << " AIVs");
-    return ACLSHMEM_SUCCESS;
-}
 
 bool aclshmemi_parse_port_strict(const std::string& port_str, uint16_t& port)
 {
@@ -213,7 +172,7 @@ static int32_t decode_runtime_config(const aclshmemx_init_attr_t* attributes, ac
                 << static_cast<uint32_t>(config.udma_shared_jetty));
             return ACLSHMEM_INVALID_PARAM;
         }
-        if (!std::all_of(config.reserved, config.reserved + 15, [](uint32_t value) { return value == 0; })) {
+        if (!std::all_of(config.reserved, config.reserved + 12, [](uint32_t value) { return value == 0; })) {
             SHM_LOG_ERROR("runtime_config.reserved must be all zero for unknown slots.");
             return ACLSHMEM_INVALID_PARAM;
         }
@@ -714,12 +673,10 @@ int32_t aclshmemi_collective_status_gate(int32_t local_status, int32_t npes, acl
     SHM_ASSERT_RETURN(boot_handle->allgather != nullptr, ACLSHMEM_INVALID_PARAM);
     SHM_ASSERT_RETURN(npes > 0 && npes <= ACLSHMEM_MAX_PES, ACLSHMEM_INVALID_PARAM);
 
-    std::vector<int32_t> all_status;
-    try {
-        all_status.resize(static_cast<size_t>(npes));
-    } catch (const std::bad_alloc&) {
-        return ACLSHMEM_MALLOC_FAILED;
-    }
+    // Reuse host storage without allocating on a PE before it joins the collective.
+    static std::mutex status_mutex;
+    static std::array<int32_t, ACLSHMEM_MAX_PES> all_status{};
+    std::lock_guard<std::mutex> status_lock(status_mutex);
     int32_t status =
         boot_handle->allgather(&local_status, all_status.data(), static_cast<int>(sizeof(local_status)), boot_handle);
     ACLSHMEM_CHECK_RET(status);
@@ -770,15 +727,20 @@ int aclshmemx_set_attr_uniqueid_args(
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
+static int32_t validate_qp_num_for_engine(
+    data_op_engine_type_t engine, uint32_t qp_num, uint32_t cached_vector_core_count = 0)
 {
-    std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
-    if (g_qp_config_frozen) {
-        SHM_LOG_ERROR("QP configuration cannot be changed while an ACLSHMEM instance is initialized.");
-        return ACLSHMEM_NOT_SUPPORTED;
-    }
     switch (engine) {
         case ACLSHMEM_DATA_OP_SDMA: {
+            if (cached_vector_core_count != 0) {
+                const uint32_t maximum = std::min<uint32_t>(cached_vector_core_count, ACLSHMEM_MAX_AIV_PER_NPU);
+                if (!is_valid_qp_num(qp_num, maximum)) {
+                    SHM_LOG_ERROR("invalid SDMA qp num: " << qp_num << ", supported range is [1, " << maximum << "]");
+                    return ACLSHMEM_INVALID_VALUE;
+                }
+                return ACLSHMEM_SUCCESS;
+            }
+            // Standalone setters retain their pre-init capability-query fallback semantics.
             int device_id = -1;
             int64_t vector_core_num = 0;
             (void)aclrtGetDevice(&device_id);
@@ -794,26 +756,86 @@ int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
                 SHM_LOG_ERROR("invalid SDMA qp num: " << qp_num << ", supported range is [1, " << max_qp_num << "]");
                 return ACLSHMEM_INVALID_VALUE;
             }
+            return ACLSHMEM_SUCCESS;
+        }
+        case ACLSHMEM_DATA_OP_ROCE:
+#if !defined(ACLSHMEM_RDMA_V2_SUPPORT)
+            SHM_LOG_WARN("ROCE QP count configuration requires RDMA v2 support.");
+            return ACLSHMEM_NOT_SUPPORTED;
+#else
+            [[fallthrough]];
+#endif
+        case ACLSHMEM_DATA_OP_UDMA:
+            if (!is_valid_qp_num(qp_num, ACLSHMEM_MAX_QP_NUM)) {
+                SHM_LOG_ERROR(
+                    "Invalid QP count " << qp_num << " for engine " << engine << ", supported range is [1, "
+                                        << ACLSHMEM_MAX_QP_NUM << "]");
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            return ACLSHMEM_SUCCESS;
+        default:
+            SHM_LOG_WARN("QP count configuration does not support engine " << engine);
+            return ACLSHMEM_NOT_SUPPORTED;
+    }
+}
+
+shm::transport::UdmaQpConfig aclshmemi_make_udma_qp_config(
+    const shm::transport::UdmaQpConfig& preset, uint32_t count, bool shared_jetty)
+{
+    auto config = preset;
+    config.qpNum = count;
+    config.sharedJettyEnabled = shared_jetty;
+    config.netLayerPolicy.erase(config.netLayerPolicy.lower_bound(count), config.netLayerPolicy.end());
+    return config;
+}
+
+struct RuntimeQpCounts {
+    uint32_t sdma = 1;
+    uint32_t udma = 1;
+    uint32_t rdma = 1;
+};
+
+static int32_t resolve_runtime_qp_counts(
+    const aclshmem_runtime_config_t& fixed, const RuntimeQpCounts& presets, RuntimeQpCounts& out, uint32_t aiv_count)
+{
+    out.sdma = fixed.sdma_qp_num != 0 ? fixed.sdma_qp_num : presets.sdma;
+    out.udma = fixed.udma_qp_num != 0 ? fixed.udma_qp_num : presets.udma;
+    out.rdma = fixed.rdma_qp_num != 0 ? fixed.rdma_qp_num : presets.rdma;
+    auto ret = validate_qp_num_for_engine(ACLSHMEM_DATA_OP_SDMA, out.sdma, aiv_count);
+    if (ret != ACLSHMEM_SUCCESS) {
+        return ret;
+    }
+    ret = validate_qp_num_for_engine(ACLSHMEM_DATA_OP_UDMA, out.udma);
+    if (ret != ACLSHMEM_SUCCESS) {
+        return ret;
+    }
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+    return validate_qp_num_for_engine(ACLSHMEM_DATA_OP_ROCE, out.rdma);
+#else
+    return fixed.rdma_qp_num != 0 ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_SUCCESS;
+#endif
+}
+
+int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
+{
+    std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
+    if (g_qp_config_frozen) {
+        SHM_LOG_ERROR("QP configuration cannot be changed while an ACLSHMEM instance is initialized.");
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    const auto validation = validate_qp_num_for_engine(engine, qp_num);
+    if (validation != ACLSHMEM_SUCCESS) {
+        return validation;
+    }
+    switch (engine) {
+        case ACLSHMEM_DATA_OP_SDMA: {
             g_sdma_qp_config.qpNum = qp_num;
             break;
         }
         case ACLSHMEM_DATA_OP_ROCE:
-#if !defined(ACLSHMEM_RDMA_V2_SUPPORT)
-            SHM_LOG_WARN("ROCE QP configuration requires the Ascend950 RDMA v2 backend");
-            return ACLSHMEM_NOT_SUPPORTED;
-#else
-            if (!is_valid_qp_num(qp_num, ACLSHMEM_MAX_QP_NUM)) {
-                SHM_LOG_ERROR("invalid ROCE qp num: " << qp_num);
-                return ACLSHMEM_INVALID_VALUE;
-            }
             g_rdma_qp_config.qpNum = qp_num;
             break;
-#endif
         case ACLSHMEM_DATA_OP_UDMA:
-            if (!is_valid_qp_num(qp_num, ACLSHMEM_MAX_QP_NUM)) {
-                SHM_LOG_ERROR("invalid UDMA qp num: " << qp_num);
-                return ACLSHMEM_INVALID_VALUE;
-            }
             if (!g_udma_qp_config.netLayerPolicy.empty() && g_udma_qp_config.netLayerPolicy.rbegin()->first >= qp_num) {
                 SHM_LOG_ERROR(
                     "UDMA qp num " << qp_num << " would invalidate configured QP index "
@@ -823,7 +845,6 @@ int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
             g_udma_qp_config.qpNum = qp_num;
             break;
         default:
-            SHM_LOG_WARN("QP count configuration does not support engine = " << engine);
             return ACLSHMEM_NOT_SUPPORTED;
     }
     SHM_LOG_INFO("set qp num success, engine=" << engine << ", qp_num=" << qp_num);
@@ -837,18 +858,24 @@ int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_t* qp_num)
         return ACLSHMEM_INVALID_VALUE;
     }
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
+    if (engine != ACLSHMEM_DATA_OP_SDMA && engine != ACLSHMEM_DATA_OP_UDMA && engine != ACLSHMEM_DATA_OP_ROCE) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+#if !defined(ACLSHMEM_RDMA_V2_SUPPORT)
+    if (engine == ACLSHMEM_DATA_OP_ROCE) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+#endif
+    if (g_state.is_aclshmem_initialized) {
+        return init_manager->get_qp_num(g_instance_ctx->id, engine, qp_num);
+    }
     switch (engine) {
         case ACLSHMEM_DATA_OP_SDMA:
             *qp_num = g_sdma_qp_config.qpNum;
             return ACLSHMEM_SUCCESS;
         case ACLSHMEM_DATA_OP_ROCE:
-#if !defined(ACLSHMEM_RDMA_V2_SUPPORT)
-            SHM_LOG_ERROR("Failed to get QP count: ROCE V2 support is not enabled.");
-            return ACLSHMEM_NOT_SUPPORTED;
-#else
             *qp_num = g_rdma_qp_config.qpNum;
             return ACLSHMEM_SUCCESS;
-#endif
         case ACLSHMEM_DATA_OP_UDMA:
             *qp_num = g_udma_qp_config.qpNum;
             return ACLSHMEM_SUCCESS;
@@ -1066,7 +1093,7 @@ static int32_t aclshmemi_instance_port_selection(aclshmemx_init_attr_t* attribut
     return ACLSHMEM_SUCCESS;
 }
 
-static int aclshmemi_instance_ctx_create(aclshmemx_init_attr_t* attributes)
+static int aclshmemi_instance_ctx_create(aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes)
 {
     uint64_t instance_id = attributes->instance_id;
     // Preserve the initialization range error before bootstrap or entity-ID narrowing.
@@ -1085,8 +1112,10 @@ static int aclshmemi_instance_ctx_create(aclshmemx_init_attr_t* attributes)
         return ACLSHMEM_SUCCESS;
     }
 
-    // aclshmem_instance port selection, if init with uid, skip
-    if (attributes->ip_port[0] != '\0' || attributes->comm_args == nullptr) {
+    // MPI communicators do not require a TCP endpoint; pure UID also skips selection.
+    const bool use_mpi =
+        (bootstrap_flags & ACLSHMEMX_INIT_WITH_UNIQUEID) == 0 && (bootstrap_flags & ACLSHMEMX_INIT_WITH_MPI) != 0;
+    if (!use_mpi && (attributes->ip_port[0] != '\0' || attributes->comm_args == nullptr)) {
         ACLSHMEM_CHECK_RET(aclshmemi_instance_port_selection(attributes));
     }
 
@@ -1216,6 +1245,49 @@ int aclshmemx_instance_ctx_set_impl(uint64_t instance_id)
     return ACLSHMEM_INNER_ERROR;
 }
 
+static int32_t query_vector_core_count(uint32_t& aiv_count)
+{
+    aiv_count = 0;
+    int32_t device_id = -1;
+    auto ret = aclrtGetDevice(&device_id);
+    if (ret != ACL_SUCCESS) {
+        SHM_LOG_ERROR("aclrtGetDevice failed when initializing the core sync pool, ret=" << ret);
+        return ACLSHMEM_INNER_ERROR;
+    }
+
+    int64_t vector_core_num = 0;
+    const auto device_info_ret = aclrtGetDeviceInfo(device_id, ACL_DEV_ATTR_VECTOR_CORE_NUM, &vector_core_num);
+    if (device_info_ret != ACL_SUCCESS || vector_core_num <= 0) {
+        const int64_t device_info_value = vector_core_num;
+        int64_t capability_value = 0;
+        const auto capability_ret =
+            aclGetDeviceCapability(device_id, ACL_DEVICE_INFO_VECTOR_CORE_NUM, &capability_value);
+        if (capability_ret != ACL_SUCCESS || capability_value <= 0) {
+            SHM_LOG_ERROR(
+                "failed to query vector core count for core sync pool, device_id="
+                << device_id << ", aclrtGetDeviceInfo_ret=" << device_info_ret << ", aclrtGetDeviceInfo_value="
+                << device_info_value << ", aclGetDeviceCapability_ret=" << capability_ret
+                << ", aclGetDeviceCapability_value=" << capability_value);
+            return ACLSHMEM_INNER_ERROR;
+        }
+        SHM_LOG_WARN(
+            "aclrtGetDeviceInfo did not return a valid vector core count, device_id="
+            << device_id << ", ret=" << device_info_ret << ", value=" << device_info_value
+            << "; aclGetDeviceCapability succeeded, value=" << capability_value);
+        vector_core_num = capability_value;
+    }
+    if (vector_core_num > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
+        SHM_LOG_ERROR(
+            "invalid vector core count for core sync pool, device_id=" << device_id
+                                                                       << ", vector_core_num=" << vector_core_num);
+        return ACLSHMEM_INNER_ERROR;
+    }
+
+    aiv_count = static_cast<uint32_t>(vector_core_num);
+    SHM_LOG_INFO("initialize core sync pool for " << aiv_count << " AIVs");
+    return ACLSHMEM_SUCCESS;
+}
+
 enum class InitHeapMode : uint8_t {
     DEFAULT_HEAP,
     USER_BUFFER_HEAP,
@@ -1227,20 +1299,36 @@ static int32_t aclshmemi_init_attr_impl(
 {
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
     SHM_ASSERT_RETURN(attributes != nullptr, ACLSHMEM_INVALID_PARAM);
+    // Port selection writes a resolved endpoint into the caller's prefix. Restore it on
+    // failure so correcting only the rejected configuration is sufficient for a retry.
+    char original_ip_port[ACLSHMEM_MAX_IP_PORT_LEN];
+    std::memcpy(original_ip_port, attributes->ip_port, sizeof(original_ip_port));
+    auto attr_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), [&](void*) {
+        std::memcpy(attributes->ip_port, original_ip_port, sizeof(original_ip_port));
+    });
     const bool use_user_buffer_heap = heap_mode == InitHeapMode::USER_BUFFER_HEAP;
     int32_t ret;
     uint64_t id = attributes->instance_id;
 
     // Multi-instance create ctx. Only install rollback for newly created
     // instances — re-init of an existing instance must not destroy it on failure.
+    const uint64_t previous_instance_id = g_instance_ctx->id;
     bool is_new_instance = (id != 0 && aclshmem_ctx_domain.find(id) == aclshmem_ctx_domain.end());
-    ACLSHMEM_CHECK_RET(aclshmemi_instance_ctx_create(attributes));
-    auto ctx_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), [id, is_new_instance](void*) {
+    ACLSHMEM_CHECK_RET(aclshmemi_instance_ctx_create(bootstrap_flags, attributes));
+    auto cleanup_context = [id, is_new_instance, previous_instance_id](void*) {
         if (is_new_instance) {
             (void)aclshmemi_instance_ctx_destroy(id);
         }
-    });
+        if (g_instance_ctx->id != previous_instance_id) {
+            (void)aclshmemx_instance_ctx_set_impl(previous_instance_id);
+        }
+    };
+    auto ctx_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), std::ref(cleanup_context));
     ACLSHMEM_CHECK_RET(aclshmemx_instance_ctx_set_impl(id));
+    // A rejected re-init must never install rollback for the live instance.
+    ACLSHMEM_CHECK_RET(
+        aclshmemx_init_status() != ACLSHMEM_STATUS_NOT_INITIALIZED,
+        "SHMEM has been initialized, do not call init interface repeatedly!", ACLSHMEM_INNER_ERROR);
 
     bool init_succeeded = false;
     bool bootstrap_initialized = false;
@@ -1248,6 +1336,7 @@ static int32_t aclshmemi_init_attr_impl(
     bool entity_bound = false;
     bool device_state_initialized = false;
     bool heap_reserved = false;
+    bool host_heap_started = false;
     auto init_abort_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), [&](void*) {
         if (init_succeeded) {
             return;
@@ -1256,6 +1345,9 @@ static int32_t aclshmemi_init_attr_impl(
         SHM_LOG_WARN("ACL SHMEM initialization failed; releasing partial resources without synchronization.");
         memory_manager_destroy();
         if (init_manager != nullptr && entity_bound) {
+            if (host_heap_started) {
+                (void)init_manager->release_heap(HOST_SIDE);
+            }
             if (heap_reserved) {
                 (void)init_manager->remove_heap();
             }
@@ -1266,7 +1358,7 @@ static int32_t aclshmemi_init_attr_impl(
             (void)init_manager->release_aclshmem_entity(id);
         }
         if (bootstrap_initialized) {
-            aclshmemi_bootstrap_finalize();
+            aclshmemi_bootstrap_abort();
         }
         if (backend_counted) {
             --g_init_manager_count;
@@ -1279,9 +1371,6 @@ static int32_t aclshmemi_init_attr_impl(
     });
 
     // config init
-    ACLSHMEM_CHECK_RET(
-        aclshmemx_init_status() != ACLSHMEM_STATUS_NOT_INITIALIZED,
-        "SHMEM has been initialized, do not call init interface repeatedly!", ACLSHMEM_INNER_ERROR);
     ACLSHMEM_CHECK_RET(aclshmemx_set_log_level(aclshmem_log::ERROR_LEVEL));
     ACLSHMEM_CHECK_RET(
         use_user_buffer_heap ? check_user_buffer_heap_attr(attributes) : check_attr(attributes),
@@ -1296,9 +1385,32 @@ static int32_t aclshmemi_init_attr_impl(
         apply_runtime_config(runtime_config_request, shared_jetty_effective),
         "Failed to apply the runtime configuration from the initialization attributes.");
 
-    // init bootstrap
+    RuntimeQpCounts counts;
+    const RuntimeQpCounts presets{g_sdma_qp_config.qpNum, g_udma_qp_config.qpNum, g_rdma_qp_config.qpNum};
+    uint32_t aiv_count = 0;
+    int32_t local_config_status = query_vector_core_count(aiv_count);
+    if (local_config_status == ACLSHMEM_SUCCESS) {
+        local_config_status = resolve_runtime_qp_counts(runtime_config_request, presets, counts, aiv_count);
+    }
+#ifdef ACLSHMEM_RELAY_SUPPORT
+    if (local_config_status == ACLSHMEM_SUCCESS &&
+        (attributes->option_attr.data_op_engine_type & ACLSHMEM_DATA_OP_UDMA) != 0 && counts.udma != 1) {
+        SHM_LOG_ERROR("UDMA relay requires effective Q=1, requested=" << counts.udma);
+        local_config_status = ACLSHMEM_NOT_SUPPORTED;
+    }
+#endif
+    // Every PE joins bootstrap even when its local count is invalid. No transport resources
+    // are created until the collective gate has accepted every PE's configuration.
     ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_init(bootstrap_flags, attributes));
     bootstrap_initialized = true;
+    if (attributes->my_pe != g_boot_handle.mype || attributes->n_pes != g_boot_handle.npes) {
+        SHM_LOG_ERROR("Initialization PE attributes do not match the bootstrap communication group.");
+        local_config_status = ACLSHMEM_INVALID_PARAM;
+    }
+    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(local_config_status, g_boot_handle.npes, &g_boot_handle));
+
+    auto udma_qp_config_for_entity =
+        aclshmemi_make_udma_qp_config(g_udma_qp_config, counts.udma, shared_jetty_effective);
 
     uint64_t heap_size = attributes->local_mem_size + ACLSHMEM_EXTRA_SIZE;
     uint64_t external_bytes = 0;
@@ -1341,11 +1453,9 @@ static int32_t aclshmemi_init_attr_impl(
 
     // aclshmem_entity init. The entity snapshot carries this attempt's effective mode, not the
     // still-unpublished process default.
-    shm::transport::UdmaQpConfig udma_qp_config_for_entity = g_udma_qp_config;
-    udma_qp_config_for_entity.sharedJettyEnabled = shared_jetty_effective;
     ACLSHMEM_CHECK_RET(init_manager->bind_aclshmem_entity(
-        attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity,
-        g_rdma_qp_config.qpNum, g_sdma_qp_config.qpNum));
+        attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity, counts.rdma,
+        counts.sdma));
     entity_bound = true;
     ACLSHMEM_CHECK_RET(init_manager->init_device_state());
     device_state_initialized = true;
@@ -1367,11 +1477,12 @@ static int32_t aclshmemi_init_attr_impl(
 
     if (check_support_d2h()) {
         // only reserve dramp heap, skip setup_heap for host dram, setup heap when malloc on host
-        ACLSHMEM_CHECK_RET(init_manager->reserve_heap(HOST_SIDE));
+        // Reserve can create an entity before failing to reserve its address space.
+        host_heap_started = true;
+        const int32_t host_reserve_status = init_manager->reserve_heap(HOST_SIDE);
+        ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(host_reserve_status, attributes->n_pes, &g_boot_handle));
     }
-    uint32_t aiv_count = 0;
-    const int32_t core_sync_config_status = query_vector_core_count(aiv_count);
-    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(core_sync_config_status, g_state.npes, &g_boot_handle));
+    // Reuse the same capability value already accepted by the configuration gate.
     ACLSHMEM_CHECK_RET(aclshmemi_signal_init());
     ACLSHMEM_CHECK_RET(aclshmemi_team_init(g_state.mype, g_state.npes, aiv_count));
     ACLSHMEM_CHECK_RET(aclshmemi_sync_init());
@@ -1394,6 +1505,7 @@ static int32_t aclshmemi_init_attr_impl(
         << static_cast<uint32_t>(runtime_config_request.udma_shared_jetty) << ", effective=" << shared_jetty_effective);
     g_qp_config_frozen = true;
     init_abort_guard.release();
+    attr_guard.release();
     ctx_guard.release();
     return ACLSHMEM_SUCCESS;
 }
@@ -1489,7 +1601,7 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
     // Synchronize all ranks before destroying the store, so that no rank
     // can start the next init while another rank's store is still alive.
     recordCleanupStatus(aclshmemi_control_barrier_all(), "finalize control barrier");
-    aclshmemi_bootstrap_finalize();
+    recordCleanupStatus(aclshmemi_bootstrap_finalize(), "finalize bootstrap");
 
     // Only when the process has no instance, release init_manager.
     g_init_manager_count--;

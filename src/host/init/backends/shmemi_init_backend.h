@@ -45,6 +45,7 @@ typedef struct entity_member {
     aclshmemi_bootstrap_handle_t* entity_boot_handle;
     aclshmem_device_host_state_t* entity_host_state;
     aclshmem_device_host_state_t* entity_device_state;
+    uint32_t enabled_engine_mask{0};
     uint32_t rdma_qp_num{1};
     uint32_t sdma_qp_num{1};
     shm::transport::UdmaQpConfig udma_qp_config{};
@@ -73,6 +74,7 @@ public:
         const shm::transport::UdmaQpConfig& udma_qp_config, uint32_t rdma_qp_num, uint32_t sdma_qp_num);
     void* get_buffer_ptr(const void* local_ptr);
     int release_aclshmem_entity(uint64_t instance_id);
+    int get_qp_num(uint64_t instance_id, data_op_engine_type_t engine, uint32_t* out);
     int get_qp_net_layer(
         uint64_t instance_id, data_op_engine_type_t engine, uint32_t peer, uint32_t qp_idx, uint32_t& net_layer);
 

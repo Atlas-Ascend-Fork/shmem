@@ -118,24 +118,26 @@ ACLSHMEM_HOST_API int aclshmemx_set_attr_uniqueid_args(
 #define shmem_set_attr_uniqueid_args aclshmemx_set_attr_uniqueid_args
 
 /**
- * @brief Configure the process-wide number of QPs created for a data operation engine.
+ * @brief Set the process-wide count preset for one data-operation engine.
  *
- * @note Valid ranges and resource scopes differ per engine:
- *       - SDMA: [1, min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU)]. SDMA creates local device-only
- *         streams, one per QP; the streams are not bound to a specific peer. SDMA defaults to one QP.
- *       - UDMA: [1, ACLSHMEM_MAX_QP_NUM], one QP group per peer connection; supported on Ascend950.
- *       - ROCE: [1, ACLSHMEM_MAX_QP_NUM], one QP group per peer connection; requires the Ascend950 XSCALE or
- *         HNS_1825 backend.
- *       Call this interface when no ACLSHMEM instance is initialized. The configuration remains
- *       frozen while any instance is alive. After the last instance is finalized, the QP counts of every
- *       engine (SDMA, UDMA and ROCE) are reset to 1 and can be configured again before the next
- *       initialization. The value must be identical on every PE; inconsistent values produce incompatible
- *       metadata layouts. This function is thread-safe within a process and is serialized with ACLSHMEM
- *       initialization and finalization.
+ * Call while no ACLSHMEM instance is initialized. Each engine starts with a preset of 1.
+ * A successful call replaces that engine's preset. A failed call leaves it unchanged.
+ * A zero count in runtime_config inherits the preset. A nonzero count applies only to
+ * that initialization. All participating PEs must agree on the effective counts and
+ * engine mask for the instance, even when they obtain the values from different sources.
  *
- * @param engine              [in] Data operation engine: SDMA, UDMA, or ROCE.
- * @param qp_num              [in] Number of QPs; see the per-engine ranges above.
- * @return ACLSHMEM_SUCCESS on success, otherwise an ACLSHMEM error code.
+ * @param[in] engine One of ACLSHMEM_DATA_OP_SDMA, ACLSHMEM_DATA_OP_UDMA or ACLSHMEM_DATA_OP_ROCE.
+ * @param[in] qp_num For SDMA, the requested number of device-local streams when a transport
+ *            is created, from 1 through min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU) at initialization.
+ *            For UDMA and ROCE, the number of logical QP indices per peer, from 1 through
+ *            ACLSHMEM_MAX_QP_NUM. UDMA relay initialization requires an effective count of 1.
+ *            ROCE count configuration requires an Ascend950 RDMA v2 build (XSCALE or HNS_1825).
+ * @note Lowering the UDMA preset requires clearing explicit network-layer entries outside
+ *       the new range first. While any instance is initialized, every setter call returns
+ *       ACLSHMEM_NOT_SUPPORTED, including a request for the existing value. Finalizing the
+ *       last instance resets all presets to 1. Calls are serialized with initialization and finalization.
+ * @return ACLSHMEM_SUCCESS on success, ACLSHMEM_INVALID_VALUE for an invalid count or a
+ *         conflicting UDMA policy index, or ACLSHMEM_NOT_SUPPORTED for an unsupported request.
  */
 ACLSHMEM_HOST_API int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num);
 
@@ -148,55 +150,36 @@ typedef enum : uint32_t {
 } aclshmemx_net_layer_t;
 
 /**
- * @brief Configure the process-wide topology netLayer policy for one QP.
+ * @brief Set or clear the process-wide UDMA routing policy for one logical QP.
  *
- * @note Call before ACLSHMEM initialization. The policy applies to peers in the same layer-0 network instance.
- *       Repeated calls for the same QP replace the previous value. Pass ACLSHMEM_NET_LAYER_DEFAULT to remove an
+ * Call before initializing any instance, with multi-link enabled. Set the UDMA count
+ * preset before configuring a policy for a higher index. Repeated calls replace the
+ * entry for that index. An index without an entry uses default route selection.
  *
- * explicit entry and restore default route selection for that QP. The first implementation supports UDMA
- * netLayer 0
- * and 1 when multi-link is enabled.
- *       Layer-0 CLOS routes are exposed as policy layer 1, together with layer-1 CLOS routes;
- *       policy layer 0 remains MESH. A same-domain CLOS-only peer has no policy layer-0 candidate.
- *       Before initialization, all participating PEs must use the same effective
- * configuration for this engine: multi-link mode, QP count, explicitly configured qp_idx set, and requested netLayer
- * for each configured QP. The policy is sparse; QPs without an explicit entry use default route selection. For
- * same-domain peers,
- *       an explicit entry selects the requested layer. Cross-domain peers ignore explicit layer
- * policies and use
- *       reachable CLOS candidates only because MESH routes are limited to the same layer-0 network
- * instance. Thus,
- *       the same QP is not required to resolve to the same actual netLayer for every peer.
- * The
- * policy is frozen while any ACLSHMEM instance is alive and remains available until the last instance is finalized.
- * Finalizing the last instance clears all explicit QP layer entries; configure the desired entries again before the
- * next initialization cycle.
+ * For peers in the same layer-0 network instance, layer 0 selects a direct MESH route
+ * and layer 1 selects a switched CLOS route (including layer-0 CLOS). A peer reachable
+ * only through CLOS has no MESH candidate. Across layer-0 network instances, explicit
+ * entries are ignored and route selection uses reachable CLOS candidates.
+ *
+ * All participating PEs must agree on multi-link mode, the effective UDMA count, and
+ * the indices and layers of effective explicit entries. A smaller instance count omits
+ * higher entries from that instance. They remain in the process policy. To lower the
+ * process count, first clear every entry outside the new range. Policies are frozen
+ * while any instance is initialized and cleared when the last instance is finalized.
  *
  * @code
- * // Execute the same effective configuration on every participating PE before initialization.
- * aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0);
- *
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
- * // Before initialization, an explicit
- * entry can be removed if this QP should use default route selection.
- *
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_DEFAULT);
- * // QP 1 has no explicit entry
- * and therefore uses default route selection.
- * aclshmemx_init_attr(...);
+ * // With multi-link enabled, use the same effective policy on each PE.
+ * int rc = aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
+ * if (rc == ACLSHMEM_SUCCESS) {
+ *     rc = aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
+ * }
+ * // Check rc before initializing the instance.
  * @endcode
  *
- * @param engine              [in] Data operation engine; currently only UDMA is supported.
- * @param qp_idx              [in] QP index in [0, configured QP count).
- * @param net_layer           [in] Effective network layer requested for this QP. Product topology interpretation
- *                              may map a raw topology-file layer to this public layer value. Use layer 0 for a
- *
- * same-domain direct MESH route and layer 1 for a switched CLOS route; layers 2 and 3
- * are reserved and are not
- * currently supported by this setter. Use
- *                              ACLSHMEM_NET_LAYER_DEFAULT to clear this QP's
- * explicit policy.
+ * @param[in] engine ACLSHMEM_DATA_OP_UDMA.
+ * @param[in] qp_idx Index in [0, current process UDMA count preset).
+ * @param[in] net_layer ACLSHMEM_NET_LAYER_0 or ACLSHMEM_NET_LAYER_1 to set a policy,
+ *            or ACLSHMEM_NET_LAYER_DEFAULT to clear it. Layers 2 and 3 are reserved.
  * @return ACLSHMEM_SUCCESS on success, otherwise an ACLSHMEM error code.
  */
 ACLSHMEM_HOST_API int aclshmemx_set_qp_net_layer(
@@ -217,11 +200,23 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_net_layer(
     data_op_engine_type_t engine, int peer, uint32_t qp_idx, aclshmemx_net_layer_t* net_layer);
 
 /**
- * @brief Query the process-wide QP count configured for a data operation engine.
+ * @brief Query the QP count for one engine in the current Host context.
  *
- * @param engine              [in] Data operation engine.
- * @param qp_num              [out] Configured QP count.
- * @return ACLSHMEM_SUCCESS on success, otherwise an ACLSHMEM error code.
+ * Before the current context is initialized, the result is the process preset for
+ * the engine. After successful initialization, the result is the effective count
+ * for that instance and engine, including in a single-PE instance. For SDMA it is
+ * the configured local stream count. For UDMA and ROCE, logical QP indices range
+ * from zero through count minus one. The result does not report physical resources
+ * created for a particular peer. Changing the caller's attributes after initialization
+ * leaves the result unchanged. A new instance with a zero count inherits the process preset.
+ *
+ * @note Host context selection is process-wide. If threads can switch instances,
+ *       serialize aclshmemx_instance_ctx_set() and the dependent query together.
+ * @param[in] engine One of ACLSHMEM_DATA_OP_SDMA, ACLSHMEM_DATA_OP_UDMA or ACLSHMEM_DATA_OP_ROCE.
+ * @param[out] qp_num Non-null output pointer. Use the value only on success.
+ * @return ACLSHMEM_SUCCESS on success, ACLSHMEM_INVALID_VALUE for a null output pointer,
+ *         or ACLSHMEM_NOT_SUPPORTED for an unsupported engine or an engine disabled in the
+ *         initialized instance. ROCE queries require RDMA v2.
  */
 ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_t* qp_num);
 
@@ -231,7 +226,13 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_
  *        if the self-created attr structure is incorrect, the initialization will fail.
  *        It is recommended to build the attributes by <b>aclshmemx_set_attr_uniqueid_args()</b>.
  *
- * @note attributes->runtime_config carries process-level runtime configuration.
+ * @note Select engines with attributes->option_attr.data_op_engine_type. For each engine,
+ *       a nonzero count in attributes->runtime_config requests that count for this instance.
+ *       Zero inherits the process preset set by aclshmemx_set_qp_num() (initially 1).
+ *       Counts are validated even for disabled engines. All PEs in the instance must agree
+ *       on the engine mask and effective counts, which remain fixed until finalization.
+ *       Per-instance requests leave the process presets unchanged. See aclshmemx_set_qp_num()
+ *       for the lifetime of those presets and aclshmem_runtime_config_t for each field's range.
  *       - udma_shared_jetty (tri-state, Ascend950 only): controls whether peers resolving to the same
  *         (local EID, qp slot) share one underlying jetty (one SQ/CQ ring and one queue state) on the UDMA
  *         engine; with a single QP this reduces to the same local EID.
@@ -247,14 +248,14 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_
  *         {0, 0x00010018, 0x00010078, 0x000100B8} are interpreted as the legacy 120-byte layout and
  *         runtime_config is ignored (all DEFAULT); unknown version values are rejected with
  *         ACLSHMEM_INVALID_PARAM.
- *       - The runtime configuration is process-wide: the first successful initialization freezes it;
- *         while any instance is initialized, a later initialization requesting a conflicting explicit
- *         value fails with ACLSHMEM_NOT_SUPPORTED; after the last instance is finalized it resets to
- *         the library defaults. The effective mode must be identical on every PE (explicit values must
- *         match; DEFAULT is always safe because it inherits the frozen mode); shared jetty widens the
- *         quiet/completion semantics to the whole sharing group, so inconsistent values across PEs
- *         produce incompatible behavior. Initialization and finalization are serialized by ACLSHMEM
- *         within a process.
+ *       - The effective shared-jetty mode is fixed for the process from the first
+ *   successful initialization until the last instance is finalized. During this
+ *   period, DEFAULT uses the frozen mode and a conflicting explicit request fails
+ *   with ACLSHMEM_NOT_SUPPORTED. All PEs in an instance must resolve to the same
+ *   mode. On first initialization, DEFAULT selects the local default (disabled).
+ *   With sharing enabled, quiet covers the operations associated with the shared
+ *   queue. See the serialization requirement below. Initialization and finalization
+ *   are serialized within each process.
  * @note Serialization constraint: while shared jetty is enabled, all operations that mutate the queue
  *       state of one sharing group -- every UDMA submission (put/get/atomic), quiet, and the in-path
  *       capacity polling, issued from any thread, stream, or core -- must be issued serially by the
@@ -262,6 +263,28 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_
  *       concurrency protection to the queue index advance, so intra-group concurrency safety is the
  *       caller's responsibility. See the shared jetty notes on aclshmemx_udma_quiet() for the matching
  *       device-side contract.
+ *
+ * @note With DEFAULT bootstrap, failed initialization does not provide session isolation for an
+ *       immediate retry on the same endpoint. All PEs must finish the failed attempt before retrying.
+ *       Use a new endpoint, or generate and distribute a new UID for UNIQUEID bootstrap. Reusing an
+ *       endpoint requires the application to ensure that the previous service and connections have
+ *       fully closed. A fixed delay alone does not guarantee this. For nonzero DEFAULT instances,
+ *       select a new SHMEM_INSTANCE_PORT_RANGE (the input port remains zero) to change the endpoint.
+ *
+ * @note With MPI bootstrap, each instance duplicates the communicator supplied through comm_args.
+ *       Only intracommunicators are supported, including MPI_COMM_WORLD, MPI_COMM_SELF and
+ *       application-created subgroups. The bootstrap plugin rejects intercommunicators before
+ *       bootstrap collectives. Custom communicators require the application to initialize MPI.
+ *       A null comm_args selects MPI_COMM_WORLD. All members must participate, and my_pe/n_pes
+ *       must match the supplied communicator's rank/size. If the application initialized MPI, it must
+ *       finalize MPI after all of its MPI-bootstrapped instances have been finalized.
+ *       If ACLSHMEM initialized MPI, finalizing the last live MPI-bootstrapped instance also
+ *       invokes MPI_Finalize. Coordinate this collective across the connected MPI processes
+ *       and use the thread that initialized MPI for this final call.
+ *       A failed attempt that has already initialized MPI leaves it active for retry. If the
+ *       application abandons the retry and has no live MPI-bootstrapped instance, it must call
+ *       MPI_Finalize collectively on the initializing thread before exit if MPI_Initialized
+ *       reports true and MPI_Finalized reports false.
  *
  * @param bootstrap_flags   [in] bootstrap_flags for init.
  * @param attributes        [in] Pointer to the user-defined attributes.
@@ -290,6 +313,10 @@ ACLSHMEM_HOST_API int aclshmemx_init_attr(aclshmemx_bootstrap_t bootstrap_flags,
  * @return Other ACLSHMEM error codes may report bootstrap, allocation, mapping, or initialization failures.
  * @note Execution domain: Host only. This blocking collective returns after all PEs publish a complete symmetric
  *       heap and all initialization control operations finish.
+ * @note This entry uses the same QP count resolution and validation as aclshmemx_init_attr().
+ *       Select the engines separately with option_attr.data_op_engine_type. For caller-mapped
+ *       buffers, supported engine masks are MTE, UDMA, or MTE | UDMA on Ascend950, and MTE
+ *       on other supported targets. A count field does not enable its engine.
  * @note Thread safety: Initialization and finalization are serialized by ACLSHMEM. Do not modify descriptors or
  *       their optional attributes while this function is executing.
  */

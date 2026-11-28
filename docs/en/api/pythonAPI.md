@@ -1428,13 +1428,91 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |instance_id|[in]|Instance ID; accepts only non-bool integers from 0 to 254|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-66. **aclshmemx_set_qp_num** — Configure the number of QPs created for a data operation engine before initialization.
+66. **aclshmemx_set_qp_num** — Set the process-wide default count for one engine while no instance is initialized. The latest successful call replaces the preset; a failed call leaves it unchanged.
 
     ```python
     def aclshmemx_set_qp_num(engine: OpEngineType, qp_num: int) -> int
     ```
 
-    The process-wide setting must be identical on every PE. SDMA accepts `[1, min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU)]` and creates local device-only streams that are not bound to a peer. UDMA and ROCE create one QP group per peer connection and accept `[1, ACLSHMEM_MAX_QP_NUM]` (currently 56); unsupported engines or backends return `ACLSHMEM_NOT_SUPPORTED`.
+    Choose SDMA, UDMA or ROCE. SDMA requests local device streams when a transport is created, from 1 through the smaller of the device vector-core count and 72. Direct UDMA on Ascend950 and ROCE with RDMA v2 request logical QP indices per peer, from 1 through 56. The setter creates no resources. It returns 0 on success, `ACLSHMEM_INVALID_VALUE` for a count representable as `uint32_t` but outside the engine range, or `ACLSHMEM_NOT_SUPPORTED` for an unsupported engine, build capability or instance state.
+
+    The binding accepts count integers from 0 through `2**32 - 1`. Values such as `-1` and `2**32` raise `TypeError` before the native setter is called. The same conversion applies when assigning the three `RuntimeConfig` count properties; representable values are stored, and their engine ranges are checked during initialization.
+
+    Keep the default `InitAttr().option_attr.version` to use these count fields. Recognized legacy versions, including zero, ignore the entire `runtime_config` and use process count presets; an unrecognized version makes initialization return `ACLSHMEM_INVALID_PARAM`.
+
+    `attributes.runtime_config.sdma_qp_num`, `udma_qp_num` and `rdma_qp_num` default to zero, inheriting their process presets (initially 1). A nonzero count overrides only this instance without changing its preset, regardless of setter/attribute assignment order. All count fields are validated, including those of disabled engines. A build without RDMA v2 requires `rdma_qp_num=0`. Invalid counts fail without automatic reduction. Select engines separately with `option_attr.data_op_engine_type`. All PEs must agree on effective counts and the engine mask.
+
+    While any instance is initialized, count setter calls that pass Python argument conversion return `ACLSHMEM_NOT_SUPPORTED`, including zero, counts outside the engine range, and same-value writes. Integers outside `uint32_t` still raise `TypeError` first. With no initialized instance, a supported engine setter rejects zero; zero means inheritance only in initialization attributes. New instances can override counts in their own attributes. Finalizing the last instance restores all presets to 1. A UDMA relay instance enabling UDMA requires an effective UDMA count of 1 or initialization returns `ACLSHMEM_NOT_SUPPORTED`.
+
+    This example requires direct UDMA on Ascend950. Each PE first selects its device and prepares `attributes` with the instance UID, its rank, the PE count and symmetric memory size. All PEs initialize and finalize in the same order.
+
+    ```python
+    import shmem as ash
+
+    engine = ash.OpEngineType.UDMA
+    attributes.option_attr.data_op_engine_type = engine
+    attributes.runtime_config.udma_qp_num = 4
+    status = ash.aclshmemx_init_attr(ash.InitMode.UNIQUEID, attributes)
+    if status != 0:
+        raise RuntimeError(status)
+    try:
+        result = ash.aclshmemx_get_qp_num(engine)
+        if result != (0, 4):
+            raise RuntimeError(result)
+    finally:
+        status = ash.aclshmemx_finalize(attributes.instance_id)
+        if status != 0:
+            raise RuntimeError(status)
+    ```
+
+    `aclshmemx_get_qp_num(engine)` returns `(status, Q)`. Before the current Host context is initialized, Q is the process preset. After successful initialization, it is that instance's successful count for an enabled engine, including single-PE instances. SDMA reports the configured local stream count; UDMA/ROCE indices range over `[0,Q)`. This is not a peer reachability or physical resource query: a single-PE instance can return a nonzero Q without creating transport resources. Changing caller attributes after initialization leaves the result unchanged. Disabled engines, MTE, and ROCE without RDMA v2 return `ACLSHMEM_NOT_SUPPORTED`. Do not use Q on error.
+
+    `aclshmemx_instance_ctx_set(id)` selects a process-wide Host context. If multiple threads can switch instances, externally serialize selection and the dependent query together with all other context-changing operations. A new instance's zero count inherits the process preset independently of this query. The native C/C++ `aclshmemx_init_attr_with_buffers` entry uses the same count rules with its own engine restrictions; Python does not currently expose that entry.
+
+    **UDMA network-layer policy:** this requires direct UDMA with multi-link and the native C/C++ `aclshmemx_set_qp_net_layer` API. Neither that setter nor `NetLayer` is exported by the top-level Python package. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `ACLSHMEM_NET_LAYER_DEFAULT`.
+
+    **Two live instances:** this also requires direct UDMA. Prepare `a` and `b` with their own UIDs, ranks and PE counts. All PEs agree on each instance's effective configuration. The example runs in one thread and does not verify data transfers.
+
+    ```python
+    ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    for attr, instance_id, requested in ((a, 1, 4), (b, 2, 0)):
+        attr.instance_id = instance_id
+        attr.option_attr.data_op_engine_type = ash.OpEngineType.UDMA
+        attr.runtime_config.udma_qp_num = requested
+        ret = ash.aclshmemx_init_attr(ash.InitMode.UNIQUEID, attr)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+    for instance_id, expected in ((1, 4), (2, 8), (1, 4)):
+        ret = ash.aclshmemx_instance_ctx_set(instance_id)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+        status, q = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+        if status != 0:
+            raise RuntimeError(status)
+        assert q == expected
+        status, _ = ash.aclshmemx_get_qp_num(ash.OpEngineType.SDMA)
+        assert status != 0  # SDMA is disabled in this instance.
+    ret = ash.aclshmemx_finalize(2)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    ret = ash.aclshmemx_instance_ctx_set(1)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    result = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+    if result != (0, 4):
+        raise RuntimeError(result)
+    ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
+    if ret == 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    ret = ash.aclshmemx_finalize(1)
+    if ret != 0:
+        raise RuntimeError(f"Unexpected API status: {ret}")
+    result = ash.aclshmemx_get_qp_num(ash.OpEngineType.UDMA)
+    if result != (0, 1):
+        raise RuntimeError(result)
+    ```
 
 67. **aclshmemx_set_attr_uniqueid_args** — Populate an `InitAttr` object from unique-ID initialization arguments.
 
@@ -1745,6 +1823,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |ip_port|[in]|IP address and port number of the communication server|
     |local_mem_size|[in]|Size of the symmetric memory allocated to the current PE, in bytes|
     |option_attr|[in]|`OptionalAttr` optional attribute configurations|
+    |runtime_config|[in]|`RuntimeConfig`: per-instance count requests and UDMA shared-jetty mode; zero counts inherit process presets.|
     |instance_id|[in]|Multi-instance ID; the binding accepts only non-bool integers from 0 to 254. The default is 0.|
 
 5. **TeamConfig** class — Team configurations

@@ -248,24 +248,46 @@ void DefineShmemAttr(py::module_& m)
         .value("ENABLED", ACLSHMEM_CONFIG_ENABLED);
 
     py::class_<aclshmem_runtime_config_t>(m, "RuntimeConfig", R"(
-Process-level runtime configuration carried by InitAttr.runtime_config.
+Runtime configuration carried by InitAttr.runtime_config.
+Keep the default InitAttr().option_attr.version to use this object. Recognized legacy versions,
+including zero, ignore the entire runtime_config and use process count presets. An unrecognized
+version makes initialization return ACLSHMEM_INVALID_PARAM.
+
+sdma_qp_num, udma_qp_num and rdma_qp_num request counts for this initialization.
+Zero inherits the process preset (initially 1); a positive value overrides it without changing it.
+SDMA requests local streams when transport resources are created (up to the device vector-core count or 72).
+Direct UDMA on Ascend950 and ROCE with RDMA v2 use logical QP indices per peer (up to 56).
+Nonzero ROCE input requires RDMA v2 even when ROCE is disabled. All count fields are validated;
+select engines separately in option_attr.data_op_engine_type. UDMA relay instances enabling UDMA require
+an effective UDMA count of 1. Counts are fixed for each instance until finalization.
+Count properties accept integers in [0, 2**32 - 1]; values outside this range raise TypeError
+on assignment. Representable values are checked against engine limits during initialization.
 
 udma_shared_jetty (ConfigState, Ascend950 only) controls whether peers resolving to the same
 (local EID, qp slot) share one underlying jetty; with a single QP this reduces to the same local
 EID. DEFAULT means "not specified in this call": it uses the library default (disabled) until the
 first successful initialization and inherits the frozen process-level value afterwards; ENABLED
 requires the channel config APIs of the running libhcomm.so -- on an older runtime, initialization
-fails with ACLSHMEM_NOT_SUPPORTED. The configuration is process-wide: the first successful
+fails with ACLSHMEM_NOT_SUPPORTED. The shared-jetty mode is process-wide: the first successful
 initialization freezes it, conflicting explicit values in later initializations fail with
 ACLSHMEM_NOT_SUPPORTED, and it resets after the last instance is finalized. The effective mode must
-be identical on every PE (explicit values must match; DEFAULT is always safe).
+be identical on every PE; on first initialization DEFAULT selects the local disabled mode.
 
 While shared jetty is enabled, all operations that mutate the queue state of one sharing group --
 every UDMA submission (put/get/atomic), quiet, and the in-path capacity polling -- must be issued
 serially by the caller; only operations on different jetties may run in parallel. The data path adds
 no concurrency protection to the queue index advance.)")
         .def(py::init([]() { return new aclshmem_runtime_config_t{}; }))
-        .def_readwrite("udma_shared_jetty", &aclshmem_runtime_config_t::udma_shared_jetty);
+        .def_readwrite("udma_shared_jetty", &aclshmem_runtime_config_t::udma_shared_jetty)
+        .def_readwrite(
+            "sdma_qp_num", &aclshmem_runtime_config_t::sdma_qp_num,
+            "Local stream count; 0 inherits the process preset.")
+        .def_readwrite(
+            "udma_qp_num", &aclshmem_runtime_config_t::udma_qp_num,
+            "Logical UDMA QP count; 0 inherits the process preset.")
+        .def_readwrite(
+            "rdma_qp_num", &aclshmem_runtime_config_t::rdma_qp_num,
+            "Logical ROCE QP count; 0 inherits, nonzero input requires RDMA v2.");
 
     py::enum_<aclshmemx_net_layer_t>(m, "NetLayer")
         .value("LAYER_0", ACLSHMEM_NET_LAYER_0)
@@ -510,12 +532,27 @@ Arguments:
     m.def(
         "aclshmemx_set_qp_num", &aclshmemx_set_qp_num, py::call_guard<py::gil_scoped_release>(), py::arg("engine"),
         py::arg("qp_num"), R"(
-Configure the number of QPs created for a data operation engine.
+Set the process QP count preset. A nonzero RuntimeConfig count in the current InitAttr layout
+overrides it for that initialization; keep the default option_attr.version.
 
-Valid ranges and scopes differ per engine: SDMA accepts [1, min(device vector-core count, 72)] and creates
-local device-only streams (not per peer); UDMA and ROCE accept [1, 32] QP groups per peer connection.
-This process-wide configuration must be set before ACLSHMEM initialization, must be identical on every PE,
-and is reset to 1 after the last instance is finalized.
+This setter stores a preset and does not create transport resources. SDMA requests local device-only streams
+when a transport is created, in [1, min(device vector-core count, 72)]. If the setter cannot query the
+device count before initialization, it checks only the limit of 72; initialization checks the target device.
+Direct UDMA on Ascend950 and ROCE
+with RDMA v2 accept [1, 56] logical QP indices per peer. UDMA relay initialization requires effective UDMA Q=1
+when UDMA is enabled.
+The binding accepts qp_num integers in [0, 2**32 - 1]; values outside this range raise TypeError
+before the native call. For converted arguments, a live initialized instance returns NOT_SUPPORTED before engine-range checks.
+With no initialized instance, unsupported engines/backends return NOT_SUPPORTED; supported engines
+reject zero and out-of-range counts with INVALID_VALUE. Zero means inheritance only in RuntimeConfig.
+Each engine has one process preset shared by all instances. Repeated successful setters replace it before
+initialization. Precedence is nonzero attr > latest successful setter > initial 1, regardless of assignment order.
+PEs in one instance must match effective counts and engine masks; their presets/sources may differ.
+Any live initialized instance freezes setters: even same-value writes return NOT_SUPPORTED. Attr overrides for
+other instances remain independent. Only the last instance's finalization unfreezes setters and resets presets to 1.
+Shrinking attr Q clips inherited high-index layer entries only in that instance; the process policy remains.
+Lowering the process UDMA preset requires clearing every explicit network-layer entry outside the new range
+with NetLayer.DEFAULT through the native binding first. Network-layer policy requires direct UDMA multi-link.
     )");
 
     m.def(
@@ -539,7 +576,27 @@ entry. Configure the QP count first, and call this function before ACLSHMEM init
             return py::make_tuple(status, qp_num);
         },
         py::arg("engine"), R"(
-Return ``(status, qp_num)`` for a data operation engine.
+Return ``(status, Q)`` for the current Host context selected by aclshmemx_instance_ctx_set(instance_id).
+Before that context is initialized, Q is the process preset. Afterwards it is the successful instance count;
+a disabled engine or MTE returns NOT_SUPPORTED. SDMA counts local streams; UDMA/ROCE count logical indices,
+including a single-PE instance where no transport resources are created. This is not a physical resource or
+per-peer reachability query. ROCE queries require RDMA v2. Do not use Q when status is nonzero.
+Host context selection is process-wide: serialize context selection and the dependent query together
+with all other context-changing calls when multiple threads use instances.
+A new instance's zero attr inherits the process preset, not this getter's current-instance result.
+
+For already initialized instances A=1 (Q=4) and B=2 (Q=8)::
+
+    for instance_id in (1, 2, 1):
+        ret = aclshmemx_instance_ctx_set(instance_id)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+        status, q = aclshmemx_get_qp_num(OpEngineType.UDMA)
+        if status != 0:
+            raise RuntimeError(status)
+        assert q == (8 if instance_id == 2 else 4)
+        status, _ = aclshmemx_get_qp_num(OpEngineType.MTE)
+        assert status != 0
     )");
 
     m.def(

@@ -41,3 +41,17 @@ else()
 endif()
 
 target_link_libraries(aclshmem_unittest PRIVATE ${UT_LIBRARIES} aclshmem_unittest_device gtest gmock gcov aclshmem_unittest_include shmem_utils)
+
+# MPI tests execute directly under mpiexec; they must not fork initialized MPI ranks.
+if(TARGET aclshmem_bootstrap_mpi)
+    find_package(MPI REQUIRED COMPONENTS CXX)
+    add_executable(aclshmem_mpi_unittest mpi/mpi_bootstrap_test.cpp)
+    target_include_directories(aclshmem_mpi_unittest PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/3rdparty/googletest/include)
+    target_link_directories(aclshmem_mpi_unittest PRIVATE ${PROJECT_SOURCE_DIR}/3rdparty/googletest/lib)
+    target_link_libraries(aclshmem_mpi_unittest PRIVATE shmem shmem_utils MPI::MPI_CXX gtest pthread)
+    add_dependencies(aclshmem_mpi_unittest aclshmem_bootstrap_mpi)
+else()
+    message(STATUS "MPI bootstrap plugin is not built; MPI bootstrap tests are unavailable")
+endif()

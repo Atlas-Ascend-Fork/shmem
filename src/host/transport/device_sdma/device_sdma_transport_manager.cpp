@@ -30,12 +30,9 @@ namespace shm {
 namespace transport {
 namespace device {
 
-sdma_op_res_info_t SdmaTransportManager::op_res_info_ = {};
-void* SdmaTransportManager::op_res_info_device_ptr_ = nullptr;
-std::vector<host_stream_info_t> SdmaTransportManager::streams_;
-
 Result SdmaTransportManager::OpenDevice(const TransportOptions& options)
 {
+    auto rollback = utils::make_scope_guard(this, [](SdmaTransportManager* manager) { manager->CloseDevice(); });
     mype_ = options.rankId;
     npes_ = options.rankCount;
 
@@ -64,7 +61,13 @@ Result SdmaTransportManager::OpenDevice(const TransportOptions& options)
         LaunchSdmaAicpuKernel(reinterpret_cast<uint64_t>(op_res_info_device_ptr_), op_res_info_.workspace_addr));
 
     SHM_LOG_DEBUG(mype_ << " init sdma success.");
+    // Publish non-owning handles together with the workspace used by device notify records.
+    g_state.sdma_workspace_addr = op_res_info_.workspace_addr;
+    for (size_t i = 0; i < ACLSHMEM_MAX_AIV_PER_NPU; ++i) {
+        g_state_host.notify_arr[i] = notify_arr_[i];
+    }
     inited_ = true;
+    rollback.release();
     return ACLSHMEM_SUCCESS;
 }
 
@@ -77,11 +80,11 @@ Result SdmaTransportManager::CreateNotifyIds(uint32_t channel_num)
 
     // 获取NotifyId存储区的起始地址
     uint32_t* notify_id_base = reinterpret_cast<uint32_t*>(
-        reinterpret_cast<uint8_t*>(g_state.sdma_workspace_addr) + ACLSHMEM_STARS_NOTIFY_ADDR_OFFSET);
+        reinterpret_cast<uint8_t*>(op_res_info_.workspace_addr) + ACLSHMEM_STARS_NOTIFY_ADDR_OFFSET);
     for (uint32_t i = 0; i < channel_num; i++) {
-        g_state_host.notify_arr[i] = nullptr;
-        ACLSHMEM_CHECK_RET(aclrtCreateNotify(&g_state_host.notify_arr[i], 0));
-        ACLSHMEM_CHECK_RET(aclrtGetNotifyId(g_state_host.notify_arr[i], &notify_ids[i]));
+        notify_arr_[i] = nullptr;
+        ACLSHMEM_CHECK_RET(aclrtCreateNotify(&notify_arr_[i], 0));
+        ACLSHMEM_CHECK_RET(aclrtGetNotifyId(notify_arr_[i], &notify_ids[i]));
     }
     ACLSHMEM_CHECK_RET(aclrtMemcpy(
         notify_id_base, channel_num * sizeof(uint32_t), notify_ids, channel_num * sizeof(uint32_t),
@@ -112,14 +115,12 @@ Result SdmaTransportManager::CreateStarsStreams(int32_t channel_num)
         int ret = aclrtStreamGetId(stream, &stream_id);
         if (ret != 0) {
             SHM_LOG_ERROR(mype_ << " get stream id " << i << " failed");
-            ACLSHMEM_CHECK_RET(aclrtDestroyStream(stream));
             return ACLSHMEM_INNER_ERROR;
         }
         uint32_t sq_id = 0;
         ret = DlRtApi::RtStreamGetSqid(stream, &sq_id);
         if (ret != 0) {
             SHM_LOG_ERROR(mype_ << " get sqid " << i << " failed");
-            ACLSHMEM_CHECK_RET(aclrtDestroyStream(stream));
             return ACLSHMEM_INNER_ERROR;
         }
         uint32_t cq_id = 0;
@@ -127,14 +128,12 @@ Result SdmaTransportManager::CreateStarsStreams(int32_t channel_num)
         ret = DlRtApi::RtStreamGetCqid(stream, &cq_id, &logic_cq_id);
         if (ret != 0) {
             SHM_LOG_ERROR(mype_ << " get cqid " << i << " failed");
-            ACLSHMEM_CHECK_RET(aclrtDestroyStream(stream));
             return ACLSHMEM_INNER_ERROR;
         }
         void* ctx = nullptr;
         ret = aclrtGetCurrentContext(&ctx);
         if (ret != 0) {
             SHM_LOG_ERROR(mype_ << " get context " << i << " failed");
-            ACLSHMEM_CHECK_RET(aclrtDestroyStream(stream));
             return ACLSHMEM_INNER_ERROR;
         }
         streams_[i].ctx_ = reinterpret_cast<uint64_t>(ctx);
@@ -155,8 +154,8 @@ Result SdmaTransportManager::MallocSdmaWorkspace(size_t workspace_size)
 {
     void* sdma_workspace;
     ACLSHMEM_CHECK_RET(aclrtMalloc(&sdma_workspace, workspace_size, ACL_MEM_MALLOC_HUGE_FIRST));
+    op_res_info_.workspace_addr = reinterpret_cast<uint64_t>(sdma_workspace);
     ACLSHMEM_CHECK_RET(aclrtMemset(sdma_workspace, workspace_size, 0, workspace_size));
-    g_state.sdma_workspace_addr = reinterpret_cast<uint64_t>(sdma_workspace);
     SHM_LOG_INFO(mype_ << " malloc sdma_workspace success.");
     return ACLSHMEM_SUCCESS;
 }
@@ -166,12 +165,11 @@ Result SdmaTransportManager::CopyHostOpResToDevice()
     void* streams_device_ptr = nullptr;
     size_t streams_size = streams_.size() * sizeof(host_stream_info_t);
     ACLSHMEM_CHECK_RET(aclrtMalloc(&streams_device_ptr, streams_size, ACL_MEM_MALLOC_HUGE_FIRST));
+    op_res_info_.streams_addr = reinterpret_cast<uint64_t>(streams_device_ptr);
     ACLSHMEM_CHECK_RET(
         aclrtMemcpy(streams_device_ptr, streams_size, streams_.data(), streams_size, ACL_MEMCPY_HOST_TO_DEVICE));
 
     op_res_info_.size = streams_.size();
-    op_res_info_.streams_addr = reinterpret_cast<uint64_t>(streams_device_ptr);
-    op_res_info_.workspace_addr = g_state.sdma_workspace_addr;
 
     size_t op_res_size = sizeof(op_res_info_);
     ACLSHMEM_CHECK_RET(aclrtMalloc(&op_res_info_device_ptr_, op_res_size, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -263,10 +261,6 @@ Result SdmaTransportManager::LaunchSdmaAicpuKernel(uint64_t streams_addr, uint64
 
 Result SdmaTransportManager::CloseDevice()
 {
-    if (!inited_) {
-        SHM_LOG_WARN(mype_ << " sdma not initialized");
-        return ACLSHMEM_SUCCESS;
-    }
     if (op_res_info_.streams_addr) {
         (void)aclrtFree(reinterpret_cast<void*>(op_res_info_.streams_addr));
         op_res_info_.streams_addr = 0;
@@ -276,6 +270,9 @@ Result SdmaTransportManager::CloseDevice()
         op_res_info_device_ptr_ = nullptr;
     }
     if (op_res_info_.workspace_addr) {
+        if (g_state.sdma_workspace_addr == op_res_info_.workspace_addr) {
+            g_state.sdma_workspace_addr = 0;
+        }
         (void)aclrtFree(reinterpret_cast<void*>(op_res_info_.workspace_addr));
     }
     for (auto& stream : streams_) {
@@ -284,9 +281,12 @@ Result SdmaTransportManager::CloseDevice()
         }
     }
     for (size_t i = 0; i < ACLSHMEM_MAX_AIV_PER_NPU; i++) {
-        if (g_state_host.notify_arr[i]) {
-            (void)aclrtDestroyNotify(g_state_host.notify_arr[i]);
-            g_state_host.notify_arr[i] = nullptr;
+        if (notify_arr_[i]) {
+            if (g_state_host.notify_arr[i] == notify_arr_[i]) {
+                g_state_host.notify_arr[i] = nullptr;
+            }
+            (void)aclrtDestroyNotify(notify_arr_[i]);
+            notify_arr_[i] = nullptr;
         }
     }
     streams_.clear();

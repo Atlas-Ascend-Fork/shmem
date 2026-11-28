@@ -969,13 +969,22 @@ void run_udma_qp_kernel(
 
 void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_mem_size, uint32_t qp_num)
 {
-    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, qp_num), ACLSHMEM_SUCCESS);
-
     const int device_id = rank_id % test_gnpu_num + test_first_npu;
     aclrtStream stream = nullptr;
-    if (test_udma_init(rank_id, n_ranks, local_mem_size, &stream) != 0) {
-        return;
-    }
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    // Deliberately use a different process preset to exercise the init override.
+    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 1), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attributes{};
+    ASSERT_EQ(test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes), ACLSHMEM_SUCCESS);
+    attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    attributes.runtime_config.udma_qp_num = qp_num;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
+    uint32_t effective_q = 0;
+    ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &effective_q), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(effective_q, qp_num);
     ASSERT_NE(stream, nullptr);
 
     const size_t data_size = static_cast<size_t>(qp_num) * UDMA_QP_TEST_SLICE_SIZE;
@@ -1033,7 +1042,10 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
 
 void run_udma_qp_data_path_test(uint32_t qp_num)
 {
-#if defined(ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME)
+#if defined(ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME) && defined(ACLSHMEM_SOC_950)
+    if (test_global_ranks < 2 || test_gnpu_num < 1) {
+        GTEST_SKIP() << "UDMA remote data path requires at least two participating PEs";
+    }
     const int process_count = test_gnpu_num;
     const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
     test_mutil_task(
@@ -1042,9 +1054,8 @@ void run_udma_qp_data_path_test(uint32_t qp_num)
         },
         local_mem_size, process_count);
 #else
-    std::cout << "[TEST] HCOMM ABI does not provide HcommChannelDesc::channelName; treating the " << qp_num
-              << "-QP UDMA data-path test as passed without execution." << std::endl;
-    SUCCEED();
+    GTEST_SKIP() << "UDMA QP data path requires Ascend950 and HCOMM headers providing HcommChannelDesc::channelName; "
+                 << qp_num << "-QP UDMA data path was not executed.";
 #endif
 }
 #endif

@@ -1,7 +1,11 @@
 /**
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * Licensed under the CANN Open Software License Agreement Version 2.0.
- * See LICENSE in the root of the software repository for details.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <algorithm>
 #include <map>
@@ -501,5 +505,32 @@ TEST_F(UdmaRouteTest, RejectsUnavailableNetLayerInvalidRankAndZeroCount)
     EXPECT_EQ(invalid.GetEidRoutes(1, 0, routes), ACLSHMEM_INVALID_VALUE);
     EXPECT_TRUE(routes.empty());
 }
+TEST_F(UdmaRouteTest, RuntimeCountsOnMeshOnly)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    for (uint32_t count : {4U, 8U}) {
+        Check({}, count, {0});
+    }
+}
+
+TEST_F(UdmaRouteTest, RuntimeCountsOnClosOnly)
+{
+    Add(NetType::Clos, "clos", 1, 11, 1, 1);
+    for (uint32_t count : {4U, 8U}) {
+        Check({}, count, {1});
+    }
+}
+
+TEST_F(UdmaRouteTest, RuntimeCountsAcrossDomains)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    Add(NetType::Clos, "clos", 1, 11, 1, 1);
+    endpoints[0][0].netInstanceId = "domain_a";
+    endpoints[1][0].netInstanceId = "domain_b";
+    for (uint32_t count : {4U, 8U}) {
+        Check({}, count, {1});
+    }
+}
+
 } // namespace
 } // namespace shm::transport

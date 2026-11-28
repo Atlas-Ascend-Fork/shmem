@@ -7,127 +7,145 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#include <cassert>
 #include <mpi.h>
-#include <cstdio>
 #include <cstdlib>
+#include <new>
 #include "host/shmem_host_def.h"
 #include "utils/shmemi_logger.h"
 #include "utils/shmemi_host_types.h"
 #include "init/bootstrap/shmemi_bootstrap.h"
 
-typedef struct {
-    MPI_Comm comm;
-    int mpi_initialized;
-} aclshmemi_bootstrap_mpi_state_t;
-static aclshmemi_bootstrap_mpi_state_t aclshmemi_bootstrap_mpi_state = {MPI_COMM_NULL, 0};
+namespace {
+struct MpiBootstrapState {
+    MPI_Comm comm = MPI_COMM_NULL;
+};
 
-static int aclshmemi_bootstrap_mpi_barrier(aclshmemi_bootstrap_handle_t *handle) {
-    int status = MPI_SUCCESS;
+// The MPI plugin is loaded with RTLD_NODELETE: ownership must survive a failed
+// initialization and the loader closing that attempt's reference to the plugin.
+bool owns_mpi = false;
+size_t live_communicators = 0;
 
-    status = MPI_Barrier(aclshmemi_bootstrap_mpi_state.comm);
-    ACLSHMEM_CHECK_RET(status);
+int FinalizeOwnedMpi()
+{
+    if (!owns_mpi || live_communicators != 0) {
+        return ACLSHMEM_SUCCESS;
+    }
+    int finalized = 0;
+    ACLSHMEM_CHECK_RET(MPI_Finalized(&finalized));
+    if (!finalized) {
+        ACLSHMEM_CHECK_RET(MPI_Finalize());
+    }
+    owns_mpi = false;
+    return ACLSHMEM_SUCCESS;
+}
 
+MPI_Comm GetCommunicator(aclshmemi_bootstrap_handle_t* handle)
+{
+    return static_cast<MpiBootstrapState*>(handle->bootstrap_state)->comm;
+}
+
+int ReleaseCommunicator(aclshmemi_bootstrap_handle_t* handle)
+{
+    auto* state = static_cast<MpiBootstrapState*>(handle->bootstrap_state);
+    if (state == nullptr) {
+        return ACLSHMEM_SUCCESS;
+    }
+    int finalized = 0;
+    int status = MPI_Finalized(&finalized);
+    if (status == MPI_SUCCESS) {
+        status = finalized ? ACLSHMEM_INNER_ERROR : MPI_Comm_free(&state->comm);
+    }
+    delete state;
+    handle->bootstrap_state = nullptr;
+    --live_communicators;
     return status;
 }
 
-static int aclshmemi_bootstrap_mpi_allgather(const void *sendbuf, void *recvbuf, int length,
-                                   aclshmemi_bootstrap_handle_t *handle) {
-    int status = MPI_SUCCESS;
+int MpiBarrier(aclshmemi_bootstrap_handle_t* handle) { return MPI_Barrier(GetCommunicator(handle)); }
 
-    status = MPI_Allgather(sendbuf, length, MPI_BYTE, recvbuf, length, MPI_BYTE, aclshmemi_bootstrap_mpi_state.comm);
-    ACLSHMEM_CHECK_RET(status);
-
-    return status;
+int MpiAllgather(const void* sendbuf, void* recvbuf, int length, aclshmemi_bootstrap_handle_t* handle)
+{
+    return MPI_Allgather(sendbuf, length, MPI_BYTE, recvbuf, length, MPI_BYTE, GetCommunicator(handle));
 }
 
-static int aclshmemi_bootstrap_mpi_alltoall(const void *sendbuf, void *recvbuf, int length,
-                                  aclshmemi_bootstrap_handle_t *handle) {
-    int status = MPI_SUCCESS;
-
-    status = MPI_Alltoall(sendbuf, length, MPI_BYTE, recvbuf, length, MPI_BYTE, aclshmemi_bootstrap_mpi_state.comm);
-    ACLSHMEM_CHECK_RET(status);
-
-    return status;
+int MpiAlltoall(const void* sendbuf, void* recvbuf, int length, aclshmemi_bootstrap_handle_t* handle)
+{
+    return MPI_Alltoall(sendbuf, length, MPI_BYTE, recvbuf, length, MPI_BYTE, GetCommunicator(handle));
 }
 
-static void aclshmemi_bootstrap_mpi_global_exit(int status, aclshmemi_bootstrap_handle_t *handle) {
-    int rc = MPI_SUCCESS;
-
-    rc = MPI_Abort(aclshmemi_bootstrap_mpi_state.comm, status);
-    if (rc != MPI_SUCCESS) {
-        exit(1);
+void MpiGlobalExit(int status, aclshmemi_bootstrap_handle_t* handle)
+{
+    if (MPI_Abort(GetCommunicator(handle), status) != MPI_SUCCESS) {
+        std::exit(1);
     }
 }
 
-static int aclshmemi_bootstrap_mpi_finalize(aclshmemi_bootstrap_handle_t *handle) {
-    int status = MPI_SUCCESS, finalized;
+int MpiFinalize(aclshmemi_bootstrap_handle_t* handle)
+{
+    const int status = ReleaseCommunicator(handle);
+    if (status == MPI_SUCCESS) {
+        return FinalizeOwnedMpi();
+    }
+    return status;
+}
+} // namespace
 
-    status = MPI_Finalized(&finalized);
-    ACLSHMEM_CHECK_RET(status);
+// Rollback is deliberately distinct from a successful instance's finalization:
+// freeing the attempt's communicator must not terminate MPI before a retry.
+int aclshmemi_bootstrap_plugin_abort(aclshmemi_bootstrap_handle_t* handle) { return ReleaseCommunicator(handle); }
 
+int aclshmemi_bootstrap_plugin_init(void* mpi_comm, aclshmemi_bootstrap_handle_t* handle)
+{
+    int initialized = 0, finalized = 0;
+    ACLSHMEM_CHECK_RET(MPI_Initialized(&initialized));
+    ACLSHMEM_CHECK_RET(MPI_Finalized(&finalized));
     if (finalized) {
-        if (aclshmemi_bootstrap_mpi_state.mpi_initialized) {
-            status = ACLSHMEM_INNER_ERROR;
-        } else {
-            status = 0;
-        }
-
+        SHM_LOG_ERROR("MPI has already been finalized; it cannot be reinitialized in this process.");
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    const MPI_Comm source = mpi_comm == nullptr ? MPI_COMM_WORLD : *static_cast<MPI_Comm*>(mpi_comm);
+    if (!initialized && source != MPI_COMM_WORLD && source != MPI_COMM_SELF) {
+        SHM_LOG_ERROR("A custom communicator requires MPI to be initialized by the application.");
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    if (!initialized) {
+        ACLSHMEM_CHECK_RET(MPI_Init(nullptr, nullptr));
+        owns_mpi = true;
+    }
+    int is_intercommunicator = 0;
+    ACLSHMEM_CHECK_RET(MPI_Comm_test_inter(source, &is_intercommunicator));
+    if (is_intercommunicator) {
+        SHM_LOG_ERROR("MPI bootstrap requires an intracommunicator; intercommunicators are not supported.");
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    auto* state = new (std::nothrow) MpiBootstrapState{};
+    const int local_allocation_failed = state == nullptr ? 1 : 0;
+    int allocation_failed = 0;
+    int status = MPI_Allreduce(&local_allocation_failed, &allocation_failed, 1, MPI_INT, MPI_MAX, source);
+    if (status != MPI_SUCCESS || allocation_failed != 0) {
+        delete state;
+        return status != MPI_SUCCESS ? status : ACLSHMEM_MALLOC_FAILED;
+    }
+    status = MPI_Comm_dup(source, &state->comm);
+    if (status != MPI_SUCCESS) {
+        delete state;
         return status;
     }
-
-    if (!finalized && aclshmemi_bootstrap_mpi_state.mpi_initialized) {
-        status = MPI_Comm_free(&aclshmemi_bootstrap_mpi_state.comm);
-        ACLSHMEM_CHECK_RET(status);
+    ++live_communicators;
+    handle->bootstrap_state = state;
+    status = MPI_Comm_rank(state->comm, &handle->mype);
+    if (status == MPI_SUCCESS) {
+        status = MPI_Comm_size(state->comm, &handle->npes);
     }
-
-    if (aclshmemi_bootstrap_mpi_state.mpi_initialized) MPI_Finalize();
-
-    return status;
-}
-
-int aclshmemi_bootstrap_plugin_init(void *mpi_comm, aclshmemi_bootstrap_handle_t *handle) {
-    int status = MPI_SUCCESS, initialized = 0, finalized = 0;
-    MPI_Comm src_comm;
-    if (NULL == mpi_comm)
-        src_comm = MPI_COMM_WORLD;
-    else
-        src_comm = *((MPI_Comm *)mpi_comm);
-    status = MPI_Initialized(&initialized);
-    ACLSHMEM_CHECK_RET(status);
-    status = MPI_Finalized(&finalized);
-    ACLSHMEM_CHECK_RET(status);
-    if (!initialized && !finalized) {
-        MPI_Init(NULL, NULL);
-        aclshmemi_bootstrap_mpi_state.mpi_initialized = 1;
-
-        if (src_comm != MPI_COMM_WORLD && src_comm != MPI_COMM_SELF) {
-            status = ACLSHMEM_INNER_ERROR;
-            if (aclshmemi_bootstrap_mpi_state.mpi_initialized) {
-                MPI_Finalize();
-                aclshmemi_bootstrap_mpi_state.mpi_initialized = 0;
-            } 
-        }
-    } else if (finalized) {
-        status = ACLSHMEM_INNER_ERROR;
-        if (aclshmemi_bootstrap_mpi_state.mpi_initialized) {
-            MPI_Finalize();
-            aclshmemi_bootstrap_mpi_state.mpi_initialized = 0;
-        }
+    if (status != MPI_SUCCESS) {
+        (void)ReleaseCommunicator(handle);
+        return status;
     }
-    status = MPI_Comm_dup(src_comm, &aclshmemi_bootstrap_mpi_state.comm);
-    ACLSHMEM_CHECK_RET(status);
-    status = MPI_Comm_rank(aclshmemi_bootstrap_mpi_state.comm, &handle->mype);
-    ACLSHMEM_CHECK_RET(status);
-    status = MPI_Comm_size(aclshmemi_bootstrap_mpi_state.comm, &handle->npes);
-    ACLSHMEM_CHECK_RET(status);
-    handle->allgather = aclshmemi_bootstrap_mpi_allgather;
-    handle->alltoall = aclshmemi_bootstrap_mpi_alltoall;
-    handle->barrier = aclshmemi_bootstrap_mpi_barrier;
-    handle->global_exit = aclshmemi_bootstrap_mpi_global_exit;
-    handle->finalize = aclshmemi_bootstrap_mpi_finalize;
-    handle->pre_init_ops = NULL;
-    handle->bootstrap_state = &aclshmemi_bootstrap_mpi_state.comm;
-    return status;
+    handle->allgather = MpiAllgather;
+    handle->alltoall = MpiAlltoall;
+    handle->barrier = MpiBarrier;
+    handle->global_exit = MpiGlobalExit;
+    handle->finalize = MpiFinalize;
+    handle->pre_init_ops = nullptr;
+    return ACLSHMEM_SUCCESS;
 }
-

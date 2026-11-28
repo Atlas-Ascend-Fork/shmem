@@ -12,7 +12,9 @@
 #include <cstring>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <sys/wait.h>
@@ -23,6 +25,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <algorithm>
+#include <chrono>
 #include <gtest/gtest.h>
 #include "shmemi_host_common.h"
 #include "utils/exception/shmem_exception_report.h"
@@ -46,6 +49,12 @@ static_assert(sizeof(aclshmem_init_optional_attr_t) == 24, "Unexpected init opti
 static_assert(sizeof(aclshmem_runtime_config_t) == 64, "Unexpected runtime config ABI change");
 static_assert(sizeof(aclshmemx_init_attr_t) == 184, "Unexpected init attr ABI change");
 static_assert(sizeof(aclshmemx_net_layer_t) == sizeof(uint32_t), "Unexpected netLayer ABI width");
+static_assert(alignof(aclshmem_runtime_config_t) == 4, "Unexpected runtime alignment");
+static_assert(offsetof(aclshmem_runtime_config_t, sdma_qp_num) == 4, "Unexpected SDMA count offset");
+static_assert(offsetof(aclshmem_runtime_config_t, udma_qp_num) == 8, "Unexpected UDMA count offset");
+static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_num) == 12, "Unexpected RDMA count offset");
+static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 16, "Unexpected reserved offset");
+static_assert(offsetof(aclshmemx_init_attr_t, runtime_config) == 120, "Unexpected runtime offset");
 
 void test_aclshmem_init(int rank_id, int n_ranks, uint64_t local_mem_size)
 {
@@ -74,6 +83,26 @@ void test_aclshmem_init(int rank_id, int n_ranks, uint64_t local_mem_size)
     EXPECT_EQ(aclFinalize(), 0);
 }
 
+std::string runtime_qp_local_endpoint(int rank)
+{
+    const std::string endpoint(test_global_ipport);
+    const auto launcher_port = std::stoul(endpoint.substr(endpoint.rfind(':') + 1));
+    // Keep local workers in the launcher's port range, with room for retry endpoints.
+    constexpr uint32_t first_port = 1025;
+    constexpr uint32_t port_count = 65536 - first_port;
+    const auto worker_offset = 2U * static_cast<uint32_t>(rank % test_gnpu_num);
+    const auto port = first_port + (launcher_port + port_count - first_port + worker_offset) % port_count;
+    return "tcp://127.0.0.1:" + std::to_string(port);
+}
+
+std::string runtime_qp_next_endpoint(const char* endpoint)
+{
+    const std::string url(endpoint);
+    const auto separator = url.rfind(':');
+    const auto port = std::stoul(url.substr(separator + 1));
+    return url.substr(0, separator + 1) + std::to_string(port == 65535 ? 1025 : port + 1);
+}
+
 void test_qp_reconfiguration_after_last_finalize(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
 {
     uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
@@ -91,14 +120,14 @@ void test_qp_reconfiguration_after_last_finalize(int rank_id, int /*n_ranks*/, u
     EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &configured_qp_num), ACLSHMEM_SUCCESS);
     EXPECT_EQ(configured_qp_num, 2U);
 #endif
-    test_set_attr(0, 1, local_mem_size, test_global_ipport, &attributes);
+    test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), &attributes);
     EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 4), ACLSHMEM_NOT_SUPPORTED);
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_NOT_SUPPORTED);
     EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
 
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 4), ACLSHMEM_SUCCESS);
-    test_set_attr(0, 1, local_mem_size, test_global_ipport, &attributes);
+    test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), &attributes);
     EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 2), ACLSHMEM_NOT_SUPPORTED);
     EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
@@ -339,13 +368,25 @@ void test_aclshmem_repeatedly_init(int rank_id, int n_ranks, uint64_t local_mem_
     EXPECT_EQ(aclInit(nullptr), 0);
     EXPECT_EQ(status = aclrtSetDevice(device_id), 0);
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
+    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_SDMA, 8), ACLSHMEM_SUCCESS);
     aclshmemx_init_attr_t attributes;
     test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes);
+    attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_SDMA;
+    attributes.runtime_config.sdma_qp_num = 4;
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
     EXPECT_EQ(status, ACLSHMEM_SUCCESS);
     test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes);
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
-    EXPECT_EQ(status, ACLSHMEM_INNER_ERROR);
+    ASSERT_EQ(status, ACLSHMEM_INNER_ERROR);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
+    uint32_t count = 0;
+    ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &count), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(count, 4U);
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &count), ACLSHMEM_NOT_SUPPORTED);
+    void* block = aclshmem_malloc(64);
+    ASSERT_NE(block, nullptr);
+    aclshmem_free(block);
+    aclshmem_barrier_all();
     status = aclshmem_finalize();
     EXPECT_EQ(status, ACLSHMEM_SUCCESS);
     sleep(2);
@@ -624,9 +665,376 @@ TEST(TestInitAPI, TestRuntimeConfigAttrVersionDefault)
 {
     aclshmemx_init_attr_t attr{};
     EXPECT_EQ(attr.option_attr.version, (2 << 16) + 184);
+    EXPECT_EQ(attr.runtime_config.sdma_qp_num, 0U);
+    EXPECT_EQ(attr.runtime_config.udma_qp_num, 0U);
+    EXPECT_EQ(attr.runtime_config.rdma_qp_num, 0U);
     EXPECT_EQ(attr.runtime_config.udma_shared_jetty, ACLSHMEM_CONFIG_DEFAULT);
     EXPECT_TRUE(std::all_of(
-        attr.runtime_config.reserved, attr.runtime_config.reserved + 15, [](uint32_t value) { return value == 0; }));
+        attr.runtime_config.reserved, attr.runtime_config.reserved + 12, [](uint32_t value) { return value == 0; }));
+}
+
+void test_runtime_qp_count_overrides(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
+{
+    const uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    // Each iteration independently initializes, publishes Q, and resets presets at finalize.
+    for (uint32_t requested : {0U, 1U, 2U}) {
+        ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_SDMA, 4), ACLSHMEM_SUCCESS);
+        ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 8), ACLSHMEM_SUCCESS);
+        uint32_t q = 0;
+        ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, 4U);
+        aclshmemx_init_attr_t attr{};
+        test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), &attr);
+        attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_SDMA;
+        attr.runtime_config.sdma_qp_num = requested;
+        attr.runtime_config.udma_qp_num = 2;
+        ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+        const uint32_t expected = requested == 0 ? 4 : requested;
+        ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, expected);
+        attr.runtime_config.sdma_qp_num = 3;
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, expected);
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_NOT_SUPPORTED);
+        EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_SDMA, expected), ACLSHMEM_NOT_SUPPORTED);
+        ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, 1U);
+    }
+    EXPECT_EQ(aclrtResetDevice(device_id), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountOverridesAndLogicalQuery)
+{
+    test_mutil_task(test_runtime_qp_count_overrides, 1024UL * 1024UL * 1024, 1);
+}
+
+void test_runtime_qp_finalize_error(int rank, int, uint64_t bytes)
+{
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(test_set_attr(0, 1, bytes, runtime_qp_local_endpoint(rank).c_str(), &attr), ACLSHMEM_SUCCESS);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_SDMA;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    static int (*real_finalize)(aclshmemi_bootstrap_handle_t*) = nullptr;
+    static int cleanup_calls = 0;
+    cleanup_calls = 0;
+    real_finalize = g_boot_handle.finalize;
+    g_boot_handle.finalize = [](aclshmemi_bootstrap_handle_t* handle) {
+        ++cleanup_calls;
+        const int status = real_finalize(handle);
+        return status == ACLSHMEM_SUCCESS ? ACLSHMEM_INVALID_VALUE : status;
+    };
+    EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_INVALID_VALUE);
+    EXPECT_EQ(cleanup_calls, 1);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(cleanup_calls, 1);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountFinalizePropagatesBootstrapError)
+{
+    test_mutil_task(test_runtime_qp_finalize_error, 64UL * 1024 * 1024, 1);
+}
+
+void test_runtime_qp_count_single_pe(int rank_id, uint64_t local_mem_size, data_op_engine_type_t engine)
+{
+    const uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    for (uint32_t requested : {1U, 4U, ACLSHMEM_MAX_QP_NUM}) {
+        ASSERT_EQ(aclshmemx_set_qp_num(engine, 8), ACLSHMEM_SUCCESS);
+#ifdef ACLSHMEM_MULTI_LINK_SUPPORT
+        if (engine == ACLSHMEM_DATA_OP_UDMA) {
+            ASSERT_EQ(aclshmemx_set_qp_net_layer(engine, 2, ACLSHMEM_NET_LAYER_1), ACLSHMEM_SUCCESS);
+        }
+#endif
+        auto attr = std::make_unique<aclshmemx_init_attr_t>();
+        test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), attr.get());
+        attr->option_attr.data_op_engine_type = engine;
+        if (engine == ACLSHMEM_DATA_OP_UDMA) {
+            attr->runtime_config.udma_qp_num = requested;
+        } else {
+            attr->runtime_config.rdma_qp_num = requested;
+        }
+        ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, attr.get()), ACLSHMEM_SUCCESS);
+        // The getter must use the successful engine snapshot, not the caller's mutable attr.
+        attr->option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_SDMA;
+        uint32_t q = 0;
+        EXPECT_EQ(aclshmemx_get_qp_num(engine, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, requested);
+        attr.reset();
+        EXPECT_EQ(aclshmemx_get_qp_num(engine, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, requested);
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_NOT_SUPPORTED);
+        ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    }
+    EXPECT_EQ(aclrtResetDevice(device_id), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountSinglePeUdma)
+{
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    test_mutil_task(
+        [](int rank, int, uint64_t size) { test_runtime_qp_count_single_pe(rank, size, ACLSHMEM_DATA_OP_UDMA); },
+        1024UL * 1024UL * 1024, 1);
+#else
+    GTEST_SKIP() << "Direct Ascend950 UDMA required";
+#endif
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountSinglePeRdma)
+{
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+    test_mutil_task(
+        [](int rank, int, uint64_t size) { test_runtime_qp_count_single_pe(rank, size, ACLSHMEM_DATA_OP_ROCE); },
+        1024UL * 1024UL * 1024, 1);
+#else
+    GTEST_SKIP() << "RDMA v2 required";
+#endif
+}
+
+void test_runtime_qp_count_two_pe_sdma(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_SDMA, rank_id == 0 ? 4 : 2), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attr);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_SDMA;
+    // Different sources on each PE resolve to the same Q.
+    attr.runtime_config.sdma_qp_num = rank_id == 0 ? 2 : 0;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    uint32_t q = 0;
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(q, 2U);
+    EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device_id), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountTwoPeSdma)
+{
+    if (test_gnpu_num < 2 || test_first_rank != 0 || test_global_ranks != test_gnpu_num) {
+        GTEST_SKIP() << "Two local NPUs and a single-host runner required";
+    }
+    test_mutil_task(
+        [](int rank, int, uint64_t bytes) { test_runtime_qp_count_two_pe_sdma(rank, 2, bytes); }, 64UL * 1024 * 1024,
+        2);
+}
+
+void test_runtime_qp_count_invalid(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
+{
+    const uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 4), ACLSHMEM_SUCCESS);
+    for (int engine = 0; engine < 3; ++engine) {
+        aclshmemx_init_attr_t attr{};
+        test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), &attr);
+        if (engine == 0) {
+            attr.runtime_config.sdma_qp_num = ACLSHMEM_MAX_AIV_PER_NPU + 1;
+        } else if (engine == 1) {
+            attr.runtime_config.udma_qp_num = ACLSHMEM_MAX_QP_NUM + 1;
+        } else {
+            attr.runtime_config.rdma_qp_num = ACLSHMEM_MAX_QP_NUM + 1;
+        }
+#if !defined(ACLSHMEM_RDMA_V2_SUPPORT)
+        const int expected = engine == 2 ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_INVALID_VALUE;
+#else
+        const int expected = ACLSHMEM_INVALID_VALUE;
+#endif
+        EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), expected);
+        EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+        uint32_t q = 0;
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, 4U);
+    }
+    EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 1), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device_id), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountRejectsInvalidWithoutChangingPreset)
+{
+    test_mutil_task(test_runtime_qp_count_invalid, 1024UL * 1024UL * 1024, 1);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountDefaultEndpointMembershipChange)
+{
+    if (test_first_rank != 0 || test_global_ranks != test_gnpu_num || test_gnpu_num < 2) {
+        GTEST_SKIP() << "Two local participants and a single-host runner required";
+    }
+    int ready[2];
+    ASSERT_EQ(pipe(ready), 0);
+    test_mutil_task(
+        [&](int rank, int, uint64_t bytes) {
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(test_set_attr(rank, 2, bytes, test_global_ipport, &attr), ACLSHMEM_SUCCESS);
+            attr.option_attr.shm_init_timeout = 10;
+            attr.option_attr.control_operation_timeout = 10;
+            if (rank == 0) {
+                close(ready[0]);
+                attr.n_pes = 1;
+                ASSERT_EQ(aclshmemi_bootstrap_init(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+                EXPECT_EQ(g_boot_handle.session_magic, SHMEMI_DEFAULT_CONN_MAGIC);
+                ASSERT_EQ(aclshmemi_bootstrap_finalize(), ACLSHMEM_SUCCESS);
+                // PE1 starts only after the single-PE service has closed completely.
+                const char token = 1;
+                ASSERT_EQ(write(ready[1], &token, sizeof(token)), sizeof(token));
+                close(ready[1]);
+                attr.n_pes = 2;
+            } else {
+                close(ready[1]);
+                pollfd descriptor{ready[0], POLLIN, 0};
+                ASSERT_EQ(poll(&descriptor, 1, 20000), 1);
+                char token = 0;
+                ASSERT_EQ(read(ready[0], &token, sizeof(token)), sizeof(token));
+                close(ready[0]);
+            }
+            ASSERT_EQ(aclshmemi_bootstrap_init(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(g_boot_handle.session_magic, SHMEMI_DEFAULT_CONN_MAGIC);
+            int ranks[2] = {-1, -1};
+            ASSERT_EQ(g_boot_handle.allgather(&rank, ranks, sizeof(rank), &g_boot_handle), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(ranks[0], 0);
+            EXPECT_EQ(ranks[1], 1);
+            ASSERT_EQ(g_boot_handle.barrier(&g_boot_handle), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemi_bootstrap_finalize(), ACLSHMEM_SUCCESS);
+        },
+        64UL * 1024 * 1024, 2);
+    close(ready[0]);
+    close(ready[1]);
+}
+
+void test_runtime_qp_count_collective_retry_new_endpoint(int rank, int, uint64_t bytes)
+{
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(test_set_attr(rank, 2, bytes, test_global_ipport, &attr), ACLSHMEM_SUCCESS);
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+#endif
+    attr.runtime_config.udma_qp_num = rank == 0 ? ACLSHMEM_MAX_QP_NUM + 1 : 4;
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_INVALID_VALUE);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(30));
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    // Retry on a distinct endpoint; DEFAULT does not isolate overlapping attempts.
+    const auto retry_endpoint = runtime_qp_next_endpoint(attr.ip_port);
+    ASSERT_LT(retry_endpoint.size(), sizeof(attr.ip_port));
+    std::snprintf(attr.ip_port, sizeof(attr.ip_port), "%s", retry_endpoint.c_str());
+    attr.runtime_config.udma_qp_num = 4;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountCollectiveFailureAndRetryWithNewEndpoint)
+{
+    if (test_gnpu_num < 2 || test_first_rank != 0 || test_global_ranks != test_gnpu_num) {
+        GTEST_SKIP() << "Two local NPUs and a single-host runner required";
+    }
+    test_mutil_task(test_runtime_qp_count_collective_retry_new_endpoint, 64UL * 1024 * 1024, 2);
+}
+
+void test_runtime_qp_count_relay(int rank, int ranks, uint64_t bytes)
+{
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(
+        test_set_attr(
+            ranks == 1 ? 0 : rank, ranks, bytes,
+            ranks == 1 ? runtime_qp_local_endpoint(rank).c_str() : test_global_ipport, &attr),
+        ACLSHMEM_SUCCESS);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    attr.runtime_config.udma_qp_num = 4;
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_NOT_SUPPORTED);
+    const auto retry_endpoint = runtime_qp_next_endpoint(attr.ip_port);
+    ASSERT_LT(retry_endpoint.size(), sizeof(attr.ip_port));
+    std::snprintf(attr.ip_port, sizeof(attr.ip_port), "%s", retry_endpoint.c_str());
+    attr.runtime_config.udma_qp_num = 1;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    uint32_t q = 0;
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(q, 1U);
+    // Keep A alive while B independently validates its relay count.
+    aclshmemx_init_attr_t second{};
+    ASSERT_EQ(test_set_attr(ranks == 1 ? 0 : rank, ranks, bytes, "tcp://127.0.0.1:0", &second), ACLSHMEM_SUCCESS);
+    second.instance_id = 1;
+    second.comm_args = nullptr;
+    second.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    second.runtime_config.udma_qp_num = 4;
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &second), ACLSHMEM_NOT_SUPPORTED);
+    EXPECT_STREQ(second.ip_port, "tcp://127.0.0.1:0");
+    ASSERT_EQ(aclshmemx_instance_ctx_set(0), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(q, 1U);
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_SDMA, &q), ACLSHMEM_NOT_SUPPORTED);
+    // Instance 2 maps to a fresh DEFAULT endpoint; do not reuse the failed instance 1 endpoint.
+    second.instance_id = 2;
+    second.runtime_config.udma_qp_num = 1;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &second), ACLSHMEM_SUCCESS);
+    for (uint64_t id : {0UL, 2UL, 0UL}) {
+        ASSERT_EQ(aclshmemx_instance_ctx_set(id), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(q, 1U);
+    }
+    EXPECT_EQ(aclshmemx_finalize(2), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(aclshmemx_instance_ctx_set(0), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &q), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(q, 1U);
+    EXPECT_EQ(aclshmemx_finalize(0), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountRelaySinglePe)
+{
+#if defined(ACLSHMEM_SOC_950) && defined(ACLSHMEM_RELAY_SUPPORT)
+    ScopedEnv ports("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    test_mutil_task(
+        [](int rank, int, uint64_t bytes) { test_runtime_qp_count_relay(rank, 1, bytes); }, 64UL * 1024 * 1024, 1);
+#else
+    GTEST_SKIP() << "Ascend950 relay build required";
+#endif
+}
+
+TEST(TestInitAPI, TestRuntimeQpCountRelayTwoPe)
+{
+#if defined(ACLSHMEM_SOC_950) && defined(ACLSHMEM_RELAY_SUPPORT)
+    ScopedEnv ports("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    if (test_gnpu_num < 2 || test_first_rank != 0 || test_global_ranks != test_gnpu_num) {
+        GTEST_SKIP() << "Two local NPUs and a single-host runner required";
+    }
+    test_mutil_task(
+        [](int rank, int, uint64_t bytes) { test_runtime_qp_count_relay(rank, 2, bytes); }, 64UL * 1024 * 1024, 2);
+#else
+    GTEST_SKIP() << "Ascend950 relay build required";
+#endif
 }
 
 // 解码拒绝：未知 version（格式号 >2、格式 2 但尺寸不符、负数、垃圾值）。校验发生在 bootstrap
@@ -667,7 +1075,7 @@ void test_runtime_config_rejects_non_zero_reserved(int rank_id, int /*n_ranks*/,
     EXPECT_EQ(aclrtSetDevice(device_id), 0);
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
 
-    for (int slot : {0, 14}) {
+    for (int slot : {0, 11}) {
         aclshmemx_init_attr_t attr{};
         test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr);
         attr.runtime_config.reserved[slot] = 1;
@@ -826,7 +1234,7 @@ void test_runtime_config_frozen_across_instances(int rank_id, int /*n_ranks*/, u
 
     // 实例 1：显式 ENABLED。
     aclshmemx_init_attr_t attr1{};
-    test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr1);
+    test_set_attr(0, 1, local_mem_size, "tcp://127.0.0.1:0", &attr1);
     attr1.instance_id = 1;
     attr1.comm_args = nullptr;
     attr1.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED;
@@ -834,17 +1242,19 @@ void test_runtime_config_frozen_across_instances(int rank_id, int /*n_ranks*/, u
 
     // 实例 2：显式 DISABLED 与冻结值冲突。
     aclshmemx_init_attr_t attr2{};
-    test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr2);
+    test_set_attr(0, 1, local_mem_size, "tcp://127.0.0.1:0", &attr2);
     attr2.instance_id = 2;
     attr2.comm_args = nullptr;
     attr2.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_DISABLED;
     EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr2), ACLSHMEM_NOT_SUPPORTED);
-    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    EXPECT_EQ(aclshmemx_instance_ctx_get()->id, 1U);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
+    EXPECT_EQ(aclshmemx_instance_ctx_set(2), ACLSHMEM_INNER_ERROR);
+    EXPECT_STREQ(attr2.ip_port, "tcp://127.0.0.1:0");
 
-    // 实例 2 重试：匹配的 ENABLED（或 DEFAULT）成功。用全新 attr：上次 init 把 ip_port 原地
-    // 改写成了实例端口，复用会因非零端口报 INVALID_VALUE。
+    // Retry instance 2 with a matching mode; the failed attempt preserves instance 1.
     aclshmemx_init_attr_t attr2_retry{};
-    test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr2_retry);
+    test_set_attr(0, 1, local_mem_size, "tcp://127.0.0.1:0", &attr2_retry);
     attr2_retry.instance_id = 2;
     attr2_retry.comm_args = nullptr;
     attr2_retry.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED;
@@ -855,7 +1265,7 @@ void test_runtime_config_frozen_across_instances(int rank_id, int /*n_ranks*/, u
 
     // 最后一个实例 finalize 后配置复位：单实例显式 DISABLED 重新可用。
     aclshmemx_init_attr_t attr3{};
-    test_set_attr(rank_id, 1, local_mem_size, test_global_ipport, &attr3);
+    test_set_attr(0, 1, local_mem_size, runtime_qp_local_endpoint(rank_id).c_str(), &attr3);
     attr3.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_DISABLED;
     EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr3), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);

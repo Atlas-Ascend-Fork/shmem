@@ -47,7 +47,7 @@ static void test_put_get_notify_wait(
     aclshmemi_control_barrier_all();
     test_put_notify_wait(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
     for (uint32_t i = 0; i < block_dim * SDMA_UT_AIVS_PER_BLOCK; i++) {
-        aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0);
+        ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0), ACL_SUCCESS);
     }
     aclshmem_barrier_all();
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
@@ -65,7 +65,7 @@ static void test_put_get_notify_wait(
     aclshmemi_control_barrier_all();
     test_get_notify_wait(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
     for (uint32_t i = 0; i < block_dim * SDMA_UT_AIVS_PER_BLOCK; i++) {
-        aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0);
+        ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0), ACL_SUCCESS);
     }
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
 
@@ -82,7 +82,7 @@ static void test_put_get_notify_wait(
     aclshmemi_control_barrier_all();
     test_put_tensor_notify_wait(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
     for (uint32_t i = 0; i < block_dim * SDMA_UT_AIVS_PER_BLOCK; i++) {
-        aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0);
+        ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0), ACL_SUCCESS);
     }
     aclshmem_barrier_all();
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
@@ -100,7 +100,7 @@ static void test_put_get_notify_wait(
     aclshmemi_control_barrier_all();
     test_get_tensor_notify_wait(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
     for (uint32_t i = 0; i < block_dim * SDMA_UT_AIVS_PER_BLOCK; i++) {
-        aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0);
+        ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[i], g_state_host.default_stream, 0), ACL_SUCCESS);
     }
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
 
@@ -117,7 +117,7 @@ static void test_put_get_notify_wait(
     aclshmemi_control_barrier_all();
     test_put_notify_wait_noqp(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
     // 不带QP接口固定使用QP 0，仅产生一个notify，只需等待notify_arr[0]
-    aclrtWaitAndResetNotify(g_state_host.notify_arr[0], g_state_host.default_stream, 0);
+    ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[0], g_state_host.default_stream, 0), ACL_SUCCESS);
     aclshmem_barrier_all();
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
 
@@ -133,7 +133,7 @@ static void test_put_get_notify_wait(
     ASSERT_EQ(aclrtMemcpy(gva, total_size, in_host, total_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
     test_get_notify_wait_noqp(block_dim, stream, (uint8_t*)gva, util_get_ffts_config());
-    aclrtWaitAndResetNotify(g_state_host.notify_arr[0], g_state_host.default_stream, 0);
+    ASSERT_EQ(aclrtWaitAndResetNotify(g_state_host.notify_arr[0], g_state_host.default_stream, 0), ACL_SUCCESS);
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
 
     copy_demo(1, g_state_host.default_stream, (uint8_t*)gva, copy_ptr, total_size);
@@ -176,6 +176,9 @@ void test_aclshmem_notify_wait(int my_pe, int n_pes, uint64_t local_mem_size)
 
 TEST(TEST_SYNC_API, TestShmemNotifyWait)
 {
+    if (test_global_ranks < 2) {
+        GTEST_SKIP() << "SDMA notify wait requires at least two participating PEs";
+    }
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 1024UL * 1024UL * 64;
     test_mutil_task(test_aclshmem_notify_wait, local_mem_size, process_count);

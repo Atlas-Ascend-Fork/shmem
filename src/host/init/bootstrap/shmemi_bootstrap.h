@@ -15,15 +15,17 @@
 extern "C" {
 #endif
 
-int32_t aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t *handle);
+int32_t aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t* handle);
 
-int32_t aclshmemi_bootstrap_pre_init(int flags, aclshmemi_bootstrap_handle_t *handle);
+int32_t aclshmemi_bootstrap_pre_init(int flags, aclshmemi_bootstrap_handle_t* handle);
 
-int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t *attr);
+int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr);
 
-void aclshmemi_bootstrap_finalize();
+int aclshmemi_bootstrap_finalize();
+void aclshmemi_bootstrap_abort();
+int aclshmemi_bootstrap_plugin_abort(aclshmemi_bootstrap_handle_t* handle);
 
-int aclshmemi_bootstrap_plugin_init(void *mpi_comm, aclshmemi_bootstrap_handle_t *handle);
+int aclshmemi_bootstrap_plugin_init(void* mpi_comm, aclshmemi_bootstrap_handle_t* handle);
 
 #ifdef __cplusplus
 }

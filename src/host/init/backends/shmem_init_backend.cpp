@@ -86,6 +86,7 @@ int aclshmemi_init_backend::bind_aclshmem_entity(
     int instance_id = attr->instance_id;
     entity_member* elem = new entity_member;
     elem->entity_attr = attr;
+    elem->enabled_engine_mask = static_cast<uint32_t>(attr->option_attr.data_op_engine_type);
     elem->entity_host_state = state;
     elem->entity_device_state = static_cast<aclshmem_device_host_state_t*>(
         std::calloc(1, sizeof(aclshmem_device_host_state_t) + sizeof(aclshmemi_device_quiet_state_t)));
@@ -142,6 +143,37 @@ void* aclshmemi_init_backend::get_buffer_ptr(const void* local_ptr)
         return static_cast<uint8_t*>(entity->entity_host_state->heap_base) + entry.segment_offset + inner_offset;
     }
     return nullptr;
+}
+
+int aclshmemi_init_backend::get_qp_num(uint64_t instance_id, data_op_engine_type_t engine, uint32_t* out)
+{
+    if (out == nullptr) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    std::lock_guard<std::mutex> lock(entity_map_mutex_);
+    const auto it = entity_map_.find(instance_id);
+    if (it == entity_map_.end() || it->second == nullptr || it->second->entity_host_state == nullptr ||
+        !it->second->entity_host_state->is_aclshmem_initialized) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    const auto* entity = it->second;
+    if ((entity->enabled_engine_mask & engine) == 0) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    switch (engine) {
+        case ACLSHMEM_DATA_OP_SDMA:
+            *out = entity->sdma_qp_num;
+            break;
+        case ACLSHMEM_DATA_OP_UDMA:
+            *out = entity->udma_qp_config.qpNum;
+            break;
+        case ACLSHMEM_DATA_OP_ROCE:
+            *out = entity->rdma_qp_num;
+            break;
+        default:
+            return ACLSHMEM_NOT_SUPPORTED;
+    }
+    return ACLSHMEM_SUCCESS;
 }
 
 int aclshmemi_init_backend::get_qp_net_layer(

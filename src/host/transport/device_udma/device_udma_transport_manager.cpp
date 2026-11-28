@@ -30,6 +30,7 @@
 #include "hybm_mem_segment.h"
 #include "shmemi_host_common.h"
 #include "../host_device/shmemi_host_device_constant.h"
+#include "init/shmemi_init.h"
 #include "device_udma_transport_manager.h"
 
 namespace shm {
@@ -342,47 +343,60 @@ UdmaTransportManager::~UdmaTransportManager() noexcept { CleanupResources(); }
 
 Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
 {
-    const uint32_t qp_num = options.udmaQpConfig.qpNum;
-    if (qp_num == 0 || qp_num > ACLSHMEM_MAX_QP_NUM) {
-        SHM_LOG_ERROR("Invalid UDMA QP count: " << qp_num);
-        return ACLSHMEM_INVALID_VALUE;
-    }
-    if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
-        if (qp_num != 1) {
-            SHM_LOG_ERROR("UDMA multi-QP is not supported when relay mode is enabled, qpNum = " << qp_num);
-            return ACLSHMEM_NOT_SUPPORTED;
+    uint32_t device_id = 0;
+    const auto local_status = [&]() -> Result {
+        try {
+            const uint32_t qp_num = options.udmaQpConfig.qpNum;
+            if (qp_num == 0 || qp_num > ACLSHMEM_MAX_QP_NUM) {
+                SHM_LOG_ERROR("Invalid UDMA QP count: " << qp_num);
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
+                if (qp_num != 1) {
+                    SHM_LOG_ERROR("UDMA multi-QP is not supported when relay mode is enabled, qpNum = " << qp_num);
+                    return ACLSHMEM_NOT_SUPPORTED;
+                }
+                if (options.udmaQpConfig.sharedJettyEnabled) {
+                    SHM_LOG_ERROR("UDMA shared jetty is not supported when relay mode is enabled.");
+                    return ACLSHMEM_NOT_SUPPORTED;
+                }
+            }
+
+            int32_t user_id = -1;
+            int32_t logic_id = -1;
+
+            auto ret = DlAclApi::AclrtGetDevice(&user_id);
+            SHM_ASSERT_LOG_AND_RETURN(
+                ret == 0 && user_id >= 0, "AclrtGetDevice() return=" << ret << ", output device_id=" << user_id,
+                ACLSHMEM_DL_FUNC_FAILED);
+
+            ret = DlAclApi::RtGetLogicDevIdByUserDevId(user_id, &logic_id);
+            SHM_ASSERT_LOG_AND_RETURN(
+                ret == 0 && logic_id >= 0,
+                "RtGetLogicDevIdByUserDevId() return=" << ret << ", output device_id=" << logic_id,
+                ACLSHMEM_DL_FUNC_FAILED);
+
+            device_id = static_cast<uint32_t>(logic_id);
+            user_id_ = static_cast<uint32_t>(user_id);
+            rank_id_ = options.rankId;
+            rank_count_ = options.rankCount;
+            role_ = options.role;
+            qp_num_ = qp_num;
+            shared_jetty_enabled_ = options.udmaQpConfig.sharedJettyEnabled;
+            net_layer_policy_ = options.udmaQpConfig.netLayerPolicy;
+            multi_link_enabled_ = options.udmaQpConfig.multiLinkEnabled;
+            peer_routes_.clear();
+            local_endpoint_groups_.clear();
+            all_local_routes_.clear();
+            return ACLSHMEM_SUCCESS;
+        } catch (const std::bad_alloc&) {
+            return ACLSHMEM_MALLOC_FAILED;
         }
-        if (options.udmaQpConfig.sharedJettyEnabled) {
-            SHM_LOG_ERROR("UDMA shared jetty is not supported when relay mode is enabled.");
-            return ACLSHMEM_NOT_SUPPORTED;
-        }
-    }
-
-    int32_t user_id = -1;
-    int32_t logic_id = -1;
-
-    auto ret = DlAclApi::AclrtGetDevice(&user_id);
-    SHM_ASSERT_LOG_AND_RETURN(
-        ret == 0 && user_id >= 0, "AclrtGetDevice() return=" << ret << ", output device_id=" << user_id,
-        ACLSHMEM_DL_FUNC_FAILED);
-
-    ret = DlAclApi::RtGetLogicDevIdByUserDevId(user_id, &logic_id);
-    SHM_ASSERT_LOG_AND_RETURN(
-        ret == 0 && logic_id >= 0, "RtGetLogicDevIdByUserDevId() return=" << ret << ", output device_id=" << logic_id,
-        ACLSHMEM_DL_FUNC_FAILED);
-
-    const uint32_t device_id = static_cast<uint32_t>(logic_id);
-    user_id_ = static_cast<uint32_t>(user_id);
-    rank_id_ = options.rankId;
-    rank_count_ = options.rankCount;
-    role_ = options.role;
-    qp_num_ = qp_num;
-    shared_jetty_enabled_ = options.udmaQpConfig.sharedJettyEnabled;
-    net_layer_policy_ = options.udmaQpConfig.netLayerPolicy;
-    multi_link_enabled_ = options.udmaQpConfig.multiLinkEnabled;
-    peer_routes_.clear();
-    local_endpoint_groups_.clear();
-    all_local_routes_.clear();
+    }();
+    const auto status = options.rankCount > 1 ?
+                            aclshmemi_collective_status_gate(local_status, options.rankCount, &g_boot_handle) :
+                            local_status;
+    ACLSHMEM_CHECK_RET(status);
     const Result prepare_result = PrepareOpenDevice(device_id, rank_count_);
     if (prepare_result != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("PrepareOpenDevice failed, result = " << prepare_result);
@@ -1930,37 +1944,49 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
     uint32_t eid_count = 0;
     int32_t phy_id = -1;
 
-    auto ret = DlAclApi::AclrtGetPhyDevIdByLogicDevId(static_cast<int32_t>(user_id_), &phy_id);
-    SHM_ASSERT_LOG_AND_RETURN(
-        ret == 0 && phy_id >= 0,
-        "AclrtGetPhyDevIdByLogicDevId() return=" << ret << ", user_id=" << user_id_ << ", logic_device_id=" << device_id
-                                                 << ", output phy_id=" << phy_id,
-        ACLSHMEM_DL_FUNC_FAILED);
+    std::vector<uint32_t> eid_count_list;
+    std::vector<uint32_t> local_id_list;
+    // Topology lookup and receive-buffer allocation are local; converge before EID exchange.
+    const auto local_status = [&]() -> Result {
+        try {
+            auto ret = DlAclApi::AclrtGetPhyDevIdByLogicDevId(static_cast<int32_t>(user_id_), &phy_id);
+            SHM_ASSERT_LOG_AND_RETURN(
+                ret == 0 && phy_id >= 0,
+                "AclrtGetPhyDevIdByLogicDevId() return=" << ret << ", user_id=" << user_id_ << ", logic_device_id="
+                                                         << device_id << ", output phy_id=" << phy_id,
+                ACLSHMEM_DL_FUNC_FAILED);
 
-    if (!TopoReader::ParseRootInfo(phy_id, root_info)) {
-        SHM_LOG_ERROR("Failed to parse the rootinfo file.");
-        return ACLSHMEM_INNER_ERROR;
-    }
-    phy_id_ = static_cast<uint32_t>(phy_id);
-    SHM_LOG_INFO(
-        "Resolved phy id from current device mapping, user_id=" << user_id_ << ", logic_device_id=" << device_id
-                                                                << ", phy_id=" << phy_id_);
-    if (!TopoReader::ParseTopoInfo(root_info.topoFilePath, topo_info)) {
-        SHM_LOG_ERROR("Failed to parse the topology file at path " << root_info.topoFilePath);
-        return ACLSHMEM_INNER_ERROR;
-    }
+            if (!TopoReader::ParseRootInfo(phy_id, root_info)) {
+                SHM_LOG_ERROR("Failed to parse the rootinfo file.");
+                return ACLSHMEM_INNER_ERROR;
+            }
+            phy_id_ = static_cast<uint32_t>(phy_id);
+            SHM_LOG_INFO(
+                "Resolved phy id from current device mapping, user_id=" << user_id_ << ", logic_device_id=" << device_id
+                                                                        << ", phy_id=" << phy_id_);
+            if (!TopoReader::ParseTopoInfo(root_info.topoFilePath, topo_info)) {
+                SHM_LOG_ERROR("Failed to parse the topology file at path " << root_info.topoFilePath);
+                return ACLSHMEM_INNER_ERROR;
+            }
 
-    if (!TopoReader::GetLocalId(root_info, phy_id_, local_id)) {
-        SHM_LOG_ERROR("Failed to find local_id for phy_id: " << phy_id_);
-        return ACLSHMEM_INNER_ERROR;
-    }
-    if (!TopoReader::GetEidCount(root_info, eid_count)) {
-        SHM_LOG_ERROR("Failed to find eid count from rootinfo.");
-        return ACLSHMEM_INNER_ERROR;
-    }
+            if (!TopoReader::GetLocalId(root_info, phy_id_, local_id)) {
+                SHM_LOG_ERROR("Failed to find local_id for phy_id: " << phy_id_);
+                return ACLSHMEM_INNER_ERROR;
+            }
+            if (!TopoReader::GetEidCount(root_info, eid_count)) {
+                SHM_LOG_ERROR("Failed to find eid count from rootinfo.");
+                return ACLSHMEM_INNER_ERROR;
+            }
 
-    std::vector<uint32_t> eid_count_list(rank_count);
-    g_boot_handle.allgather(&eid_count, eid_count_list.data(), sizeof(uint32_t), &g_boot_handle);
+            eid_count_list.resize(rank_count);
+            local_id_list.resize(rank_count);
+            return ACLSHMEM_SUCCESS;
+        } catch (const std::bad_alloc&) {
+            return ACLSHMEM_MALLOC_FAILED;
+        }
+    }();
+    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(local_status, rank_count, &g_boot_handle));
+    ACLSHMEM_CHECK_RET(g_boot_handle.allgather(&eid_count, eid_count_list.data(), sizeof(uint32_t), &g_boot_handle));
     const auto max_eid_count_it = std::max_element(eid_count_list.begin(), eid_count_list.end());
     const uint32_t max_eid_count = (max_eid_count_it == eid_count_list.end()) ? 0 : *max_eid_count_it;
     if (max_eid_count == 0) {
@@ -1968,8 +1994,7 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
         return ACLSHMEM_INNER_ERROR;
     }
 
-    std::vector<uint32_t> local_id_list(rank_count);
-    g_boot_handle.allgather(&local_id, local_id_list.data(), sizeof(uint32_t), &g_boot_handle);
+    ACLSHMEM_CHECK_RET(g_boot_handle.allgather(&local_id, local_id_list.data(), sizeof(uint32_t), &g_boot_handle));
 
     std::vector<std::vector<SyncEndpoint>> rank_idx_to_sync_endpoint;
     BuildLocalEndpointGroups(root_info, topo_info);

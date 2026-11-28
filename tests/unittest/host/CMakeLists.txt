@@ -64,7 +64,11 @@ set(CMAKE_REQUIRED_INCLUDES
     ${ASCEND_HOME_PATH}/${CMAKE_SYSTEM_PROCESSOR}-linux/include/hcomm
 )
 unset(ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME CACHE)
-check_cxx_source_compiles("#include <hcomm/hcomm_res_defs.h>
+check_cxx_source_compiles("#if __has_include(<hcomm/hcomm_channel.h>)
+#include <hcomm/hcomm_channel.h>
+#else
+#include <hcomm/hcomm_res_defs.h>
+#endif
 int main()
 {
     HcommChannelDesc desc{};
@@ -138,7 +142,7 @@ if(ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME)
     target_compile_definitions(aclshmem_unittest_host PRIVATE ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME=1)
     message(STATUS "HCOMM channelName detected: UDMA multi-QP data-path tests enabled")
 else()
-    message(STATUS "HCOMM channelName not detected: UDMA multi-QP data-path tests will pass without execution")
+    message(STATUS "HCOMM channelName not detected: UDMA multi-QP data-path tests will be skipped")
 endif()
 
 target_compile_options(aclshmem_unittest_host PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS})
