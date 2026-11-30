@@ -52,10 +52,10 @@ constexpr int32_t MXFP_DIVISOR_SIZE = 64;
 constexpr int32_t MXFP_SCALE_GROUP_NUM = 32;
 constexpr int32_t MXFP_MULTI_BASE_SIZE = 2;
 constexpr int64_t SHMEM_CONTROL_BYTES = 1024 * 60LL;
-constexpr int64_t ALIGN_32 = 32LL;
-constexpr int64_t ALIGN_128 = 128LL;
-constexpr int64_t ALIGN_256 = 256LL;
-constexpr int64_t ALIGN_512 = 512LL;
+constexpr int64_t MOE_ALIGN_32 = 32LL;
+constexpr int64_t MOE_ALIGN_128 = 128LL;
+constexpr int64_t MOE_ALIGN_256 = 256LL;
+constexpr int64_t MOE_ALIGN_512 = 512LL;
 constexpr int32_t INT_CACHELINE = 16;
 // wave-grain dispatch flag: must match ShmemMegaMoeKernel::L1_TILE_M
 constexpr int64_t DISPATCH_WAVE_TILE_M = 256LL;
@@ -105,26 +105,28 @@ struct ShmemMegaMoeWorkspaceLayout {
         totalBytes = 0;
         receivedTokenData = base;
 
-        totalBytes += ShmemMegaMoeKernel::AlignUp(SIZE_INT_8 * config->maxReceivedTokens * config->modelDim, ALIGN_512);
+        totalBytes +=
+            ShmemMegaMoeKernel::AlignUp(SIZE_INT_8 * config->maxReceivedTokens * config->modelDim, MOE_ALIGN_512);
         receivedTokenScales = base + totalBytes;
 
         totalBytes += ShmemMegaMoeKernel::AlignUp(
-            SIZE_INT_8 * config->maxReceivedTokens * config->modelDim / MXFP_SCALE_GROUP_NUM, ALIGN_512);
+            SIZE_INT_8 * config->maxReceivedTokens * config->modelDim / MXFP_SCALE_GROUP_NUM, MOE_ALIGN_512);
 
         activatedTokenData = base + totalBytes;
         totalBytes += ShmemMegaMoeKernel::AlignUp(
-            SIZE_INT_8 * config->maxReceivedTokens * config->ffnDim / SWIGLU_N_HALF, ALIGN_512);
+            SIZE_INT_8 * config->maxReceivedTokens * config->ffnDim / SWIGLU_N_HALF, MOE_ALIGN_512);
 
         activatedTokenScales = base + totalBytes;
         totalBytes += ShmemMegaMoeKernel::AlignUp(
-            SIZE_INT_8 * config->maxReceivedTokens * config->ffnDim / SWIGLU_N_HALF / MXFP_SCALE_GROUP_NUM, ALIGN_512);
+            SIZE_INT_8 * config->maxReceivedTokens * config->ffnDim / SWIGLU_N_HALF / MXFP_SCALE_GROUP_NUM,
+            MOE_ALIGN_512);
 
         receivedTokenCounts = base + totalBytes;
         totalBytes +=
-            ShmemMegaMoeKernel::AlignUp(config->localExpertCount * ALIGN_32 * config->cubeCoreCount, ALIGN_512);
+            ShmemMegaMoeKernel::AlignUp(config->localExpertCount * MOE_ALIGN_32 * config->cubeCoreCount, MOE_ALIGN_512);
 
         routingMetadata = base + totalBytes;
-        totalBytes += ShmemMegaMoeKernel::AlignUp(config->maxReceivedTokens * ALIGN_32, ALIGN_512);
+        totalBytes += ShmemMegaMoeKernel::AlignUp(config->maxReceivedTokens * MOE_ALIGN_32, MOE_ALIGN_512);
 
         activationReadyFlags = base + totalBytes;
         totalBytes += SIZE_INT_32 * config->localExpertCount * INT_CACHELINE;
@@ -145,16 +147,16 @@ struct ShmemMegaMoeWorkspaceLayout {
             // second projection output buffer (bf16)
             matmulOutput = base + totalBytes;
             totalBytes += ShmemMegaMoeKernel::AlignUp(
-                static_cast<int64_t>(SIZE_BF_16 * config->maxReceivedTokens * config->modelDim), ALIGN_512);
+                static_cast<int64_t>(SIZE_BF_16 * config->maxReceivedTokens * config->modelDim), MOE_ALIGN_512);
 
             // Row group completion counters
             rowGroupReadyFlags = base + totalBytes;
             int64_t maxTokensPerExpert = static_cast<int64_t>(config->tokenCount) * config->rankCount;
             int64_t maxRowGroupsPerExpert = ShmemMegaMoeKernel::CeilDiv(maxTokensPerExpert, DISPATCH_WAVE_TILE_M);
-            int64_t perCoreRowGroupsStride =
-                ShmemMegaMoeKernel::AlignUp(static_cast<int64_t>(config->vectorCoreCount) * INT_CACHELINE, ALIGN_128);
+            int64_t perCoreRowGroupsStride = ShmemMegaMoeKernel::AlignUp(
+                static_cast<int64_t>(config->vectorCoreCount) * INT_CACHELINE, MOE_ALIGN_128);
             int64_t maxRowGroupsStride =
-                ShmemMegaMoeKernel::AlignUp(maxRowGroupsPerExpert * perCoreRowGroupsStride, ALIGN_128);
+                ShmemMegaMoeKernel::AlignUp(maxRowGroupsPerExpert * perCoreRowGroupsStride, MOE_ALIGN_128);
             totalBytes += SIZE_INT_32 * config->localExpertCount * maxRowGroupsStride;
         }
     }

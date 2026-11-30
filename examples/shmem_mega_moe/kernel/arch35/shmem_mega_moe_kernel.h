@@ -206,27 +206,27 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::Init(
     routingMetadataGlobal_.SetGlobalBuffer((__gm__ int32_t*)params_.workspace.routingMetadata);
     epilogueOp_.Init(
         {params_.workspace.activatedTokenData, params_.workspace.activatedTokenScales,
-         params_.workspace.activationReadyFlags, ALIGN_256});
+         params_.workspace.activationReadyFlags, MOE_ALIGN_256});
     // All ranks use the same symmetric-memory layout, so remote accesses reuse these local offsets.
     inboundMaskOffset_ = static_cast<uint64_t>(params_.symmetricMemory.inboundMask - params_.symmetricMemory.localBase);
     quantizedTokenOffset_ =
         static_cast<uint64_t>(params_.symmetricMemory.quantizedTokens - params_.symmetricMemory.localBase);
     // alignedMaskBytes_ must match the formula in ShmemMegaMoeSymmetricMemoryLayout.
     paddedRouteCount_ = ShmemMegaMoeKernel::AlignUp(
-                            static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_256)) /
+                            static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_256)) /
                         sizeof(int32_t);
     alignedMaskBytes_ =
-        ShmemMegaMoeKernel::AlignUp(static_cast<int64_t>(paddedRouteCount_) / 8, static_cast<int64_t>(ALIGN_32));
+        ShmemMegaMoeKernel::AlignUp(static_cast<int64_t>(paddedRouteCount_) / 8, static_cast<int64_t>(MOE_ALIGN_32));
     // Each rank slot appends a 32-byte count and must match the layout calculated by ShmemMegaMoeSymmetricMemoryLayout.
-    maskSlotBytes_ = alignedMaskBytes_ + static_cast<uint32_t>(ALIGN_32);
-    scaleCountPerToken_ = ShmemMegaMoeKernel::CeilDiv(modelDim_, static_cast<uint32_t>(ALIGN_32));
+    maskSlotBytes_ = alignedMaskBytes_ + static_cast<uint32_t>(MOE_ALIGN_32);
+    scaleCountPerToken_ = ShmemMegaMoeKernel::CeilDiv(modelDim_, static_cast<uint32_t>(MOE_ALIGN_32));
     alignedQuantizedTokenBytes_ =
         ShmemMegaMoeKernel::AlignUp(
-            static_cast<uint32_t>(modelDim_ / ELEMS_PER_BYTE), static_cast<uint32_t>(ALIGN_256)) *
+            static_cast<uint32_t>(modelDim_ / ELEMS_PER_BYTE), static_cast<uint32_t>(MOE_ALIGN_256)) *
         sizeof(ActivationType);
     alignedScaleBytes_ = scaleCountPerToken_ * sizeof(uint8_t);
-    quantizedRowBytes_ =
-        ShmemMegaMoeKernel::AlignUp(alignedQuantizedTokenBytes_ + alignedScaleBytes_, static_cast<uint32_t>(ALIGN_32));
+    quantizedRowBytes_ = ShmemMegaMoeKernel::AlignUp(
+        alignedQuantizedTokenBytes_ + alignedScaleBytes_, static_cast<uint32_t>(MOE_ALIGN_32));
 }
 
 template <SHMEM_MEGA_MOE_TEMPLATE_DECL>
@@ -237,13 +237,13 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitD
     }
 
     uint32_t currentExpertCountOffset = 0;
-    uint32_t currentExpertTokenCountBytes = ALIGN_32;
+    uint32_t currentExpertTokenCountBytes = MOE_ALIGN_32;
     currentExpertTokenCountBuffer_ = LocalTensor<int32_t>(
         TPosition::VECCALC, currentExpertCountOffset, currentExpertTokenCountBytes / sizeof(int32_t));
 
     uint32_t tokenPrefixOffset = currentExpertCountOffset + currentExpertTokenCountBytes;
     uint32_t receivedTokenPrefixBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(rankCount_ * localExpertCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_32));
+        static_cast<int64_t>(rankCount_ * localExpertCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_32));
     receivedTokenPrefixBuffer_ =
         LocalTensor<int32_t>(TPosition::VECCALC, tokenPrefixOffset, receivedTokenPrefixBytes / sizeof(int32_t));
 
@@ -256,13 +256,13 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitD
 
     uint32_t selectedRouteBufferOffset = receivedMaskOffset + receivedMaskBufferBytes;
     uint32_t selectedRouteIndexBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_32));
+        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_32));
     selectedRoutes_ =
         LocalTensor<int32_t>(TPosition::VECCALC, selectedRouteBufferOffset, selectedRouteIndexBytes / sizeof(int32_t));
 
     uint32_t routeIndexBufferOffset = selectedRouteBufferOffset + selectedRouteIndexBytes;
     uint32_t routeIndexBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_32));
+        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_32));
     routeIndices_ = LocalTensor<int32_t>(TPosition::VECCALC, routeIndexBufferOffset, routeIndexBytes / sizeof(int32_t));
 
     constexpr uint32_t COPY_TMP_BUFFER_SIZE = TOKEN_SCALE_SIZE;
@@ -276,7 +276,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitD
     uint32_t expertCountBufferOffset =
         dispatchBufferOffset + static_cast<uint32_t>(DISPATCH_BUFFER_NUM) * COPY_TMP_BUFFER_SIZE;
     uint32_t expertTokenNumsOutTensorSize = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(localExpertCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_32));
+        static_cast<int64_t>(localExpertCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_32));
     expertTokenCountBuffer_ = LocalTensor<int32_t>(
         TPosition::VECCALC, expertCountBufferOffset, expertTokenNumsOutTensorSize / sizeof(int32_t));
 
@@ -298,7 +298,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitS
 
     uint32_t expertIdBufferOffset = 0;
     uint32_t expertIdBufferBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_256));
+        static_cast<int64_t>(routeCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_256));
     expertIdsBuffer_ =
         LocalTensor<int32_t>(TPosition::VECCALC, expertIdBufferOffset, expertIdBufferBytes / sizeof(int32_t));
 
@@ -326,9 +326,9 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitS
 
     uint32_t quantizedOutputOffset0 = quantizationScratchOffset + quantizationScratchBytes;
     uint32_t xOutTokenBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<uint32_t>(modelDim_ / ELEMS_PER_BYTE), static_cast<uint32_t>(ALIGN_256));
+        static_cast<uint32_t>(modelDim_ / ELEMS_PER_BYTE), static_cast<uint32_t>(MOE_ALIGN_256));
     uint32_t quantizedOutputElementCount0 =
-        xOutTokenBytes + ShmemMegaMoeKernel::CeilDiv(modelDim_, static_cast<uint32_t>(ALIGN_32));
+        xOutTokenBytes + ShmemMegaMoeKernel::CeilDiv(modelDim_, static_cast<uint32_t>(MOE_ALIGN_32));
     quantOutputBuffer0_ = LocalTensor<ActivationType>(
         TPosition::VECCALC, quantizedOutputOffset0, quantizedOutputElementCount0 / sizeof(ActivationType));
     uint32_t quantizedOutputOffset1 = quantizedOutputOffset0 + quantizedOutputElementCount0;
@@ -338,7 +338,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitS
 
     uint32_t quantizedInputOffset0 = quantizedOutputOffset1 + quantizedOutputElementCount1;
     uint32_t quantizedInputElementCount0 =
-        ShmemMegaMoeKernel::AlignUp(modelDim_, static_cast<uint32_t>(ALIGN_128)) * sizeof(bfloat16_t);
+        ShmemMegaMoeKernel::AlignUp(modelDim_, static_cast<uint32_t>(MOE_ALIGN_128)) * sizeof(bfloat16_t);
     quantInputBuffer0_ = LocalTensor<bfloat16_t>(
         TPosition::VECCALC, quantizedInputOffset0, quantizedInputElementCount0 / sizeof(bfloat16_t));
     uint32_t quantizedInputOffset1 = quantizedInputOffset0 + quantizedInputElementCount0;
@@ -354,7 +354,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitS
 
     uint32_t maskCountBufferOffset = outboundMaskOffset + static_cast<uint32_t>(DOUBLE_BUFFER) * maskSlotBytes_;
     uint32_t maskCountScratchBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(paddedRouteCount_ * sizeof(int32_t)), static_cast<int64_t>(ALIGN_256));
+        static_cast<int64_t>(paddedRouteCount_ * sizeof(int32_t)), static_cast<int64_t>(MOE_ALIGN_256));
     maskCountBuffer_ =
         LocalTensor<int32_t>(TPosition::VECCALC, maskCountBufferOffset, maskCountScratchBytes / sizeof(int32_t));
 }
@@ -489,9 +489,9 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::Quant
         __ubuf__ bfloat16_t* inputData = (__ubuf__ bfloat16_t*)quantInputBuffer.GetPhyAddr();
         __ubuf__ uint16_t* maxExponentData = (__ubuf__ uint16_t*)quantizationScratch_.GetPhyAddr();
         __ubuf__ uint16_t* inverseScaleData =
-            (__ubuf__ uint16_t*)
-                quantizationScratch_[ShmemMegaMoeKernel::AlignUp(scaleCountPerToken_, static_cast<uint32_t>(ALIGN_32))]
-                    .GetPhyAddr();
+            (__ubuf__ uint16_t*)quantizationScratch_[ShmemMegaMoeKernel::AlignUp(
+                                                         scaleCountPerToken_, static_cast<uint32_t>(MOE_ALIGN_32))]
+                .GetPhyAddr();
         __ubuf__ int8_t* quantizedData = (__ubuf__ int8_t*)quantOutputBuffer.GetPhyAddr();
         __ubuf__ uint16_t* encodedScaleData =
             (__ubuf__ uint16_t*)quantOutputBuffer[alignedQuantizedTokenBytes_].GetPhyAddr();
@@ -569,7 +569,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::CopyQ
         ShmemMegaMoeKernel::CeilDiv(static_cast<int64_t>(modelDim_), static_cast<int64_t>(MXFP_DIVISOR_SIZE)) *
         MXFP_MULTI_BASE_SIZE;
     uint32_t quantizedRowElements = ShmemMegaMoeKernel::AlignUp(
-        static_cast<int64_t>(alignedQuantizedTokenBytes_ + alignedScaleBytes_), static_cast<int64_t>(ALIGN_32));
+        static_cast<int64_t>(alignedQuantizedTokenBytes_ + alignedScaleBytes_), static_cast<int64_t>(MOE_ALIGN_32));
     GlobalTensor<ActivationType> remoteQuantizedRows;
     GlobalTensor<ActivationType> receivedTokenData;
     GlobalTensor<QuantScaleOutType> receivedTokenScales;
@@ -675,7 +675,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::Build
             }
             if (coreRouteCount > 0) {
                 uint32_t routingMetadataOffset = nextUbOffset_;
-                uint32_t routingMetadataSize = coreRouteCount * ALIGN_32;
+                uint32_t routingMetadataSize = coreRouteCount * MOE_ALIGN_32;
                 routingMetadata_ = LocalTensor<int32_t>(
                     TPosition::VECCALC, routingMetadataOffset, routingMetadataSize / sizeof(int32_t));
                 SyncFuncStatic<AscendC::HardEvent::V_S, SYNC_EVENT_ID4>();
@@ -864,9 +864,10 @@ template <SHMEM_MEGA_MOE_TEMPLATE_DECL>
 __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitCombineBuffers()
 {
     if constexpr (CombineQuantMode != COMBINE_NO_QUANT && g_coreType == AIV) {
-        uint32_t nAlign32 = ShmemMegaMoeKernel::AlignUp(modelDim_, static_cast<uint32_t>(ALIGN_32));
+        uint32_t nAlign32 = ShmemMegaMoeKernel::AlignUp(modelDim_, static_cast<uint32_t>(MOE_ALIGN_32));
         uint32_t nScale = ShmemMegaMoeKernel::CeilDiv(modelDim_, uint32_t(MXFP_SCALE_GROUP_NUM));
-        uint32_t quantRowSizeBytes = ShmemMegaMoeKernel::AlignUp(modelDim_ + nScale, static_cast<uint32_t>(ALIGN_32));
+        uint32_t quantRowSizeBytes =
+            ShmemMegaMoeKernel::AlignUp(modelDim_ + nScale, static_cast<uint32_t>(MOE_ALIGN_32));
         uint32_t singleTokenBytes = nAlign32 * sizeof(bfloat16_t) + quantRowSizeBytes;
         combineBufferElementCount_ = (singleTokenBytes * 2) / sizeof(bfloat16_t);
     }
@@ -882,7 +883,7 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::RunCo
     rowGroupCounters.SetGlobalBuffer((__gm__ int32_t*)params_.workspace.rowGroupReadyFlags);
 
     uint32_t nScale = ShmemMegaMoeKernel::CeilDiv(modelDim_, uint32_t(MXFP_SCALE_GROUP_NUM));
-    uint32_t quantRowSizeBytes = ShmemMegaMoeKernel::AlignUp(modelDim_ + nScale, static_cast<uint32_t>(ALIGN_32));
+    uint32_t quantRowSizeBytes = ShmemMegaMoeKernel::AlignUp(modelDim_ + nScale, static_cast<uint32_t>(MOE_ALIGN_32));
 
     uint32_t expertTokenCount = Get<SHAPE_ROW_INDEX>(secondProjectionState.problemShape);
     uint32_t rowGroupsThisExpert = ShmemMegaMoeKernel::CeilDiv(expertTokenCount, L1_TILE_M_256);
@@ -932,16 +933,16 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitO
 {
     uint32_t dataResBufAlign = ShmemMegaMoeKernel::AlignUp(
         static_cast<uint32_t>(COMBINE_INPUT_LIST_COUNT * modelDim_ * sizeof(bfloat16_t)),
-        static_cast<uint32_t>(ALIGN_32));
+        static_cast<uint32_t>(MOE_ALIGN_32));
     int32_t num = rankCount_ *
                   ShmemMegaMoeKernel::AlignUp(
-                      static_cast<uint32_t>(rankCount_ * localExpertCount_), static_cast<uint32_t>(ALIGN_128)) *
+                      static_cast<uint32_t>(rankCount_ * localExpertCount_), static_cast<uint32_t>(MOE_ALIGN_128)) *
                   sizeof(int32_t);
     uint32_t dataResFp32BufAlign = dataResBufAlign * HALF_TO_FP32;
     uint32_t routingWeightBufferBytes = ShmemMegaMoeKernel::AlignUp(
-        static_cast<uint32_t>(tokenCount_ * expertsPerToken_ * sizeof(float)), static_cast<uint32_t>(ALIGN_32));
+        static_cast<uint32_t>(tokenCount_ * expertsPerToken_ * sizeof(float)), static_cast<uint32_t>(MOE_ALIGN_32));
     uint32_t tempBufAlign = ShmemMegaMoeKernel::AlignUp(
-        static_cast<uint32_t>(tokenCount_ * expertsPerToken_ * sizeof(bfloat16_t)), uint32_t(ALIGN_32));
+        static_cast<uint32_t>(tokenCount_ * expertsPerToken_ * sizeof(bfloat16_t)), uint32_t(MOE_ALIGN_32));
 
     uint32_t bf16OutputOffset = 0;
     uint32_t dataResSize = dataResBufAlign / sizeof(bfloat16_t);
@@ -957,18 +958,18 @@ __aicore__ inline void ShmemMegaMoePipeline<SHMEM_MEGA_MOE_TEMPLATE_ARGS>::InitO
     uint32_t nextBufferOffset = routingWeightOffset + routingWeightBufferBytes;
     if constexpr (CombineQuantMode != COMBINE_NO_QUANT) {
         uint32_t alignedScaleCount =
-            ShmemMegaMoeKernel::AlignUp(static_cast<uint32_t>(modelDim_), static_cast<uint32_t>(ALIGN_32));
+            ShmemMegaMoeKernel::AlignUp(static_cast<uint32_t>(modelDim_), static_cast<uint32_t>(MOE_ALIGN_32));
 
         uint32_t bf16ScaleBufAlign = ShmemMegaMoeKernel::AlignUp(
             static_cast<uint32_t>(alignedScaleCount * sizeof(bfloat16_t) * DOUBLE_BUFFER * HALF_TO_FP32),
-            static_cast<uint32_t>(ALIGN_32));
+            static_cast<uint32_t>(MOE_ALIGN_32));
         bf16ScaleBuffer_ =
             LocalTensor<bfloat16_t>(TPosition::VECCALC, nextBufferOffset, bf16ScaleBufAlign / sizeof(bfloat16_t));
         nextBufferOffset += bf16ScaleBufAlign;
 
         uint32_t fp32ScaleBufAlign = ShmemMegaMoeKernel::AlignUp(
             static_cast<uint32_t>(alignedScaleCount * sizeof(float) * DOUBLE_BUFFER * HALF_TO_FP32),
-            static_cast<uint32_t>(ALIGN_32));
+            static_cast<uint32_t>(MOE_ALIGN_32));
         fp32ScaleBuffer_ = LocalTensor<float>(TPosition::VECCALC, nextBufferOffset, fp32ScaleBufAlign / sizeof(float));
         nextBufferOffset += fp32ScaleBufAlign;
     }

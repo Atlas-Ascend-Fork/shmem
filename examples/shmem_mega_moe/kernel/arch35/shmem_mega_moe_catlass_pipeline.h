@@ -79,8 +79,8 @@ __aicore__ inline int64_t CalculateRowGroupStride(uint32_t tokenCount, uint32_t 
     int64_t maxRowGroupsPerExpert =
         ShmemMegaMoeKernel::CeilDiv(maxTokensPerExpert, static_cast<int64_t>(L1_TILE_M_256));
     int64_t perCoreRowGroupsStride =
-        ShmemMegaMoeKernel::AlignUp(static_cast<int64_t>(vectorCoreCount) * INT_CACHELINE, ALIGN_128);
-    return ShmemMegaMoeKernel::AlignUp(maxRowGroupsPerExpert * perCoreRowGroupsStride, ALIGN_128);
+        ShmemMegaMoeKernel::AlignUp(static_cast<int64_t>(vectorCoreCount) * INT_CACHELINE, MOE_ALIGN_128);
+    return ShmemMegaMoeKernel::AlignUp(maxRowGroupsPerExpert * perCoreRowGroupsStride, MOE_ALIGN_128);
 }
 
 __aicore__ inline void ResolveCoreGroup(

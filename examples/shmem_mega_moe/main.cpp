@@ -325,27 +325,28 @@ bool CalculateSymmetricMemorySize(const ShmemMegaMoeExample::RunConfig& cfg, uin
     uint64_t quantizedTokensBytes = 0;
     uint64_t combineBytes = 0;
     uint64_t offset = static_cast<uint64_t>(SHMEM_CONTROL_BYTES);
-    const uint64_t scaleCount = (static_cast<uint64_t>(cfg.modelDim) + ALIGN_32 - 1U) / ALIGN_32;
+    const uint64_t scaleCount = (static_cast<uint64_t>(cfg.modelDim) + MOE_ALIGN_32 - 1U) / MOE_ALIGN_32;
     uint64_t dataBytes = 0;
 
     if (!CheckedMultiply(cfg.tokenCount, cfg.expertsPerToken, routeCount) ||
         !CheckedMultiply(routeCount, sizeof(int32_t), compareBytes) ||
-        !CheckedAlignUp(compareBytes, ALIGN_256, compareBytes)) {
+        !CheckedAlignUp(compareBytes, MOE_ALIGN_256, compareBytes)) {
         return false;
     }
     compareCount = compareBytes / sizeof(int32_t);
     uint64_t maskSlotBytes = 0;
-    if (!CheckedAlignUp(compareCount / 8U, ALIGN_32, maskSlotBytes) ||
-        !CheckedAdd(maskSlotBytes, ALIGN_32, maskSlotBytes) ||
+    if (!CheckedAlignUp(compareCount / 8U, MOE_ALIGN_32, maskSlotBytes) ||
+        !CheckedAdd(maskSlotBytes, MOE_ALIGN_32, maskSlotBytes) ||
         !CheckedMultiply(cfg.localExpertCount, cfg.rankCount, maskBytes) ||
-        !CheckedMultiply(maskBytes, maskSlotBytes, maskBytes) || !CheckedAlignUp(maskBytes, ALIGN_512, maskBytes) ||
-        !CheckedAdd(offset, maskBytes, offset) || !CheckedAlignUp(cfg.modelDim, ALIGN_256, dataBytes) ||
-        !CheckedAdd(dataBytes, scaleCount, tokenBytes) || !CheckedAlignUp(tokenBytes, ALIGN_32, tokenBytes) ||
+        !CheckedMultiply(maskBytes, maskSlotBytes, maskBytes) || !CheckedAlignUp(maskBytes, MOE_ALIGN_512, maskBytes) ||
+        !CheckedAdd(offset, maskBytes, offset) || !CheckedAlignUp(cfg.modelDim, MOE_ALIGN_256, dataBytes) ||
+        !CheckedAdd(dataBytes, scaleCount, tokenBytes) || !CheckedAlignUp(tokenBytes, MOE_ALIGN_32, tokenBytes) ||
         !CheckedMultiply(cfg.tokenCount, tokenBytes, quantizedTokensBytes) ||
-        !CheckedAlignUp(quantizedTokensBytes, ALIGN_512, quantizedTokensBytes) ||
+        !CheckedAlignUp(quantizedTokensBytes, MOE_ALIGN_512, quantizedTokensBytes) ||
         !CheckedAdd(offset, quantizedTokensBytes, offset) || !CheckedMultiply(routeCount, cfg.modelDim, combineBytes) ||
         !CheckedMultiply(combineBytes, sizeof(uint16_t), combineBytes) || !CheckedAdd(offset, combineBytes, offset) ||
-        !CheckedAdd(offset, 64ULL * ShmemMegaMoeExample::MiB, offset) || !CheckedAlignUp(offset, ALIGN_512, result)) {
+        !CheckedAdd(offset, 64ULL * ShmemMegaMoeExample::MiB, offset) ||
+        !CheckedAlignUp(offset, MOE_ALIGN_512, result)) {
         return false;
     }
     return true;

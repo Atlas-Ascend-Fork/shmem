@@ -117,24 +117,24 @@ struct ShmemMegaMoeSymmetricMemoryLayout {
 
         uint64_t routeCount = static_cast<uint64_t>(config->tokenCount) * config->expertsPerToken;
         uint64_t compareCount =
-            ShmemMegaMoeKernel::AlignUp(routeCount * sizeof(int32_t), static_cast<uint64_t>(ALIGN_256)) /
+            ShmemMegaMoeKernel::AlignUp(routeCount * sizeof(int32_t), static_cast<uint64_t>(MOE_ALIGN_256)) /
             sizeof(int32_t);
-        uint64_t maskAlignSize = ShmemMegaMoeKernel::AlignUp(compareCount / 8, static_cast<uint64_t>(ALIGN_32));
-        uint64_t maskSlotSize = maskAlignSize + static_cast<uint64_t>(ALIGN_32); // mask + 32B count
+        uint64_t maskAlignSize = ShmemMegaMoeKernel::AlignUp(compareCount / 8, static_cast<uint64_t>(MOE_ALIGN_32));
+        uint64_t maskSlotSize = maskAlignSize + static_cast<uint64_t>(MOE_ALIGN_32); // mask + 32B count
 
         offset += ShmemMegaMoeKernel::AlignUp(
             static_cast<uint64_t>(config->localExpertCount) * config->rankCount * maskSlotSize,
-            static_cast<uint64_t>(ALIGN_512));
+            static_cast<uint64_t>(MOE_ALIGN_512));
 
         quantizedTokens = base + offset;
         uint64_t scaleCount =
-            ShmemMegaMoeKernel::CeilDiv(static_cast<uint64_t>(config->modelDim), static_cast<uint64_t>(ALIGN_32));
+            ShmemMegaMoeKernel::CeilDiv(static_cast<uint64_t>(config->modelDim), static_cast<uint64_t>(MOE_ALIGN_32));
         uint64_t dataBytes = ShmemMegaMoeKernel::AlignUp(
-            static_cast<uint64_t>(config->modelDim) / elemsPerByte, static_cast<uint64_t>(ALIGN_256));
+            static_cast<uint64_t>(config->modelDim) / elemsPerByte, static_cast<uint64_t>(MOE_ALIGN_256));
         uint64_t scaleBytes = scaleCount * sizeof(int8_t);
-        uint64_t tokenBytes = ShmemMegaMoeKernel::AlignUp(dataBytes + scaleBytes, static_cast<uint64_t>(ALIGN_32));
+        uint64_t tokenBytes = ShmemMegaMoeKernel::AlignUp(dataBytes + scaleBytes, static_cast<uint64_t>(MOE_ALIGN_32));
         offset += ShmemMegaMoeKernel::AlignUp(
-            static_cast<uint64_t>(config->tokenCount) * tokenBytes, static_cast<uint64_t>(ALIGN_512));
+            static_cast<uint64_t>(config->tokenCount) * tokenBytes, static_cast<uint64_t>(MOE_ALIGN_512));
         combinedTokens = base + offset;
     }
 };
@@ -204,7 +204,7 @@ __aicore__ inline void FinishSecondProjectionSync(int32_t& vectorSyncState, uint
 }
 
 __aicore__ inline void SplitWorkAcrossVectorCores(
-    int32_t totalLen, int32_t& coreLen, int32_t& coreOffset, int32_t align = ALIGN_32)
+    int32_t totalLen, int32_t& coreLen, int32_t& coreOffset, int32_t align = MOE_ALIGN_32)
 {
     int32_t coreIndex = GetBlockIdx();
     int32_t coreCount = GetBlockNum() * 2;

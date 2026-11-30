@@ -178,7 +178,7 @@ __aicore__ inline void CombineRowGroup(
     offset += bufferElementCount * sizeof(T);
 
     uint32_t scaleCountPerRow = ShmemMegaMoeKernel::CeilDiv(n, uint32_t(MXFP_SCALE_GROUP_NUM));
-    uint32_t alignedColumnCount = ShmemMegaMoeKernel::AlignUp(n, static_cast<uint32_t>(ALIGN_32));
+    uint32_t alignedColumnCount = ShmemMegaMoeKernel::AlignUp(n, static_cast<uint32_t>(MOE_ALIGN_32));
     uint32_t alignedScaleCount = AscendC::Align32(scaleCountPerRow);
     uint32_t quantizationScratchBytes = alignedScaleCount * sizeof(float) + scaleCountPerRow * sizeof(uint16_t);
     uint32_t quantizationScratchElements =
