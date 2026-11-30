@@ -9,6 +9,7 @@
  */
 
 #include "aclshmemi_npu_nic_affinity.h"
+#include "aclshmemi_virtual_topology_root_info.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -258,7 +259,7 @@ bool build_affinity_info(
 
     std::unordered_map<std::string, int> bdf_to_npu;
     if (has_pcie_group && !build_bdf_table(visible_phy_ids, bdf_to_npu)) {
-        error_message = "failed to obtain PCI BDF information for visible NPUs";
+        error_message = "PCI BDF information for visible NPUs is unavailable";
         return false;
     }
 
@@ -346,12 +347,12 @@ bool build_affinity_info(
 
 std::optional<std::string> select_ip_round_robin(
     int phy_id, const std::vector<uint32_t>& visible_phy_ids, const affinity_info_t& info,
-    const aclshmemi_nic_ip_resolver_t& resolver, int family)
+    const aclshmemi_nic_ip_resolver_t& resolver, int family, bool hca_names)
 {
     std::vector<std::optional<std::string>> nic_ips;
     nic_ips.reserve(info.nic_names.size());
     for (const auto& name : info.nic_names) {
-        auto ip = resolver.resolve(name, family);
+        auto ip = hca_names ? resolver.resolve_hca(name, family) : resolver.resolve(name, family);
         if (!ip) {
             SHM_LOG_WARN("Cannot resolve IP address for topology NIC/HCA " << name);
         }
@@ -386,15 +387,59 @@ std::optional<std::string> select_ip_round_robin(
 
 } // namespace
 
+std::optional<std::string> aclshmemi_get_roce_ip_by_discovery(
+    int phy_id, const aclshmemi_nic_ip_resolver_t& resolver, int family, const aclshmemi_xml_generation_paths_t& paths)
+{
+    if (phy_id < 0 || (family != AF_UNSPEC && family != AF_INET && family != AF_INET6)) {
+        return std::nullopt;
+    }
+    const auto affinity = aclshmemi_discover_hca_affinity(paths);
+    if (!affinity ||
+        !std::binary_search(
+            affinity->visible_phy_ids.begin(), affinity->visible_phy_ids.end(), static_cast<uint32_t>(phy_id))) {
+        return std::nullopt;
+    }
+    // Keep the existing XML order for matrices already supported by the generator.
+    if (const auto xml = aclshmemi_format_virtual_topology_xml(*affinity)) {
+        return aclshmemi_get_roce_ip_from_xml_content(phy_id, *xml, resolver, family, true);
+    }
+    // XML size and group limits do not constrain the driver's affinity relation.
+    std::vector<size_t> hcas;
+    for (size_t i = 0; i < affinity->hca_names.size(); ++i) {
+        if (!affinity->npus_by_hca[i].empty()) {
+            hcas.push_back(i);
+        }
+    }
+    // Preserve the HCA order of the original XML groups for round-robin selection.
+    std::stable_sort(hcas.begin(), hcas.end(), [&](size_t lhs, size_t rhs) {
+        return affinity->npus_by_hca[lhs] < affinity->npus_by_hca[rhs];
+    });
+    affinity_info_t info;
+    info.affined.assign(ACLSHMEMI_MAX_NPU_COUNT, std::vector<bool>(hcas.size(), false));
+    for (size_t i = 0; i < hcas.size(); ++i) {
+        info.nic_names.push_back(affinity->hca_names[hcas[i]]);
+        for (uint32_t npu : affinity->npus_by_hca[hcas[i]]) {
+            info.affined[npu][i] = true;
+        }
+    }
+    return select_ip_round_robin(phy_id, affinity->visible_phy_ids, info, resolver, family, true);
+}
+
 std::optional<std::string> aclshmemi_system_nic_ip_resolver_t::resolve(const std::string& name, int family) const
 {
     if (!is_safe_device_name(name)) {
         return std::nullopt;
     }
     auto ip = get_interface_ip(name, family);
-    if (ip) {
-        return ip;
+    return ip ? ip : resolve_hca(name, family);
+}
+
+std::optional<std::string> aclshmemi_system_nic_ip_resolver_t::resolve_hca(const std::string& name, int family) const
+{
+    if (!is_safe_device_name(name)) {
+        return std::nullopt;
     }
+    std::optional<std::string> ip;
     const auto interfaces = get_hca_interfaces(name);
     if (family == AF_UNSPEC) {
         // Preserve IPv4 priority across all ports belonging to an HCA, not just within each port.
@@ -436,45 +481,63 @@ std::vector<std::string> aclshmemi_system_nic_ip_resolver_t::get_hca_interfaces(
     return shm::topo::get_hca_interfaces(hca_name);
 }
 
-std::optional<std::string> aclshmemi_get_roce_ip_from_xml(
-    int phy_id, const std::string& xml_path, const aclshmemi_nic_ip_resolver_t& resolver, int family)
+static std::optional<std::string> resolve_xml_tags(
+    int phy_id, const std::vector<aclshmemi_xml_tag_t>& tags, const aclshmemi_nic_ip_resolver_t& resolver, int family,
+    bool hca_names)
 {
-    SHM_LOG_INFO("Resolve RoCE IP from virtual topology, phy_id=" << phy_id << ", xml_path=" << xml_path);
     if (phy_id < 0 || phy_id >= ACLSHMEMI_MAX_NPU_COUNT) {
-        SHM_LOG_ERROR("Invalid physical NPU id for virtual topology, phy_id=" << phy_id);
+        SHM_LOG_DEBUG("Invalid physical NPU id for virtual topology, phy_id=" << phy_id);
         return std::nullopt;
     }
     auto visible_phy_ids = aclshmemi_hal_t::instance().get_visible_phy_ids();
     if (!visible_phy_ids || visible_phy_ids->empty()) {
-        SHM_LOG_ERROR("Get visible physical NPU IDs failed");
+        SHM_LOG_DEBUG("Visible physical NPU ID list is unavailable");
         return std::nullopt;
     }
     // Device count is not a physical-ID bound. Sort a copy to preserve physical-order
     // round robin without changing the HAL's user-to-physical mapping.
     std::sort(visible_phy_ids->begin(), visible_phy_ids->end());
     if (!std::binary_search(visible_phy_ids->begin(), visible_phy_ids->end(), static_cast<uint32_t>(phy_id))) {
-        SHM_LOG_ERROR("Physical NPU id is not visible to the current process, phy_id=" << phy_id);
+        SHM_LOG_DEBUG("Physical NPU id is not visible to the current process, phy_id=" << phy_id);
         return std::nullopt;
     }
 
-    std::vector<aclshmemi_xml_tag_t> tags;
     std::string error_message;
-    if (!aclshmemi_xml_parser_t::parse_file(xml_path, tags, error_message)) {
-        SHM_LOG_ERROR("Parse virtual topology XML failed: " << error_message);
-        return std::nullopt;
-    }
-
     affinity_info_t info;
     if (!build_affinity_info(tags, *visible_phy_ids, info, error_message)) {
-        SHM_LOG_ERROR("Build NPU-NIC affinity from virtual topology failed: " << error_message);
+        SHM_LOG_DEBUG("Virtual topology NPU-NIC affinity build skipped: " << error_message);
         return std::nullopt;
     }
 
-    auto ip = select_ip_round_robin(phy_id, *visible_phy_ids, info, resolver, family);
+    auto ip = select_ip_round_robin(phy_id, *visible_phy_ids, info, resolver, family, hca_names);
     if (!ip) {
-        SHM_LOG_ERROR("No usable affined RoCE IP address for phy_id=" << phy_id);
+        SHM_LOG_DEBUG("No usable affined RoCE IP address for phy_id=" << phy_id);
     }
     return ip;
+}
+
+std::optional<std::string> aclshmemi_get_roce_ip_from_xml_content(
+    int phy_id, const std::string& xml_content, const aclshmemi_nic_ip_resolver_t& resolver, int family, bool hca_names)
+{
+    std::vector<aclshmemi_xml_tag_t> tags;
+    std::string error;
+    if (xml_content.size() > 1024 * 1024 || !aclshmemi_xml_parser_t::parse(xml_content, tags, error)) {
+        SHM_LOG_DEBUG("Virtual topology XML content is not parseable: " << error);
+        return std::nullopt;
+    }
+    return resolve_xml_tags(phy_id, tags, resolver, family, hca_names);
+}
+
+std::optional<std::string> aclshmemi_get_roce_ip_from_xml(
+    int phy_id, const std::string& xml_path, const aclshmemi_nic_ip_resolver_t& resolver, int family)
+{
+    std::vector<aclshmemi_xml_tag_t> tags;
+    std::string error;
+    if (!aclshmemi_xml_parser_t::parse_file(xml_path, tags, error)) {
+        SHM_LOG_DEBUG("Virtual topology XML is not parseable: " << error);
+        return std::nullopt;
+    }
+    return resolve_xml_tags(phy_id, tags, resolver, family, false);
 }
 
 std::optional<std::string> aclshmemi_get_roce_ip_from_xml(int phy_id, int family)

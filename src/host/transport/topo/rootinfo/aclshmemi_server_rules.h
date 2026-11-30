@@ -41,6 +41,10 @@ inline std::vector<aclshmemi_server_layer_t> aclshmemi_server_layers(uint32_t bo
     using Scope = aclshmemi_instance_scope_t;
     using Kind = aclshmemi_entity_kind_t;
     switch (board) {
+        case ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P:
+            return {
+                {0, "TOPO_FILE_DESC", Scope::OS, {{0, -1, Kind::MESH}, {1, -1, Kind::MESH}}},
+                {2, "CLOS", Scope::CLUSTER, {{1, 0, Kind::UBOE, "1/8"}}}};
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_UBX:
             return {
                 {0, "TOPO_FILE_DESC", Scope::OS, {{1, 3, Kind::MESH}, {1, 2, Kind::CLOS_PORTS}, {1, 2, Kind::CLOS}}}};

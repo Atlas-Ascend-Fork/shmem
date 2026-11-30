@@ -1,13 +1,15 @@
 /**
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * This program is free software, you can redistribute it and/or modify it under terms and conditions of
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
- * See the License root of the software repository for the full text of the License.
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <fstream>
 #include "aclshmemi_product_strategy.h"
 #include "aclshmemi_eid_parser.h"
 #include "mock_hal.h"
@@ -90,6 +92,80 @@ protected:
         }));
     }
 };
+
+TEST_F(ServerRootinfoTest, E650UsesBothDiesAndDoesNotRequireSpod)
+{
+    prepare(0, 0, false);
+    // Times(0) covers only the product strategy, whose get_server_id is mocked here.
+    // Production get_server_id still queries SPOD before falling back to the OS boot ID.
+    ON_CALL(MockHal::instance(), get_spod_info(_, _)).WillByDefault(Return(-1));
+    auto strategy = aclshmemi_product_strategy_t::create(ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P);
+    ASSERT_NE(strategy, nullptr);
+    auto root = strategy->get_root_info(3, ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P);
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->topo_file_path, "/driver-root/driver/topo/950/atlas_650E.json");
+    ASSERT_EQ(root->ranks.size(), 1U);
+    const auto& rank = root->ranks[0];
+    EXPECT_EQ(rank.local_id, 3);
+    ASSERT_EQ(rank.level_list.size(), 2U);
+    const auto& mesh = rank.level_list[0];
+    EXPECT_EQ(mesh.level, 0);
+    EXPECT_EQ(mesh.net_type, "TOPO_FILE_DESC");
+    EXPECT_EQ(mesh.instance_id, "sp_42_srv_1");
+    ASSERT_EQ(mesh.addr_list.size(), 2U);
+    EXPECT_THAT(mesh.addr_list[0].ports, testing::ElementsAre("0/1"));
+    EXPECT_THAT(mesh.addr_list[1].ports, testing::ElementsAre("1/2"));
+    const auto& clos = rank.level_list[1];
+    EXPECT_EQ(clos.level, 2);
+    EXPECT_EQ(clos.net_type, "CLOS");
+    EXPECT_EQ(clos.instance_id, "cluster");
+    ASSERT_EQ(clos.addr_list.size(), 1U);
+    EXPECT_EQ(clos.addr_list[0].addr, "10.1.2.3");
+    EXPECT_EQ(clos.addr_list[0].plane_id, "plane_uboe");
+    EXPECT_THAT(clos.addr_list[0].ports, testing::ElementsAre("1/8"));
+}
+
+TEST_F(ServerRootinfoTest, E650AcceptsBootIdIdentityWhenSpodUnavailable)
+{
+    // This target links mock_hal.cpp, so this is a strategy contract test:
+    // the production HAL SPOD-to-boot-ID fallback needs a separate HAL-linked target.
+    std::ifstream file("/proc/sys/kernel/random/boot_id");
+    std::string bootId;
+    ASSERT_TRUE(static_cast<bool>(file >> bootId));
+    ASSERT_FALSE(bootId.empty());
+    prepare(0, 0, false);
+    ON_CALL(MockHal::instance(), get_spod_info(_, _)).WillByDefault(Return(-1));
+    EXPECT_CALL(MockHal::instance(), get_server_id(0)).WillOnce(Return("os_" + bootId));
+    auto strategy = aclshmemi_product_strategy_t::create(ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P);
+    ASSERT_NE(strategy, nullptr);
+    auto root = strategy->get_root_info(0, ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P);
+    ASSERT_TRUE(root);
+    ASSERT_EQ(root->ranks.size(), 1U);
+    ASSERT_EQ(root->ranks[0].level_list.size(), 2U);
+    EXPECT_EQ(root->ranks[0].level_list[0].instance_id, "os_" + bootId);
+    EXPECT_EQ(root->ranks[0].level_list[1].instance_id, "cluster");
+}
+
+TEST_F(ServerRootinfoTest, E650SelectsFirstUboeRegardlessOfRuleDieAndFe)
+{
+    UEList entities{};
+    entities.ueNum = 2;
+    // Rule says die=1, fe=0. HCOMM and SHMEM intentionally select this first die=0, fe=10 UE.
+    add_eid(entities.ueList[0], 0, 10, 8, 0xc0);
+    entities.ueList[0].eidList[0].eid.raw[14] = 1;
+    add_eid(entities.ueList[1], 1, 0, 8, 0xc0);
+    entities.ueList[1].eidList[0].eid.raw[14] = 2;
+    prepare_entities(entities, false);
+    aclshmemi_server_product_t strategy;
+    auto root = strategy.get_root_info(0, ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P);
+    ASSERT_TRUE(root);
+    ASSERT_EQ(root->ranks.size(), 1U);
+    ASSERT_EQ(root->ranks[0].level_list.size(), 1U);
+    const auto& layer = root->ranks[0].level_list[0];
+    EXPECT_EQ(layer.level, 2);
+    ASSERT_EQ(layer.addr_list.size(), 1U);
+    EXPECT_EQ(layer.addr_list[0].addr, "10.0.0.1");
+}
 
 TEST_F(ServerRootinfoTest, Pc16SharesSuperpodButHasDistinctLocalIds)
 {

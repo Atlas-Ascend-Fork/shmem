@@ -190,36 +190,52 @@ struct EidRoute {
 
 class EidConverter {
 public:
-    static bool Convert(RankAddrType addrType, const nlohmann::json& addr, EidData& raw);
+    static bool Convert(
+        RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic = nullptr);
     static bool IsUbRtp(const EidData& raw);
 
 private:
-    static bool FromPlainEid(RankAddrType addrType, const nlohmann::json& addr, EidData& raw);
-    static bool FromIpv4(RankAddrType addrType, const nlohmann::json& addr, EidData& raw);
-    static bool FromIpv6(RankAddrType addrType, const nlohmann::json& addr, EidData& raw);
+    static bool FromPlainEid(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic);
+    static bool FromIpv4(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic);
+    static bool FromIpv6(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic);
 };
 
 class TopoReader {
 public:
-    static constexpr const char* ROOTINFO_PATH = "/etc/hccl_rootinfo.json";
-    static bool ParseRootInfo(uint32_t phyId, RootInfo& out);
+    static constexpr const char* DEFAULT_ROOTINFO_PATH = "/etc/hccl_rootinfo.json";
     static bool ParseTopoInfo(const std::string& path, TopoInfo& out);
     static EndpointResourceKey MakeEndpointResourceKey(const RankAddr& rankAddr, TopoFabric fabric);
     static bool GetLocalId(const RootInfo& root, uint32_t deviceId, uint32_t& localId);
 
     static bool GetEidCount(const RootInfo& root, uint32_t& count);
 
-    static bool ParseRdmaNetAddr(uint32_t phyId, net_addr_t& outIp);
+    using RootInfoGenerator = bool (*)(uint32_t, int, nlohmann::json&);
+    static bool ParseRdmaNetAddr(
+        uint32_t phyId, net_addr_t& outIp, const std::string& fallback_path = DEFAULT_ROOTINFO_PATH,
+        RootInfoGenerator generator = TryGenerateRdmaRootInfoJson);
     // Parse an already loaded RootInfo without repeating file or hardware queries.
     static bool ParseRdmaNetAddrJson(const nlohmann::json& rootInfoJson, uint32_t phyId, net_addr_t& outIp);
 
-private:
-    static bool LoadRootInfoJson(uint32_t phyId, nlohmann::json& out, int family = AF_UNSPEC);
+    // Source policy seams accept explicit dependencies without process-wide fallback state.
+    // TryGenerateRootInfoJson is the general-purpose source (driver topo_addr_info API);
+    // TryGenerateRdmaRootInfoJson adds the RDMA-only HNS_1825 virtual topology chain and is
+    // the default only for ParseRdmaNetAddr, so processes that never enable the RDMA
+    // backend never run RDMA-only generation.
+    static bool TryGenerateRootInfoJson(uint32_t phyId, int family, nlohmann::json& out);
+    static bool TryGenerateRdmaRootInfoJson(uint32_t phyId, int family, nlohmann::json& out);
+    static bool ParseRootInfo(
+        uint32_t phyId, RootInfo& out, RootInfoGenerator generator = TryGenerateRootInfoJson,
+        const std::string& fallback_path = DEFAULT_ROOTINFO_PATH);
     static bool ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t phyId, RootInfo& out);
-    static bool ParseLevelInfo(const nlohmann::json& levelJson, LevelInfo& out);
+
+private:
+    static bool TryLoadRootInfoFile(const std::string& path, nlohmann::json& out, bool quiet = false);
+    static bool ParseRootInfoJson(
+        const nlohmann::json& rootInfoJson, uint32_t phyId, RootInfo& out, std::string* diagnostic);
+    static bool ParseLevelInfo(const nlohmann::json& levelJson, LevelInfo& out, std::string* diagnostic);
     static bool ParseRankAddr(
         const nlohmann::json& rankAddrJson, uint32_t localId, uint32_t eidIndex,
-        const std::shared_ptr<LevelInfo>& levelInfo, RankAddr& out);
+        const std::shared_ptr<LevelInfo>& levelInfo, RankAddr& out, std::string* diagnostic);
     static bool ParseUint(const nlohmann::json& jsonValue, uint32_t& value);
 };
 

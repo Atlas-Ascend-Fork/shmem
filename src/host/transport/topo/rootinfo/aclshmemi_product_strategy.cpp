@@ -77,6 +77,9 @@ std::optional<std::string> aclshmemi_topo_file_path(
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_550EL_200:
             filename = "atlas_550EL_200.json";
             break;
+        case ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P:
+            filename = "atlas_650E.json";
+            break;
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_TYPE1:
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_8PMESH:
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_8PMESH_UBOE:
@@ -128,6 +131,7 @@ std::unique_ptr<aclshmemi_product_strategy_t> aclshmemi_product_strategy_t::crea
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_8PMESH_NOSP_UBOE:
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_550EL_100:
         case ACLSHMEMI_MAIN_BOARD_ID_SERVER_550EL_200:
+        case ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P:
             return std::make_unique<aclshmemi_server_product_t>();
         case ACLSHMEMI_MAIN_BOARD_ID_POD_FLEX:
         case ACLSHMEMI_MAIN_BOARD_ID_POD_FLEX_RTP:
@@ -176,7 +180,7 @@ std::optional<aclshmemi_root_info_t> aclshmemi_card_product_t::build_root_info(
     memset_s(&ue_list, sizeof(ue_list), 0, sizeof(ue_list));
     int ret = hal.get_ue_list(phy_id, &ue_list);
     if (ret != 0) {
-        SHM_LOG_ERROR("aclshmemi_card_product_t::get_root_info failed: get_ue_list failed for phy_id=" << phy_id);
+        SHM_LOG_WARN("Card rootinfo UE list unavailable: ret=" << ret << " for phy_id=" << phy_id);
         return std::nullopt;
     }
 
@@ -475,7 +479,7 @@ std::optional<aclshmemi_root_info_t> aclshmemi_server_product_t::get_root_info(i
     if (hal.get_ue_list(phy_id, &ue_list) != 0) {
         return std::nullopt;
     }
-    if (mainboard_id != ACLSHMEMI_MAIN_BOARD_ID_SERVER_UBX &&
+    if (mainboard_id != ACLSHMEMI_MAIN_BOARD_ID_SERVER_UBX && mainboard_id != ACLSHMEMI_MAIN_BOARD_ID_SERVER_650E_4P &&
         mainboard_id != ACLSHMEMI_MAIN_BOARD_ID_SERVER_8PMESH_NOSP &&
         mainboard_id != ACLSHMEMI_MAIN_BOARD_ID_SERVER_8PMESH_NOSP_UBOE && hal.get_spod_info(phy_id, &spod) != 0) {
         return std::nullopt;

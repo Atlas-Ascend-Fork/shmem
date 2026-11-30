@@ -43,6 +43,9 @@ public:
     int get_eid_list_by_dev_index(int phy_id, int dev_index, dcmi_urma_eid_info_t* eid_list, int* eid_cnt);
     int get_device_pcie_info(int phy_id, struct dcmi_pcie_info_all* pcie_info);
     int get_spod_info(int phy_id, struct dcmi_spod_info* spod_info);
+    // Driver per-(device, NIC) topology query; hcomm-equivalent capability probe.
+    // Return codes: 0 ok, -1 driver query failure, -2 capability unavailable.
+    int get_topo_info_by_device_id_and_nic_name(int device_id, const std::string& nic_name, int* topo_type);
 
 private:
     aclshmemi_dcmi_api_t() = default;
@@ -61,6 +64,7 @@ public:
 
     std::optional<uint32_t> get_mainboard_id(int phy_id);
     std::optional<uint32_t> get_user_id_from_phy_id(uint32_t phy_id);
+    std::optional<uint32_t> get_logic_id_from_phy_id(uint32_t phy_id);
     // Physical IDs in Runtime user-device order; the list index is the user ID.
     std::optional<std::vector<uint32_t>> get_visible_phy_ids();
     std::optional<int> get_npu_count();
@@ -70,6 +74,7 @@ public:
     int get_ue_list(int phy_id, UEList* ue_list);
     int get_device_pcie_info(int phy_id, struct dcmi_pcie_info_all* pcie_info);
     int get_spod_info(int phy_id, struct dcmi_spod_info* spod_info);
+    int get_topo_info_by_device_id_and_nic_name(int device_id, const std::string& nic_name, int* topo_type);
 
 private:
     aclshmemi_hal_t() = default;

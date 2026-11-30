@@ -100,14 +100,29 @@ EID地址为16字节（128位），在JSON输出中表示为32位十六进制字
 - **文件路径查询**: 获取拓扑配置文件路径
 - **JSON格式输出**: 以结构化JSON格式显示拓扑信息
 
-### RoCE 网卡匹配约束
+### RoCE 网卡匹配机制
 
-在 v2 RDMA 模式下，当拓扑文件读取失败触发 fallback 生成 rootinfo 时，NPU 与 RDMA 网卡的匹配遵循 PIX（同一 PCIe 交换机）拓扑亲和性：
+#### 命令行工具 `root_info_generate`
 
-- **硬件约束**：每个 PCIe switch 下最多有一个 RDMA HCA 设备。同一 switch 下的多张 NPU 共享该 HCA。
-- **匹配逻辑**：采用轮转 PIX 匹配算法。如果未来硬件引入每 switch 多 HCA 的拓扑，此逻辑需要修订为按 switch/prefix 缓存 HCA 映射。
+- **入口与输出**：`root_info_generate` 调用 `topo_addr_info_get` 系列 API 生成并输出拓扑信息。运行时的来源选择由 `TopoReader` 负责。
+- **选址条件**：工具按板型策略生成拓扑。card 策略在 XSCALE 构建下使用 `host_rdma` PCIe 匹配；其他构建先尝试 topologyd XML，再尝试 PCIe/NIC 发现。server 策略根据驱动 UEList/EID 信息生成网络层。工具不会调用下述 HNS_1825 运行时的驱动 UB 亲和 XML 生成器。
+- **文件兜底**：`root_info_generate` 不提供文件兜底；生成失败时报告错误。
 
-> 此约束仅影响 topo 文件读取失败时的 fallback 路径。正常运行时不经过此分支。
+#### XSCALE card
+
+- **入口与匹配**：XSCALE card 场景通过 `host_rdma` 进行 PCIe 匹配，不使用驱动 UB 拓扑接口。
+- **选址条件**：根据 PCIe 匹配结果选择对应 RDMA 网卡的地址，不依赖 `DCMI_TOPO_TYPE_UB` 亲和查询。
+- **文件兜底**：本小节仅说明 XSCALE card 的匹配方式；下述 HNS_1825 的驱动亲和生成与 topologyd XML 回退链不适用于该场景；运行时 `TopoReader` 在生成结果缺少所需 RoCE 地址时仍会尝试 rootinfo JSON 文件。
+
+#### HNS_1825 运行时
+
+- **入口与生成条件**：HNS_1825 运行时通过 `TopoReader::ParseRdmaNetAddr` 加载 rootinfo，其默认生成源为 RDMA 专用链：优先进程内生成（驱动 UB 亲和 + sysfs 发现，即 1825 虚拟拓扑生成器），不可用时回退读取 topologyd 虚拟拓扑 XML；XML 也不可用或无法提供当前 PE 所需地址族的可用地址时，输出 WARN 并回退 rootinfo JSON 文件。该 RDMA 专用源仅作为 `ParseRdmaNetAddr` 的默认生成器；UDMA 等其他 rootinfo 消费方使用 `TryGenerateRootInfoJson`（驱动 `topo_addr_info` 链）作为默认源，不会触发 RDMA 专用生成。
+- **选址与能力条件**：可选驱动接口以 `DCMI_TOPO_TYPE_UB`（8）标记 NPU 与 HCA 的亲和关系。运行时从 HCA 关联的网口获取 RoCE IP，并按 NPU 物理 ID 顺序轮询分配。驱动亲和不可用时，运行时尝试使用 topologyd XML 选址。
+- **文件兜底前提**：当基础拓扑和当前 PE 所需地址族的 RoCE IP 均可用时，可省略 rootinfo JSON 文件。否则，运行时尝试读取如 `/etc/hccl_rootinfo.json` 的文件。文件需可解析，并包含当前设备和所需地址族的可用地址。
+
+#### 支持 UBOE 的服务端机型
+
+- 650E 4P、8P Mesh UBOE 和 8P Mesh NOSP UBOE 的板型策略可生成 UBOE 平面地址。如果 RDMA 入口收到的生成结果包含 UBOE 地址，但缺少当前设备所需地址族的可用 RoCE 地址，入口会记录 WARN，并尝试从 rootinfo JSON 文件获取所需的 RoCE 地址。
 
 ## 前置条件
 
@@ -334,7 +349,7 @@ sudo ./build/bin/root_info_generate 0
 **现象**:
 
 ```bash
-topo_addr_info_get_size failed: get_mainboard_id returned null for phy_id=100
+topo_addr_info_get_size: mainboard id unavailable for phy_id=100
 Error: topo_addr_info_get_size failed with ret=-1
 ```
 

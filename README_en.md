@@ -233,6 +233,10 @@ A: This repository currently does not maintain a standalone Dockerfile. You are 
 
 A: Dependency checks and build verification can be performed, but `scripts/run.sh` and `scripts/run_examples.sh` require available NPUs, drivers, and the CANN runtime. Running results must be verified in a hardware environment or in project CI.
 
+**Q9: Do I still need to prepare /etc/hccl_rootinfo.json for RDMA scenarios?**
+
+A: On Ascend950, HNS_1825 first uses driver affinity and sysfs discovery to select a RoCE address, then tries the topologyd XML if discovery cannot supply one. XSCALE cards use PCIe matching through `host_rdma`. Both runtime paths can omit `/etc/hccl_rootinfo.json` when they obtain usable topology and the required RoCE address. Otherwise, the runtime tries the file, which must be parseable and contain a usable address for the current device and required address family. The `root_info_generate` command generates and prints topology information. For details, see [RoCE NIC Matching Mechanism](docs/en/tools/root_info_generate_user_guide.md#roce-nic-matching-mechanism).
+
 > For more troubleshooting information, see [Troubleshooting](docs/en/debug/Troubleshooting_FAQs.md).
 
 ## 6. Contributions

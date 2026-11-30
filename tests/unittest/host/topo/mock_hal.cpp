@@ -1,6 +1,6 @@
 /**
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * This program is free software, you can redistribute it and/or modify it under terms and conditions of
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
@@ -67,6 +67,12 @@ int aclshmemi_dcmi_api_t::get_spod_info(int phy_id, struct dcmi_spod_info* spod_
     return MockDcmiApi::instance().get_spod_info(phy_id, spod_info);
 }
 
+int aclshmemi_dcmi_api_t::get_topo_info_by_device_id_and_nic_name(
+    int device_id, const std::string& nic_name, int* topo_type)
+{
+    return MockDcmiApi::instance().get_topo_info_by_device_id_and_nic_name(device_id, nic_name, topo_type);
+}
+
 aclshmemi_hal_t& aclshmemi_hal_t::instance()
 {
     static aclshmemi_hal_t inst;
@@ -76,6 +82,11 @@ aclshmemi_hal_t& aclshmemi_hal_t::instance()
 std::optional<uint32_t> aclshmemi_hal_t::get_mainboard_id(int phy_id)
 {
     return MockHal::instance().get_mainboard_id(phy_id);
+}
+
+std::optional<uint32_t> aclshmemi_hal_t::get_logic_id_from_phy_id(uint32_t phy_id)
+{
+    return MockHal::instance().get_logic_id_from_phy_id(phy_id);
 }
 
 std::optional<uint32_t> aclshmemi_hal_t::get_user_id_from_phy_id(uint32_t phy_id)
@@ -110,6 +121,11 @@ int aclshmemi_hal_t::get_device_pcie_info(int phy_id, struct dcmi_pcie_info_all*
 int aclshmemi_hal_t::get_spod_info(int phy_id, struct dcmi_spod_info* spod_info)
 {
     return MockHal::instance().get_spod_info(phy_id, spod_info);
+}
+
+int aclshmemi_hal_t::get_topo_info_by_device_id_and_nic_name(int device_id, const std::string& nic_name, int* topo_type)
+{
+    return MockHal::instance().get_topo_info_by_device_id_and_nic_name(device_id, nic_name, topo_type);
 }
 
 } // namespace topo

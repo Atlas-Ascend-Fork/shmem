@@ -235,6 +235,10 @@ A：本仓当前不维护独立 Dockerfile。建议根据芯片、系统架构�
 
 A：可以做依赖检查和编译验证，但 `scripts/run.sh`、`scripts/run_examples.sh` 需要可用 NPU、驱动和 CANN 运行时，运行结果需在硬件环境或项目 CI 中验证。
 
+**Q9：RDMA 场景还需要准备 /etc/hccl_rootinfo.json 吗？**
+
+A：在 Ascend950 上，HNS_1825 优先使用驱动亲和关系和 sysfs 发现选取 RoCE 地址，选址不可用时尝试 topologyd XML。XSCALE card 使用 `host_rdma` 进行 PCIe 匹配。两条运行时路径都可以在取得可用拓扑和所需 RoCE 地址时省略 `/etc/hccl_rootinfo.json`。生成结果不可用时，运行时尝试该文件，文件需可解析并包含当前设备和所需地址族的可用地址。命令行工具 `root_info_generate` 只生成并输出拓扑信息。详见 [RoCE 网卡匹配机制](docs/zh/tools/root_info_generate_user_guide.md#roce-网卡匹配机制)。
+
 > 更多故障排查见：[Troubleshooting](docs/zh/debug/Troubleshooting_FAQs.md)
 
 ## 六、贡献

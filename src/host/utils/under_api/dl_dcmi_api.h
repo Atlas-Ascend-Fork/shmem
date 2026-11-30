@@ -15,12 +15,15 @@
 #include "dl_dcmi_types.h"
 namespace shm {
 using dcmiInitFunc = int (*)(void);
-using dcmiv2GetUrmaDeviceCntFunc = int (*)(int, unsigned int *);
+using dcmiv2GetUrmaDeviceCntFunc = int (*)(int, unsigned int*);
 using dcmiv2GetEidListByUrmaDevIndexFunc = int (*)(int, int, dcmi_urma_eid_info_t*, int*);
 using dcmiv2GetMainboardIdFunc = int (*)(int, unsigned int*);
 using dcmiv2GetDevicePcieInfoFunc = int (*)(int, struct dcmi_pcie_info_all*);
 using dcmiv2GetDeviceInfoFunc = int (*)(int, enum dcmi_main_cmd, unsigned int, void*, unsigned int*);
 using getLogicIdFromPhyIdFunc = int (*)(unsigned int, unsigned int*);
+// Optional driver capability: per (device, NIC) topology query. Missing symbol only
+// disables the driver affinity fallback, same policy as hcomm.
+using dcmiv2GetTopoInfoByDeviceIdAndNicNameFunc = int (*)(int, char*, int, int*);
 
 class DlDcmiApi {
 public:
@@ -35,7 +38,7 @@ public:
         return pDcmiInit();
     }
 
-    static inline int Dcmiv2GetUrmaDeviceCnt(int npu_id, unsigned int *dev_cnt)
+    static inline int Dcmiv2GetUrmaDeviceCnt(int npu_id, unsigned int* dev_cnt)
     {
         if (pDcmiv2GetUrmaDeviceCnt == nullptr) {
             return -1;
@@ -43,7 +46,8 @@ public:
         return pDcmiv2GetUrmaDeviceCnt(npu_id, dev_cnt);
     }
 
-    static inline int Dcmiv2GetEidListByUrmaDevIndex(int npu_id, int urma_dev_index, dcmi_urma_eid_info_t* eid_list, int* eid_cnt)
+    static inline int Dcmiv2GetEidListByUrmaDevIndex(
+        int npu_id, int urma_dev_index, dcmi_urma_eid_info_t* eid_list, int* eid_cnt)
     {
         if (pDcmiv2GetEidListByUrmaDevIndex == nullptr) {
             return -1;
@@ -67,7 +71,8 @@ public:
         return pDcmiv2GetDevicePcieInfo(npu_id, pcie_info);
     }
 
-    static inline int Dcmiv2GetDeviceInfo(int npu_id, enum dcmi_main_cmd main_cmd, unsigned int sub_cmd, void* buf, unsigned int* size)
+    static inline int Dcmiv2GetDeviceInfo(
+        int npu_id, enum dcmi_main_cmd main_cmd, unsigned int sub_cmd, void* buf, unsigned int* size)
     {
         if (pDcmiv2GetDeviceInfo == nullptr) {
             return -1;
@@ -83,6 +88,17 @@ public:
         return pGetLogicIdFromPhyId(phy_id, logic_id);
     }
 
+    static inline int Dcmiv2GetTopoInfoByDeviceIdAndNicName(
+        int device_id, char* nic_name, int nic_name_len, int* topo_type)
+    {
+        if (pDcmiv2GetTopoInfoByDeviceIdAndNicName == nullptr) {
+            return -1;
+        }
+        return pDcmiv2GetTopoInfoByDeviceIdAndNicName(device_id, nic_name, nic_name_len, topo_type);
+    }
+
+    static inline bool HasTopoInfoByDeviceIdAndNicName() { return pDcmiv2GetTopoInfoByDeviceIdAndNicName != nullptr; }
+
 private:
     static std::mutex gMutex;
     static bool gLoaded;
@@ -96,8 +112,9 @@ private:
     static dcmiv2GetDevicePcieInfoFunc pDcmiv2GetDevicePcieInfo;
     static dcmiv2GetDeviceInfoFunc pDcmiv2GetDeviceInfo;
     static getLogicIdFromPhyIdFunc pGetLogicIdFromPhyId;
+    static dcmiv2GetTopoInfoByDeviceIdAndNicNameFunc pDcmiv2GetTopoInfoByDeviceIdAndNicName;
 };
 
 } // namespace shm
 
-#endif  // MF_HYBM_CORE_DL_DCMI_API_H
+#endif // MF_HYBM_CORE_DL_DCMI_API_H

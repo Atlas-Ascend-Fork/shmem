@@ -96,14 +96,29 @@ Length: 32 hexadecimal characters (16 bytes)
 - **File path query**: The path to a topology configuration file is provided.
 - **JSON output**: Topology information is displayed in a structured JSON format.
 
-### RoCE NIC Matching Constraints
+### RoCE NIC Matching Mechanism
 
-In v2 RDMA mode, when the topology file fails to be read and fallback rootinfo generation is triggered, NPUs are matched to RDMA NICs based on PIX (same PCIe switch) topology affinity:
+#### Command-line tool `root_info_generate`
 
-- **Hardware constraint**: Each PCIe switch has at most one RDMA HCA device. Multiple NPUs under the same switch share that HCA.
-- **Matching logic**: A round-robin PIX matching algorithm is used. If future hardware introduces multiple HCAs per switch, this logic will need to be revised to cache the HCA mapping by switch/prefix.
+- **Entry point and output**: `root_info_generate` calls the `topo_addr_info_get` API family to generate and output topology information. `TopoReader` handles source selection at runtime.
+- **Address selection conditions**: The tool generates topology using the board-specific strategy. The card strategy uses `host_rdma` PCIe matching in XSCALE builds; other builds try the topologyd XML before PCIe/NIC discovery. The server strategy builds network layers from driver UEList/EID information. The tool does not call the driver UB affinity XML generator used by the HNS_1825 runtime below.
+- **File fallback**: `root_info_generate` provides no file fallback and reports an error if generation fails.
 
-> This constraint only affects the fallback path taken when the topology file fails to be read. This branch is not taken during normal operation.
+#### XSCALE card
+
+- **Entry point and matching**: XSCALE card scenarios use `host_rdma` PCIe matching rather than the driver UB topology interface.
+- **Address selection conditions**: Addresses of the corresponding RDMA NICs are selected based on PCIe matching, without relying on `DCMI_TOPO_TYPE_UB` affinity queries.
+- **File fallback**: This subsection describes only the XSCALE card matching mechanism. The HNS_1825 driver affinity generation and topologyd XML fallback chain below does not apply here. At runtime, `TopoReader` still tries the rootinfo JSON file if generation cannot supply the required RoCE address.
+
+#### HNS_1825 Runtime
+
+- **Entry point and generation conditions**: The HNS_1825 runtime loads rootinfo through `TopoReader::ParseRdmaNetAddr`, whose default generation source is the RDMA-only chain: it prefers in-process generation (driver UB affinity + sysfs discovery, that is, the 1825 virtual topology generator); when unavailable, it falls back to reading the topologyd virtual topology XML; if the XML is also unavailable or cannot provide a usable address of the required address family for the current PE, it emits a WARN and falls back to the rootinfo JSON file. This RDMA-only source is the default generator of `ParseRdmaNetAddr` only; other rootinfo consumers such as UDMA use `TryGenerateRootInfoJson` (the driver `topo_addr_info` chain) as their default source and never trigger RDMA-only generation.
+- **Address selection and capability conditions**: The optional driver interface reports NPU-to-HCA affinity as `DCMI_TOPO_TYPE_UB` (8). The runtime gets RoCE IPs from interfaces associated with those HCAs and distributes them round-robin in NPU physical ID order. When driver affinity is unavailable, it tries the topologyd XML.
+- **File fallback prerequisites**: The rootinfo JSON file can be omitted when the base topology and a RoCE IP of the required family are both available for the current PE. Otherwise, the runtime tries a file such as `/etc/hccl_rootinfo.json`. The file must be parseable and contain a usable address for the current device and address family.
+
+#### Server Models With UBOE
+
+- The board strategies for 650E 4P, 8P Mesh UBOE, and 8P Mesh NOSP UBOE can generate UBOE plane addresses. If the generated rootinfo contains UBOE addresses and lacks a usable RoCE address of the required family for the current device, the RDMA entry point logs a warning and tries to obtain the required RoCE address from the rootinfo JSON file.
 
 ## Prerequisites
 
@@ -309,7 +324,7 @@ sudo ./build/bin/root_info_generate 0
 
 **Symptom**:
 ```bash
-topo_addr_info_get_size failed: get_mainboard_id returned null for phy_id=100
+topo_addr_info_get_size: mainboard id unavailable for phy_id=100
 Error: topo_addr_info_get_size failed with ret=-1
 ```
 

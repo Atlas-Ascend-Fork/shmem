@@ -201,7 +201,7 @@ static std::string get_pcie_switch_serial(const char* pcie_path)
 
     FILE* fp = popen(cmd, "r");
     if (fp == nullptr) {
-        SHM_LOG_DEBUG("get_pcie_switch_serial: popen failed for " << addr);
+        SHM_LOG_DEBUG("get_pcie_switch_serial: popen unavailable for " << addr);
         return "";
     }
 
@@ -313,7 +313,7 @@ static void init_npus(NPU* npu, size_t npu_count)
         memset_s(&pcie_info, sizeof(pcie_info), 0, sizeof(pcie_info));
         int ret = hal.get_device_pcie_info(i, &pcie_info);
         if (ret != 0) {
-            SHM_LOG_DEBUG("init_npus: get_device_pcie_info failed for npu_id=" << i << ", skipping");
+            SHM_LOG_DEBUG("init_npus: device pcie info unavailable for npu_id=" << i << ", skipping");
             continue;
         }
 
@@ -364,7 +364,7 @@ int get_npu_roce_ip(int npu_id, int family, char* ip_addr, size_t ip_addr_len)
         memset_s(nics, sizeof(nics), 0, sizeof(nics));
         nic_len = 0;
         if (get_nics(nics, &nic_len) != 0) {
-            SHM_LOG_DEBUG("get_npu_roce_ip: get_nics failed");
+            SHM_LOG_DEBUG("get_npu_roce_ip: NIC enumeration unavailable");
             return -1;
         }
         if (nic_len == 0) {
@@ -383,7 +383,7 @@ int get_npu_roce_ip(int npu_id, int family, char* ip_addr, size_t ip_addr_len)
         }
         int ret = get_pcie_nics_round_robin(npus.data(), i, nics, nic_len, cur);
         if (ret != 0) {
-            SHM_LOG_DEBUG("get_npu_roce_ip: get_pcie_nics failed for npu_id=" << i);
+            SHM_LOG_DEBUG("get_npu_roce_ip: PCIe NIC enumeration unavailable for npu_id=" << i);
             continue;
         }
     }

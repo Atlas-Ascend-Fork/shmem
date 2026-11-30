@@ -17,12 +17,17 @@
 
 #include "aclshmemi_npu_nic_affinity.h"
 #include "aclshmemi_types.h"
+#include "aclshmemi_virtual_topology_xml_generator.h"
 
 namespace shm {
 namespace topo {
 
+std::optional<std::string> aclshmemi_get_roce_ip_by_discovery(
+    int phy_id, const aclshmemi_nic_ip_resolver_t& resolver, int family,
+    const aclshmemi_xml_generation_paths_t& generation_paths);
 std::optional<aclshmemi_root_info_t> aclshmemi_generate_virtual_topology_root_info(
-    int phy_id, const std::string& xml_path, const aclshmemi_nic_ip_resolver_t& resolver, int family = AF_UNSPEC);
+    int phy_id, const std::string& xml_path, const aclshmemi_nic_ip_resolver_t& resolver, int family = AF_UNSPEC,
+    const aclshmemi_xml_generation_paths_t& generation_paths = {});
 std::optional<std::string> aclshmemi_generate_virtual_topology_root_info_json(int phy_id, int family = AF_UNSPEC);
 
 } // namespace topo

@@ -12,6 +12,8 @@
 #include <dlfcn.h>
 #include <unistd.h>
 
+#include "utils/shmemi_logger.h"
+
 namespace shm {
 
 std::mutex DlDcmiApi::gMutex;
@@ -26,13 +28,15 @@ dcmiv2GetMainboardIdFunc DlDcmiApi::pDcmiv2GetMainboardId = nullptr;
 dcmiv2GetDevicePcieInfoFunc DlDcmiApi::pDcmiv2GetDevicePcieInfo = nullptr;
 dcmiv2GetDeviceInfoFunc DlDcmiApi::pDcmiv2GetDeviceInfo = nullptr;
 getLogicIdFromPhyIdFunc DlDcmiApi::pGetLogicIdFromPhyId = nullptr;
+dcmiv2GetTopoInfoByDeviceIdAndNicNameFunc DlDcmiApi::pDcmiv2GetTopoInfoByDeviceIdAndNicName = nullptr;
 
-int DlDcmiApi::LoadLibrary() {
+int DlDcmiApi::LoadLibrary()
+{
     std::lock_guard<std::mutex> lock(gMutex);
     if (gLoaded) {
         return 0;
     }
-    
+
     if (dcmiHandle != nullptr) {
         const int maxWaitTime = 10;
         for (int i = 0; i < maxWaitTime; i++) {
@@ -46,12 +50,15 @@ int DlDcmiApi::LoadLibrary() {
 
     dcmiHandle = dlopen(gDcmiLibName, RTLD_LAZY);
     if (dcmiHandle == nullptr) {
+        const char* err = dlerror();
+        SHM_LOG_DEBUG("Cannot open " << gDcmiLibName << ": " << (err != nullptr ? err : "detail unavailable"));
         return -1;
     }
 
     pDcmiInit = (dcmiInitFunc)dlsym(dcmiHandle, "dcmiv2_init");
     pDcmiv2GetUrmaDeviceCnt = (dcmiv2GetUrmaDeviceCntFunc)dlsym(dcmiHandle, "dcmiv2_get_urma_device_cnt");
-    pDcmiv2GetEidListByUrmaDevIndex = (dcmiv2GetEidListByUrmaDevIndexFunc)dlsym(dcmiHandle, "dcmiv2_get_eid_list_by_urma_dev_index");
+    pDcmiv2GetEidListByUrmaDevIndex =
+        (dcmiv2GetEidListByUrmaDevIndexFunc)dlsym(dcmiHandle, "dcmiv2_get_eid_list_by_urma_dev_index");
     pDcmiv2GetMainboardId = (dcmiv2GetMainboardIdFunc)dlsym(dcmiHandle, "dcmiv2_get_mainboard_id");
     pDcmiv2GetDevicePcieInfo = (dcmiv2GetDevicePcieInfoFunc)dlsym(dcmiHandle, "dcmiv2_get_device_pcie_info");
     pDcmiv2GetDeviceInfo = (dcmiv2GetDeviceInfoFunc)dlsym(dcmiHandle, "dcmiv2_get_device_info");
@@ -61,24 +68,29 @@ int DlDcmiApi::LoadLibrary() {
         pGetLogicIdFromPhyId = (getLogicIdFromPhyIdFunc)dlsym(dcmiHandle, "dcmiv2_get_dev_id_from_chip_phyid");
     }
 
-    if ((pDcmiInit == nullptr) ||
-        (pDcmiv2GetUrmaDeviceCnt == nullptr) ||
-        (pDcmiv2GetEidListByUrmaDevIndex == nullptr) ||
-        (pDcmiv2GetMainboardId == nullptr) ||
-        (pDcmiv2GetDevicePcieInfo == nullptr) ||
-        (pDcmiv2GetDeviceInfo == nullptr) ||
+    if ((pDcmiInit == nullptr) || (pDcmiv2GetUrmaDeviceCnt == nullptr) ||
+        (pDcmiv2GetEidListByUrmaDevIndex == nullptr) || (pDcmiv2GetMainboardId == nullptr) ||
+        (pDcmiv2GetDevicePcieInfo == nullptr) || (pDcmiv2GetDeviceInfo == nullptr) ||
         (pGetLogicIdFromPhyId == nullptr)) {
+        SHM_LOG_DEBUG("libdcmi.so is missing required dcmiv2 symbols, DCMI management API unavailable");
         dlclose(dcmiHandle);
         dcmiHandle = nullptr;
         return -1;
     }
+
+    // Optional capability: per (device, NIC) topology query used only by the
+    // affinity fallback. Missing symbol keeps DCMI usable for everything else,
+    // mirroring hcomm's policy of treating it as optional.
+    pDcmiv2GetTopoInfoByDeviceIdAndNicName =
+        (dcmiv2GetTopoInfoByDeviceIdAndNicNameFunc)dlsym(dcmiHandle, "dcmiv2_get_topo_info_by_device_id_and_nic_name");
 
     (void)pDcmiInit(); // dcmi_init may have been called before
     gLoaded = true;
     return 0;
 }
 
-void DlDcmiApi::CleanupLibrary() {
+void DlDcmiApi::CleanupLibrary()
+{
     std::lock_guard<std::mutex> lock(gMutex);
     if (dcmiHandle != nullptr) {
         dlclose(dcmiHandle);
@@ -92,6 +104,7 @@ void DlDcmiApi::CleanupLibrary() {
     pDcmiv2GetDevicePcieInfo = nullptr;
     pDcmiv2GetDeviceInfo = nullptr;
     pGetLogicIdFromPhyId = nullptr;
+    pDcmiv2GetTopoInfoByDeviceIdAndNicName = nullptr;
 }
 
 } // namespace shm

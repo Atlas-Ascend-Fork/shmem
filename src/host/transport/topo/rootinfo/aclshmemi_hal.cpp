@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include "aclshmemi_hal.h"
+#include "aclshmemi_server_identity.h"
 
 #include <algorithm>
 #include <cctype>
@@ -67,7 +68,11 @@ bool aclshmemi_dcmi_api_t::initialize()
     }
 
     if (shm::DlDcmiApi::LoadLibrary() != 0) {
-        SHM_LOG_ERROR("aclshmemi_dcmi_api_t initialize failed: DlDcmiApi::LoadLibrary error");
+        // DCMI powers rootinfo auto-generation only. Callers fall back to the
+        // rootinfo file when generation is unavailable, so this is a degraded
+        // capability, not a failure: keep it below ERROR and leave the single
+        // terminal ERROR to the parse entry when both paths are exhausted.
+        SHM_LOG_WARN("DCMI management library unavailable, rootinfo auto-generation degraded, file fallback applies");
         return false;
     }
 
@@ -88,7 +93,7 @@ std::optional<uint32_t> aclshmemi_dcmi_api_t::get_logic_id_from_phy_id(uint32_t 
     uint32_t logic_id = 0;
     int ret = shm::DlDcmiApi::GetLogicIdFromPhyId(phy_id, &logic_id);
     if (ret != 0) {
-        SHM_LOG_ERROR("get_logic_id_from_phy_id failed: ret=" << ret << " for phy_id=" << phy_id);
+        SHM_LOG_WARN("Driver logic id unavailable: ret=" << ret << " for phy_id=" << phy_id);
         return std::nullopt;
     }
     return logic_id;
@@ -110,7 +115,7 @@ std::optional<uint32_t> aclshmemi_dcmi_api_t::get_mainboard_id(int phy_id)
     uint32_t mainboard_id = 0;
     int ret = shm::DlDcmiApi::Dcmiv2GetMainboardId(static_cast<int>(*logic_id), &mainboard_id);
     if (ret != 0) {
-        SHM_LOG_ERROR("get_mainboard_id failed: ret=" << ret << " for phy_id=" << phy_id);
+        SHM_LOG_WARN("Driver mainboard id unavailable: ret=" << ret << " for phy_id=" << phy_id);
         return std::nullopt;
     }
     return mainboard_id;
@@ -241,7 +246,7 @@ int aclshmemi_dcmi_api_t::get_ue_list(int phy_id, UEList* ue_list)
     uint32_t dev_cnt = 0;
     int ret = shm::DlDcmiApi::Dcmiv2GetUrmaDeviceCnt(static_cast<int>(*logic_id), &dev_cnt);
     if (ret != 0) {
-        SHM_LOG_ERROR("get_ue_list failed: get_urma_device_cnt ret=" << ret << " for phy_id=" << phy_id);
+        SHM_LOG_WARN("URMA device count unavailable: ret=" << ret << " for phy_id=" << phy_id);
         return -1;
     }
 
@@ -258,9 +263,8 @@ int aclshmemi_dcmi_api_t::get_ue_list(int phy_id, UEList* ue_list)
         ret = shm::DlDcmiApi::Dcmiv2GetEidListByUrmaDevIndex(
             static_cast<int>(*logic_id), static_cast<int>(i), ue_list->ueList[i].eidList, &eid_num);
         if (ret != 0) {
-            SHM_LOG_ERROR(
-                "get_ue_list failed: Dcmiv2GetEidListByUrmaDevIndex ret=" << ret << " for phy_id=" << phy_id
-                                                                          << ", dev_index=" << i);
+            SHM_LOG_WARN(
+                "URMA device EID list unavailable: ret=" << ret << " for phy_id=" << phy_id << ", dev_index=" << i);
             continue;
         }
         ue_list->ueList[i].eidNum = static_cast<uint32_t>(eid_num);
@@ -307,6 +311,35 @@ int aclshmemi_dcmi_api_t::get_spod_info(int phy_id, struct dcmi_spod_info* spod_
         static_cast<int>(*logic_id), DCMI_MAIN_CMD_CHIP_INF, DCMI_CHIP_INFO_SUB_CMD_SPOD_INFO, spod_info, &buf_size);
 }
 
+int aclshmemi_dcmi_api_t::get_topo_info_by_device_id_and_nic_name(
+    int device_id, const std::string& nic_name, int* topo_type)
+{
+    if (!is_initialized_) {
+        if (!initialize()) {
+            return -2;
+        }
+    }
+    if (!shm::DlDcmiApi::HasTopoInfoByDeviceIdAndNicName()) {
+        return -2;
+    }
+    char name[64] = {};
+    if (nic_name.empty() || nic_name.size() >= sizeof(name) || topo_type == nullptr) {
+        return -1;
+    }
+    if (strncpy_s(name, sizeof(name), nic_name.c_str(), nic_name.size()) != 0) {
+        return -1;
+    }
+    int ret = shm::DlDcmiApi::Dcmiv2GetTopoInfoByDeviceIdAndNicName(
+        device_id, name, static_cast<int>(nic_name.size()), topo_type);
+    if (ret != 0) {
+        SHM_LOG_DEBUG(
+            "Driver topo query by device and NIC is unavailable, device_id=" << device_id << ", nic=" << nic_name
+                                                                             << ", ret=" << ret);
+        return -1;
+    }
+    return 0;
+}
+
 aclshmemi_hal_t& aclshmemi_hal_t::instance()
 {
     static aclshmemi_hal_t inst;
@@ -314,6 +347,10 @@ aclshmemi_hal_t& aclshmemi_hal_t::instance()
 }
 
 std::optional<uint32_t> aclshmemi_hal_t::get_mainboard_id(int phy_id) { return dcmi_.get_mainboard_id(phy_id); }
+std::optional<uint32_t> aclshmemi_hal_t::get_logic_id_from_phy_id(uint32_t phy_id)
+{
+    return dcmi_.get_logic_id_from_phy_id(phy_id);
+}
 std::optional<uint32_t> aclshmemi_hal_t::get_user_id_from_phy_id(uint32_t phy_id)
 {
     const auto visible_phy_ids = get_visible_phy_ids();
@@ -368,26 +405,9 @@ std::optional<std::string> aclshmemi_hal_t::get_server_id(int phy_id)
         SHM_LOG_ERROR("Invalid physical device ID for server identity: " << phy_id);
         return std::nullopt;
     }
-    constexpr uint32_t INVALID_SUPER_POD_ID = UINT32_MAX;
-    constexpr uint32_t INVALID_SERVER_INDEX = UINT16_MAX;
-    dcmi_spod_info spod{};
-    const int ret = dcmi_.get_spod_info(phy_id, &spod);
-    if (ret == 0 && spod.super_pod_id != INVALID_SUPER_POD_ID && spod.server_index < INVALID_SERVER_INDEX) {
-        return "sp_" + std::to_string(spod.super_pod_id) + "_srv_" + std::to_string(spod.server_index);
-    }
-    // Use the full boot ID rather than namespace-specific MAC/IP or a truncated ID.
-    // Containers using this fallback must expose the host boot ID consistently.
-    std::ifstream file("/proc/sys/kernel/random/boot_id");
-    std::string boot_id;
-    if ((file >> boot_id) && !boot_id.empty()) {
-        SHM_LOG_WARN(
-            "Driver server identity unavailable for phy_id="
-            << phy_id << ", ret=" << ret << ", super_pod_id=" << spod.super_pod_id
-            << ", server_index=" << spod.server_index << "; using OS boot ID");
-        return "os_" + boot_id;
-    }
-    SHM_LOG_ERROR("No driver server identity or OS boot ID available for phy_id=" << phy_id << ", ret=" << ret);
-    return std::nullopt;
+    auto& dcmi = dcmi_;
+    return aclshmemi_resolve_server_identity(
+        phy_id, [&dcmi](int id, dcmi_spod_info* spod) { return dcmi.get_spod_info(id, spod); });
 }
 
 std::string aclshmemi_hal_t::get_driver_install_path()
@@ -419,6 +439,10 @@ int aclshmemi_hal_t::get_device_pcie_info(int phy_id, struct dcmi_pcie_info_all*
 int aclshmemi_hal_t::get_spod_info(int phy_id, struct dcmi_spod_info* spod_info)
 {
     return dcmi_.get_spod_info(phy_id, spod_info);
+}
+int aclshmemi_hal_t::get_topo_info_by_device_id_and_nic_name(int device_id, const std::string& nic_name, int* topo_type)
+{
+    return dcmi_.get_topo_info_by_device_id_and_nic_name(device_id, nic_name, topo_type);
 }
 
 } // namespace topo

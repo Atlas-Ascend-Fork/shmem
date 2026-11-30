@@ -11,7 +11,8 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
-#include <cstring>
+#include <charconv>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <iostream>
@@ -19,6 +20,7 @@
 #include <map>
 #include <limits>
 #include <set>
+#include <sstream>
 #include <unordered_map>
 #include <utility>
 #include <tuple>
@@ -124,19 +126,26 @@ bool TryGet(const nlohmann::json& value, std::string& out)
 
 bool TryGet(const nlohmann::json& value, uint32_t& out)
 {
-    try {
-        if (value.is_string()) {
-            out = static_cast<uint32_t>(std::stoul(value.get<std::string>()));
-            return true;
+    if (value.is_string()) {
+        const auto& text = value.get_ref<const std::string&>();
+        uint32_t parsed = 0;
+        const auto end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, parsed);
+        if (result.ec != std::errc{} || result.ptr != end) {
+            return false;
         }
-        if (value.is_number()) {
-            out = value.get<uint32_t>();
-            return true;
-        }
-    } catch (const std::exception&) {
-        // fall through to the failure return below
+        out = parsed;
+        return true;
     }
-    return false;
+    if (!value.is_number_integer() || (!value.is_number_unsigned() && value.get<int64_t>() < 0)) {
+        return false;
+    }
+    const auto parsed = value.get<uint64_t>();
+    if (parsed > std::numeric_limits<uint32_t>::max()) {
+        return false;
+    }
+    out = static_cast<uint32_t>(parsed);
+    return true;
 }
 
 bool TryGet(const nlohmann::json& value, std::vector<std::string>& out)
@@ -153,14 +162,29 @@ bool TryGet(const nlohmann::json& value, std::vector<std::string>& out)
     return true;
 }
 
+// Candidate parsing records diagnostics for the source selector to report.
+template <typename... Parts>
+void ReportRootInfoParseError(std::string* diagnostic, const Parts&... parts)
+{
+    std::ostringstream detail;
+    (detail << ... << parts);
+    if (diagnostic != nullptr) {
+        *diagnostic = detail.str();
+    } else {
+        SHM_LOG_ERROR(detail.str());
+    }
+}
+
 // GetRequiredField: field must exist and hold a value of type T, else log and fail.
 // context carries caller-side locators (localId/phyId/eidIndex) for diagnostics.
 template <typename T>
-bool GetRequiredField(const nlohmann::json& obj, const char* key, T& out, const std::string& context = "")
+bool GetRequiredField(
+    const nlohmann::json& obj, const char* key, T& out, const std::string& context = "",
+    std::string* diagnostic = nullptr)
 {
     const auto item = obj.find(key);
     if (item == obj.end() || !TryGet(*item, out)) {
-        SHM_LOG_ERROR("Rootinfo/Topo: missing or invalid field '" << key << "'. " << context);
+        ReportRootInfoParseError(diagnostic, "Rootinfo/Topo: missing or invalid field '", key, "'. ", context);
         return false;
     }
     return true;
@@ -178,14 +202,31 @@ bool GetOptionalField(const nlohmann::json& obj, const char* key, T& out)
 // GetRequiredArray: returns a pointer to the array node for iteration, or nullptr (with a
 // log) when the field is missing, not an array, or empty while requireNonEmpty is set.
 const nlohmann::json* GetRequiredArray(
-    const nlohmann::json& obj, const char* key, bool requireNonEmpty, const std::string& context = "")
+    const nlohmann::json& obj, const char* key, bool requireNonEmpty, const std::string& context = "",
+    std::string* diagnostic = nullptr)
 {
     const auto item = obj.find(key);
     if (item == obj.end() || !item->is_array() || (requireNonEmpty && item->empty())) {
-        SHM_LOG_ERROR("Rootinfo/Topo: missing or invalid array '" << key << "'. " << context);
+        ReportRootInfoParseError(diagnostic, "Rootinfo/Topo: missing or invalid array '", key, "'. ", context);
         return nullptr;
     }
     return &(*item);
+}
+
+bool IsUsableNetInstanceId(const std::string& instanceId);
+
+// Only endpoints parsed for the current device participate in the comparison.
+std::array<std::set<std::string>, 2> CollectL0NetInstances(const RootInfo& root)
+{
+    std::array<std::set<std::string>, 2> ids;
+    for (const auto& entry : root.eidIndexToRankAddr) {
+        const auto& level = *entry.second->levelInfo;
+        if (level.netLayer == 0 && entry.second->addrType == RankAddrType::EID &&
+            !EidConverter::IsUbRtp(entry.second->eidData) && IsUsableNetInstanceId(level.netInstanceId)) {
+            ids[level.netType == NetType::Clos ? 1 : 0].insert(level.netInstanceId);
+        }
+    }
+    return ids;
 }
 
 } // namespace
@@ -203,45 +244,58 @@ EndpointResourceKey TopoReader::MakeEndpointResourceKey(const RankAddr& rankAddr
     return identity;
 }
 
-bool TopoReader::LoadRootInfoJson(uint32_t phyId, nlohmann::json& out, int family)
+bool TopoReader::TryLoadRootInfoFile(const std::string& path, nlohmann::json& out, bool quiet)
 {
-    bool shouldFallback = false;
-    std::ifstream rootInfoFile(ROOTINFO_PATH);
-    if (!rootInfoFile.is_open()) {
-        SHM_LOG_WARN(
-            "Rootinfo file not found at " << ROOTINFO_PATH << ", fallback to generated rootinfo for phyId " << phyId);
-        shouldFallback = true;
-    } else {
-        try {
-            rootInfoFile >> out;
-        } catch (const std::exception& ex) {
-            SHM_LOG_ERROR("Parse rootinfo file failed, the path is " << ROOTINFO_PATH << ", error: " << ex.what());
-            SHM_LOG_WARN("Rootinfo file parse failed, fallback to generated rootinfo for phyId " << phyId);
-            shouldFallback = true;
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        if (!quiet) {
+            SHM_LOG_WARN("Rootinfo file unavailable: " << path);
         }
-    }
-
-    if (!shouldFallback) {
-        SHM_LOG_INFO("Load rootinfo from file " << ROOTINFO_PATH);
-        return true;
-    }
-
-    std::string generatedRootInfo;
-#if defined(ACLSHMEMI_RDMA_K_BACKEND_HNS_1825)
-    auto virtualTopologyRootInfo =
-        shm::topo::aclshmemi_generate_virtual_topology_root_info_json(static_cast<int>(phyId), family);
-    if (!virtualTopologyRootInfo) {
-        SHM_LOG_ERROR("Failed to generate virtual-topology rootinfo for phyId " << phyId);
         return false;
     }
-    generatedRootInfo = std::move(*virtualTopologyRootInfo);
-#else
+    try {
+        file >> out;
+    } catch (const std::exception&) {
+        if (!quiet) {
+            SHM_LOG_WARN("Rootinfo file is not valid JSON: " << path);
+        }
+        return false;
+    }
+    return true;
+}
+
+namespace {
+bool ParseGeneratedRootInfo(const std::string& generatedRootInfo, uint32_t phyId, nlohmann::json& out)
+{
+    try {
+        out = nlohmann::json::parse(generatedRootInfo);
+#ifdef DEBUG_MODE
+        SHM_LOG_DEBUG("Generated rootinfo json for phyId " << phyId << ":\n" << out.dump(2));
+#endif
+    } catch (const nlohmann::json::exception& ex) {
+        SHM_LOG_WARN("Generated rootinfo json is not valid for phyId " << phyId << ", json exception id " << ex.id);
+        return false;
+    } catch (const std::exception&) {
+        SHM_LOG_WARN("Generated rootinfo json is not valid for phyId " << phyId);
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+bool TopoReader::TryGenerateRootInfoJson(uint32_t phyId, int family, nlohmann::json& out)
+{
+    // General-purpose source, always the driver topo_addr_info API. Consumers of the
+    // plain rootinfo (UDMA endpoints, topo files) get their data from here, so a
+    // process that never enables the RDMA backend never runs RDMA-only generation.
+    std::string generatedRootInfo;
     size_t rootInfoSize = 0;
     int ret = topo_addr_info_get_size(static_cast<int>(phyId), &rootInfoSize);
     if (ret != 0 || rootInfoSize == 0) {
-        SHM_LOG_ERROR(
-            "Failed to get generated rootinfo size for phyId " << phyId << ", ret = " << ret
-                                                               << ", size = " << rootInfoSize);
+        // WARN only: the parse entries own the single terminal ERROR.
+        SHM_LOG_WARN(
+            "Generated rootinfo size unavailable for phyId " << phyId << ", ret = " << ret
+                                                             << ", size = " << rootInfoSize);
         return false;
     }
     SHM_LOG_INFO("Generated rootinfo size for phyId " << phyId << " is " << rootInfoSize);
@@ -250,64 +304,95 @@ bool TopoReader::LoadRootInfoJson(uint32_t phyId, nlohmann::json& out, int famil
     size_t actualSize = rootInfoSize;
     ret = topo_addr_info_get_with_family(static_cast<int>(phyId), family, rootInfoBuffer.data(), &actualSize);
     if (ret != 0 || actualSize == 0) {
-        SHM_LOG_ERROR(
-            "Failed to get generated rootinfo for phyId " << phyId << ", ret = " << ret
-                                                          << ", actualSize = " << actualSize);
+        SHM_LOG_WARN(
+            "Generated rootinfo content unavailable for phyId " << phyId << ", ret = " << ret
+                                                                << ", actualSize = " << actualSize);
         return false;
     }
     if (actualSize > rootInfoBuffer.size() - 1) {
-        SHM_LOG_ERROR(
+        SHM_LOG_WARN(
             "Generated rootinfo size overflow, actualSize " << actualSize << ", capacity " << rootInfoBuffer.size());
         return false;
     }
     generatedRootInfo.assign(rootInfoBuffer.data(), actualSize);
-#endif
 
-    try {
-        out = nlohmann::json::parse(generatedRootInfo);
-#ifdef DEBUG_MODE
-        SHM_LOG_DEBUG("Generated rootinfo json for phyId " << phyId << ":\n" << out.dump(2));
-#endif
-    } catch (const std::exception& ex) {
-        SHM_LOG_ERROR("Failed to parse generated rootinfo json for phyId " << phyId << ", error: " << ex.what());
-        return false;
-    }
-
-    SHM_LOG_INFO("Use generated rootinfo fallback for phyId " << phyId);
-    return true;
+    return ParseGeneratedRootInfo(generatedRootInfo, phyId, out);
 }
 
-bool TopoReader::ParseRootInfo(uint32_t phyId, RootInfo& out)
+bool TopoReader::TryGenerateRdmaRootInfoJson(uint32_t phyId, int family, nlohmann::json& out)
+{
+#if defined(ACLSHMEMI_RDMA_K_BACKEND_HNS_1825)
+    // RDMA-only source: the HNS_1825 virtual topology generator derives the RoCE
+    // address from driver UB affinity and HCA discovery. Only ParseRdmaNetAddr
+    // (the RDMA transport manager) consumes it, so unrelated transports stay
+    // independent of this generation chain.
+    auto virtualTopologyRootInfo =
+        shm::topo::aclshmemi_generate_virtual_topology_root_info_json(static_cast<int>(phyId), family);
+    if (!virtualTopologyRootInfo) {
+        // Generation diagnostics use DEBUG/WARN; parse entries own the terminal ERROR.
+        return false;
+    }
+    return ParseGeneratedRootInfo(*virtualTopologyRootInfo, phyId, out);
+#else
+    return TryGenerateRootInfoJson(phyId, family, out);
+#endif
+}
+
+bool TopoReader::ParseRootInfo(
+    uint32_t phyId, RootInfo& out, RootInfoGenerator generator, const std::string& fallback_path)
 {
     out = RootInfo{};
-    nlohmann::json rootInfoJson;
-    if (!LoadRootInfoJson(phyId, rootInfoJson)) {
-        SHM_LOG_ERROR("Failed to load rootinfo for phyId " << phyId);
-        return false;
+    nlohmann::json generatedJson;
+    RootInfo generatedRoot;
+    std::string generatedDiagnostic = "generation unavailable";
+    const bool generated = generator(phyId, AF_UNSPEC, generatedJson) &&
+                           ParseRootInfoJson(generatedJson, phyId, generatedRoot, &generatedDiagnostic);
+    const auto [generatedMesh, generatedClos] = CollectL0NetInstances(generatedRoot);
+    std::string fileDiagnostic = "file missing, unreadable or invalid JSON";
+    if (!generated || !generatedMesh.empty() || !generatedClos.empty()) {
+        nlohmann::json fileJson;
+        RootInfo fileRoot;
+        if (TryLoadRootInfoFile(fallback_path, fileJson, true) &&
+            ParseRootInfoJson(fileJson, phyId, fileRoot, &fileDiagnostic)) {
+            const auto [fileMesh, fileClos] = CollectL0NetInstances(fileRoot);
+            // An extra CLOS level must not override a matching Mesh identity.
+            const bool conflict = (!generatedMesh.empty() && !fileMesh.empty() && generatedMesh != fileMesh) ||
+                                  (!generatedClos.empty() && !fileClos.empty() && generatedClos != fileClos);
+            if (!generated || conflict) {
+                SHM_LOG_WARN(
+                    "Rootinfo served by fallback file for phyId "
+                    << phyId << ": " << fallback_path << " ("
+                    << (generated ? "layer-0 instance mismatch" : generatedDiagnostic) << ")");
+                out = std::move(fileRoot);
+                return true;
+            }
+        }
     }
-
-    if (!ParseRootInfoJson(rootInfoJson, phyId, out)) {
-        out = RootInfo{};
-        SHM_LOG_ERROR("Rootinfo content is unusable for phyId " << phyId);
-        return false;
+    if (generated) {
+        SHM_LOG_INFO("Rootinfo served by auto-generation for phyId " << phyId);
+        out = std::move(generatedRoot);
+        return true;
     }
-    return true;
+    SHM_LOG_ERROR(
+        "Failed to load rootinfo for phyId " << phyId << ": " << generatedDiagnostic << ", fallback file "
+                                             << fallback_path << ": " << fileDiagnostic);
+    return false;
 }
 
-bool TopoReader::ParseLevelInfo(const nlohmann::json& levelJson, LevelInfo& out)
+bool TopoReader::ParseLevelInfo(const nlohmann::json& levelJson, LevelInfo& out, std::string* diagnostic)
 {
     std::string netType;
-    if (!GetRequiredField(levelJson, "net_type", netType)) {
+    if (!GetRequiredField(levelJson, "net_type", netType, {}, diagnostic)) {
         return false;
     }
     if (!NetTypeFromString(netType, out.netType)) {
-        SHM_LOG_ERROR("Rootinfo: unsupported net_type " << netType);
+        ReportRootInfoParseError(diagnostic, "Rootinfo: unsupported net_type ", netType);
         return false;
     }
 
     out.netLayer = 0;
-    if (!GetRequiredField(levelJson, "net_layer", out.netLayer) ||
-        !GetRequiredField(levelJson, "net_instance_id", out.netInstanceId)) {
+    if (!GetRequiredField(levelJson, "net_layer", out.netLayer, {}, diagnostic) ||
+        !GetRequiredField(levelJson, "net_instance_id", out.netInstanceId, {}, diagnostic)) {
         return false;
     }
     GetOptionalField(levelJson, "net_attr", out.netAttr);
@@ -316,11 +401,11 @@ bool TopoReader::ParseLevelInfo(const nlohmann::json& levelJson, LevelInfo& out)
 
 bool TopoReader::ParseRankAddr(
     const nlohmann::json& rankAddrJson, uint32_t localId, uint32_t eidIndex,
-    const std::shared_ptr<LevelInfo>& levelInfo, RankAddr& out)
+    const std::shared_ptr<LevelInfo>& levelInfo, RankAddr& out, std::string* diagnostic)
 {
     const std::string context = "localId " + std::to_string(localId) + ", eidIndex " + std::to_string(eidIndex);
     if (!rankAddrJson.contains("addr")) {
-        SHM_LOG_ERROR("Rootinfo rank_addr entry missing addr, " << context);
+        ReportRootInfoParseError(diagnostic, "Rootinfo rank_addr entry missing addr, ", context);
         return false;
     }
 
@@ -328,23 +413,23 @@ bool TopoReader::ParseRankAddr(
 
     std::string addrTypeStr = "EID";
     if (rankAddrJson.contains("addr_type") && !TryGet(rankAddrJson["addr_type"], addrTypeStr)) {
-        SHM_LOG_ERROR("Rootinfo addr_type format is unsupported, " << context);
+        ReportRootInfoParseError(diagnostic, "Rootinfo addr_type format is unsupported, ", context);
         return false;
     }
     std::transform(addrTypeStr.begin(), addrTypeStr.end(), addrTypeStr.begin(), [](unsigned char ch) {
         return static_cast<char>(std::toupper(ch));
     });
     if (!RankAddrTypeFromString(addrTypeStr, out.addrType)) {
-        SHM_LOG_ERROR("Rootinfo addr_type is unsupported: " << addrTypeStr << ", " << context);
+        ReportRootInfoParseError(diagnostic, "Rootinfo addr_type is unsupported: ", addrTypeStr, ", ", context);
         return false;
     }
 
-    if (!EidConverter::Convert(out.addrType, rankAddrJson["addr"], out.eidData)) {
-        SHM_LOG_ERROR("Rootinfo: failed to parse addr, " << context);
+    if (!EidConverter::Convert(out.addrType, rankAddrJson["addr"], out.eidData, diagnostic)) {
+        ReportRootInfoParseError(diagnostic, "Rootinfo: failed to parse addr, ", context);
         return false;
     }
 
-    if (!GetRequiredField(rankAddrJson, "plane_id", out.planeId, context)) {
+    if (!GetRequiredField(rankAddrJson, "plane_id", out.planeId, context, diagnostic)) {
         return false;
     }
     GetOptionalField(rankAddrJson, "ports", out.ports);
@@ -353,11 +438,17 @@ bool TopoReader::ParseRankAddr(
 
 bool TopoReader::ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t phyId, RootInfo& out)
 {
-    if (!GetRequiredField(rootInfoJson, "topo_file_path", out.topoFilePath)) {
+    return ParseRootInfoJson(rootInfoJson, phyId, out, nullptr);
+}
+
+bool TopoReader::ParseRootInfoJson(
+    const nlohmann::json& rootInfoJson, uint32_t phyId, RootInfo& out, std::string* diagnostic)
+{
+    if (!GetRequiredField(rootInfoJson, "topo_file_path", out.topoFilePath, {}, diagnostic)) {
         return false;
     }
 
-    const auto* rankList = GetRequiredArray(rootInfoJson, "rank_list", false);
+    const auto* rankList = GetRequiredArray(rootInfoJson, "rank_list", false, {}, diagnostic);
     if (rankList == nullptr) {
         return false;
     }
@@ -365,7 +456,8 @@ bool TopoReader::ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t 
     for (const auto& rankJson : *rankList) {
         uint32_t deviceId = 0;
         uint32_t localId = 0;
-        if (!GetRequiredField(rankJson, "device_id", deviceId) || !GetRequiredField(rankJson, "local_id", localId)) {
+        if (!GetRequiredField(rankJson, "device_id", deviceId, {}, diagnostic) ||
+            !GetRequiredField(rankJson, "local_id", localId, {}, diagnostic)) {
             return false;
         }
         if (deviceId != phyId) {
@@ -376,7 +468,7 @@ bool TopoReader::ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t 
         out.localId = localId;
         const std::string context = "phyId " + std::to_string(phyId) + ", localId " + std::to_string(localId);
 
-        const auto* levelList = GetRequiredArray(rankJson, "level_list", true, context);
+        const auto* levelList = GetRequiredArray(rankJson, "level_list", true, context, diagnostic);
         if (levelList == nullptr) {
             return false;
         }
@@ -384,20 +476,23 @@ bool TopoReader::ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t 
         uint32_t eidIndex = 0;
         for (const auto& levelJson : *levelList) {
             auto levelInfo = std::make_shared<LevelInfo>();
-            if (!ParseLevelInfo(levelJson, *levelInfo)) {
+            if (!ParseLevelInfo(levelJson, *levelInfo, diagnostic)) {
                 return false;
             }
             out.levels.push_back(levelInfo);
 
-            const auto* rankAddrList = GetRequiredArray(levelJson, "rank_addr_list", false, context);
+            const auto* rankAddrList = GetRequiredArray(levelJson, "rank_addr_list", false, context, diagnostic);
             if (rankAddrList == nullptr) {
                 return false;
             }
 
             for (const auto& rankAddrJson : *rankAddrList) {
                 auto rankAddr = std::make_shared<RankAddr>();
-                if (!ParseRankAddr(rankAddrJson, localId, eidIndex, levelInfo, *rankAddr)) {
-                    SHM_LOG_WARN("Rootinfo: skip invalid rank_addr, localId " << localId << ", eidIndex " << eidIndex);
+                if (!ParseRankAddr(rankAddrJson, localId, eidIndex, levelInfo, *rankAddr, diagnostic)) {
+                    if (diagnostic == nullptr) {
+                        SHM_LOG_WARN(
+                            "Rootinfo: skip invalid rank_addr, localId " << localId << ", eidIndex " << eidIndex);
+                    }
                     ++eidIndex;
                     continue;
                 }
@@ -411,17 +506,20 @@ bool TopoReader::ParseRootInfoJson(const nlohmann::json& rootInfoJson, uint32_t 
 
         out.totalEidCount = static_cast<uint32_t>(out.eidIndexToRankAddr.size());
         if (out.totalEidCount == 0) {
-            SHM_LOG_ERROR("Rootinfo: invalid eid count for phyId " << phyId << ", localId " << localId);
+            ReportRootInfoParseError(
+                diagnostic, "Rootinfo: invalid eid count for phyId ", phyId, ", localId ", localId);
             return false;
         }
 
-        SHM_LOG_INFO(
-            "Parse rootinfo success for phyId " << phyId << ", localId " << localId << ", eidCount "
-                                                << out.totalEidCount);
+        if (diagnostic == nullptr) {
+            SHM_LOG_INFO(
+                "Parse rootinfo success for phyId " << phyId << ", localId " << localId << ", eidCount "
+                                                    << out.totalEidCount);
+        }
         return true;
     }
 
-    SHM_LOG_ERROR("Rootinfo: no rank entry found for phyId " << phyId);
+    ReportRootInfoParseError(diagnostic, "Rootinfo: no rank entry found for phyId ", phyId);
     return false;
 }
 
@@ -525,7 +623,45 @@ bool TopoReader::GetEidCount(const RootInfo& root, uint32_t& count)
     return false;
 }
 
-bool TopoReader::ParseRdmaNetAddr(uint32_t phyId, net_addr_t& outIp)
+static bool MatchesRdmaDevice(const nlohmann::json& rank, uint32_t phyId)
+{
+    uint32_t deviceId = 0;
+    const auto device = rank.find("device_id");
+    return device != rank.end() && rank.contains("local_id") && TryGet(*device, deviceId) && deviceId == phyId;
+}
+
+static bool HasUboePlaneAddress(const nlohmann::json& rootInfo, uint32_t phyId)
+{
+    const auto ranks = rootInfo.find("rank_list");
+    if (ranks == rootInfo.end() || !ranks->is_array()) {
+        return false;
+    }
+    for (const auto& rank : *ranks) {
+        if (!MatchesRdmaDevice(rank, phyId)) {
+            continue;
+        }
+        const auto levels = rank.find("level_list");
+        if (levels == rank.end() || !levels->is_array()) {
+            continue;
+        }
+        for (const auto& level : *levels) {
+            const auto addresses = level.find("rank_addr_list");
+            if (addresses == level.end() || !addresses->is_array()) {
+                continue;
+            }
+            for (const auto& address : *addresses) {
+                const auto plane = address.find("plane_id");
+                if (plane != address.end() && plane->is_string() && *plane == "plane_uboe") {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TopoReader::ParseRdmaNetAddr(
+    uint32_t phyId, net_addr_t& outIp, const std::string& fallback_path, RootInfoGenerator generator)
 {
     nlohmann::json rootInfoJson;
     int family = AF_UNSPEC;
@@ -534,18 +670,34 @@ bool TopoReader::ParseRdmaNetAddr(uint32_t phyId, net_addr_t& outIp)
     } else if (outIp.type == IpV6) {
         family = AF_INET6;
     }
-    if (!LoadRootInfoJson(phyId, rootInfoJson, family)) {
-        SHM_LOG_ERROR("Failed to load rootinfo for phyId " << phyId);
-        return false;
+    const bool generated = generator(phyId, family, rootInfoJson);
+    if (generated && ParseRdmaNetAddrJson(rootInfoJson, phyId, outIp)) {
+        return true;
     }
-
-    return ParseRdmaNetAddrJson(rootInfoJson, phyId, outIp);
+    if (generated) {
+        if (HasUboePlaneAddress(rootInfoJson, phyId)) {
+            SHM_LOG_WARN("Generated rootinfo has UBOE plane addresses without a usable RDMA address; "
+                         "the RDMA transport does not currently support UBOE; using fallback file");
+        } else {
+            SHM_LOG_WARN(
+                "Generated rootinfo has no usable RDMA address for phyId " << phyId << ", address family " << family
+                                                                           << "; using fallback file");
+        }
+    }
+    nlohmann::json fileJson;
+    if (TryLoadRootInfoFile(fallback_path, fileJson) && ParseRdmaNetAddrJson(fileJson, phyId, outIp)) {
+        SHM_LOG_WARN("Auto-generation unavailable for RDMA, rootinfo served by fallback file: " << fallback_path);
+        return true;
+    }
+    SHM_LOG_ERROR("Failed to load rootinfo for phyId " << phyId);
+    return false;
 }
 
 bool TopoReader::ParseRdmaNetAddrJson(const nlohmann::json& rootInfoJson, uint32_t phyId, net_addr_t& outIp)
 {
+    // Parsing may precede file fallback; the orchestration entry owns the terminal ERROR.
     if (!rootInfoJson.contains("rank_list") || !rootInfoJson["rank_list"].is_array()) {
-        SHM_LOG_ERROR("Rootinfo: missing or invalid rank_list, phyId " << phyId);
+        SHM_LOG_WARN("Rootinfo: missing or invalid rank_list, phyId " << phyId);
         return false;
     }
 
@@ -555,14 +707,7 @@ bool TopoReader::ParseRdmaNetAddrJson(const nlohmann::json& rootInfoJson, uint32
     bool hasIpv6Fallback = false;
     const auto& rankListJson = rootInfoJson["rank_list"];
     for (const auto& rankJson : rankListJson) {
-        if (!rankJson.contains("device_id") || !rankJson.contains("local_id")) {
-            continue;
-        }
-        uint32_t rankDeviceId = 0;
-        if (!ParseUint(rankJson["device_id"], rankDeviceId)) {
-            continue;
-        }
-        if (rankDeviceId != phyId) {
+        if (!MatchesRdmaDevice(rankJson, phyId)) {
             continue;
         }
 
@@ -595,7 +740,7 @@ bool TopoReader::ParseRdmaNetAddrJson(const nlohmann::json& rootInfoJson, uint32
                     continue;
                 }
                 if (!rankAddrJson["addr_type"].is_string()) {
-                    SHM_LOG_ERROR("Rootinfo addr_type format is unsupported, phyId " << phyId);
+                    SHM_LOG_WARN("Rootinfo addr_type format is unsupported, phyId " << phyId);
                     return false;
                 }
                 if (!rankAddrJson.contains("addr") || !rankAddrJson["addr"].is_string()) {
@@ -657,7 +802,7 @@ bool TopoReader::ParseRdmaNetAddrJson(const nlohmann::json& rootInfoJson, uint32
     }
 
     if (!found) {
-        SHM_LOG_ERROR("Rootinfo: no valid CLOS address found for phyId " << phyId);
+        SHM_LOG_DEBUG("Rootinfo: no valid CLOS address found for phyId " << phyId);
     }
     return found;
 }
@@ -670,43 +815,46 @@ bool EidConverter::IsUbRtp(const EidData& raw)
     return (raw[UB_PROTOCOL_FLAG_BYTE] & UB_PROTOCOL_MASK) == UB_PROTOCOL_RTP;
 }
 
-bool EidConverter::Convert(RankAddrType addrType, const nlohmann::json& addr, EidData& raw)
+bool EidConverter::Convert(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic)
 {
     bool converted = false;
     switch (addrType) {
         case RankAddrType::EID:
-            converted = FromPlainEid(addrType, addr, raw);
+            converted = FromPlainEid(addrType, addr, raw, diagnostic);
             break;
         case RankAddrType::IPV4:
-            converted = FromIpv4(addrType, addr, raw);
+            converted = FromIpv4(addrType, addr, raw, diagnostic);
             break;
         case RankAddrType::IPV6:
-            converted = FromIpv6(addrType, addr, raw);
+            converted = FromIpv6(addrType, addr, raw, diagnostic);
             break;
     }
-    if (!converted) {
-        SHM_LOG_ERROR("Rootinfo: failed to parse addr as " << AddrTypeName(addrType));
+    if (!converted && diagnostic == nullptr) {
+        ReportRootInfoParseError(diagnostic, "Rootinfo: failed to parse addr as ", AddrTypeName(addrType));
         return false;
     }
-    return true;
+    return converted;
 }
 
-bool EidConverter::FromPlainEid(RankAddrType addrType, const nlohmann::json& addr, EidData& raw)
+bool EidConverter::FromPlainEid(
+    RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic)
 {
     raw.fill(0);
     if (addr.is_array()) {
         if (addr.size() != raw.size()) {
-            SHM_LOG_ERROR("Rootinfo " << AddrTypeName(addrType) << " addr array size is invalid: " << addr.size());
+            ReportRootInfoParseError(
+                diagnostic, "Rootinfo ", AddrTypeName(addrType), " addr array size is invalid: ", addr.size());
             return false;
         }
         for (size_t i = 0; i < raw.size(); ++i) {
             if (!addr[i].is_number_unsigned() && !addr[i].is_number_integer()) {
-                SHM_LOG_ERROR("Rootinfo addr array contains non-numeric value at index " << i);
+                ReportRootInfoParseError(diagnostic, "Rootinfo addr array contains non-numeric value at index ", i);
                 return false;
             }
             auto value = addr[i].get<int32_t>();
             if (value < 0 || value > 0xff) {
-                SHM_LOG_ERROR("Rootinfo addr array value out of byte range at index " << i << ", value " << value);
+                ReportRootInfoParseError(
+                    diagnostic, "Rootinfo addr array value out of byte range at index ", i, ", value ", value);
                 return false;
             }
             raw[i] = static_cast<uint8_t>(value);
@@ -715,13 +863,13 @@ bool EidConverter::FromPlainEid(RankAddrType addrType, const nlohmann::json& add
     }
 
     if (!addr.is_string()) {
-        SHM_LOG_ERROR("Rootinfo addr format is unsupported.");
+        ReportRootInfoParseError(diagnostic, "Rootinfo addr format is unsupported.");
         return false;
     }
 
     const std::string& jsonString = addr.get_ref<const std::string&>();
     if (jsonString.empty()) {
-        SHM_LOG_ERROR("Rootinfo addr hex string is empty.");
+        ReportRootInfoParseError(diagnostic, "Rootinfo addr hex string is empty.");
         return false;
     }
 
@@ -730,7 +878,7 @@ bool EidConverter::FromPlainEid(RankAddrType addrType, const nlohmann::json& add
     for (const char ch : jsonString) {
         const auto uchar = static_cast<unsigned char>(ch);
         if (!std::isxdigit(uchar)) {
-            SHM_LOG_ERROR("Rootinfo addr contains a non-hex character.");
+            ReportRootInfoParseError(diagnostic, "Rootinfo addr contains a non-hex character.");
             return false;
         }
         normalized.push_back(static_cast<char>(std::tolower(uchar)));
@@ -741,7 +889,7 @@ bool EidConverter::FromPlainEid(RankAddrType addrType, const nlohmann::json& add
         normalized.insert(normalized.begin(), URMA_EID_HEX_SIZE - normalized.size(), '0');
     }
     if (normalized.size() != URMA_EID_HEX_SIZE) {
-        SHM_LOG_ERROR("Rootinfo addr hex length is invalid: " << normalized.size());
+        ReportRootInfoParseError(diagnostic, "Rootinfo addr hex length is invalid: ", normalized.size());
         return false;
     }
 
@@ -751,23 +899,23 @@ bool EidConverter::FromPlainEid(RankAddrType addrType, const nlohmann::json& add
             raw[i] = static_cast<uint8_t>(std::stoul(byteStr, nullptr, 16));
         }
     } catch (const std::exception& ex) {
-        SHM_LOG_ERROR("Failed to parse rootinfo addr hex string, error: " << ex.what());
+        ReportRootInfoParseError(diagnostic, "Failed to parse rootinfo addr hex string, error: ", ex.what());
         return false;
     }
     return true;
 }
 
-bool EidConverter::FromIpv4(RankAddrType addrType, const nlohmann::json& addr, EidData& raw)
+bool EidConverter::FromIpv4(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic)
 {
     if (!addr.is_string()) {
-        SHM_LOG_ERROR("Rootinfo " << AddrTypeName(addrType) << " addr must be a string.");
+        ReportRootInfoParseError(diagnostic, "Rootinfo ", AddrTypeName(addrType), " addr must be a string.");
         return false;
     }
     const std::string& addrStr = addr.get_ref<const std::string&>();
 
     in_addr ipv4Addr{};
     if (inet_pton(AF_INET, addrStr.c_str(), &ipv4Addr) != 1) {
-        SHM_LOG_ERROR("Rootinfo IPV4 addr is invalid: " << addrStr);
+        ReportRootInfoParseError(diagnostic, "Rootinfo IPV4 addr is invalid: ", addrStr);
         return false;
     }
 
@@ -777,24 +925,28 @@ bool EidConverter::FromIpv4(RankAddrType addrType, const nlohmann::json& addr, E
 
     const auto* ipv4Bytes = reinterpret_cast<const uint8_t*>(&ipv4Addr.s_addr);
     std::copy_n(ipv4Bytes, sizeof(ipv4Addr), raw.begin() + 12);
-    SHM_LOG_INFO("Rootinfo IPV4 addr converted to EID, addr " << addrStr);
+    if (diagnostic == nullptr) {
+        SHM_LOG_INFO("Rootinfo IPV4 addr converted to EID, addr " << addrStr);
+    }
     return true;
 }
 
-bool EidConverter::FromIpv6(RankAddrType addrType, const nlohmann::json& addr, EidData& raw)
+bool EidConverter::FromIpv6(RankAddrType addrType, const nlohmann::json& addr, EidData& raw, std::string* diagnostic)
 {
     if (!addr.is_string()) {
-        SHM_LOG_ERROR("Rootinfo " << AddrTypeName(addrType) << " addr must be a string.");
+        ReportRootInfoParseError(diagnostic, "Rootinfo ", AddrTypeName(addrType), " addr must be a string.");
         return false;
     }
     const std::string& addrStr = addr.get_ref<const std::string&>();
 
     raw.fill(0);
     if (inet_pton(AF_INET6, addrStr.c_str(), raw.data()) != 1) {
-        SHM_LOG_ERROR("Rootinfo IPV6 addr is invalid: " << addrStr);
+        ReportRootInfoParseError(diagnostic, "Rootinfo IPV6 addr is invalid: ", addrStr);
         return false;
     }
-    SHM_LOG_INFO("Rootinfo IPV6 addr converted to EID, addr " << addrStr);
+    if (diagnostic == nullptr) {
+        SHM_LOG_INFO("Rootinfo IPV6 addr converted to EID, addr " << addrStr);
+    }
     return true;
 }
 
@@ -1427,7 +1579,7 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
 
     if (routeChoices.empty()) {
         SHM_LOG_INFO(
-            "EID route failed, no usable route choices for rank "
+            "EID route: no usable route choices for rank "
             << myRank_ << " to target rank " << targetRank << ", hasMesh=" << hasMesh
             << ", closCandidateCount=" << candidates.size() << ", configuredPolicyCount=" << netLayerPolicy_.size()
             << ", defaultMultiLink=" << defaultMultiLinkEnabled_);

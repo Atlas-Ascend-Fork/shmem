@@ -21,7 +21,6 @@ namespace topo {
 namespace {
 
 constexpr size_t MAX_XML_FILE_SIZE = 1024 * 1024;
-constexpr size_t MAX_TAG_ENTRIES = 1024;
 constexpr size_t MAX_TAG_NAME_LEN = 32;
 constexpr size_t MAX_ATTRS_PER_TAG = 8;
 constexpr size_t MAX_ATTR_NAME_LEN = 48;
@@ -212,7 +211,7 @@ bool parse_open_tag(
     if (!parse_attrs_and_end(xml, pos, tag, error_message)) {
         return false;
     }
-    if (tags.size() >= MAX_TAG_ENTRIES) {
+    if (tags.size() >= aclshmemi_xml_parser_t::MAX_TAG_ENTRIES) {
         error_message = "XML contains too many tags";
         return false;
     }
@@ -275,7 +274,7 @@ bool aclshmemi_xml_parser_t::parse_file(
 
     std::string xml(static_cast<size_t>(file_size), '\0');
     if (!file.read(&xml[0], static_cast<std::streamsize>(xml.size()))) {
-        error_message = "failed to read XML file: " + path;
+        error_message = "XML file is unreadable: " + path;
         return false;
     }
     return parse(xml, tags, error_message);

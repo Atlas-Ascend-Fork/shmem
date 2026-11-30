@@ -11,6 +11,7 @@
 #ifndef ACLSHMEMI_XML_PARSER_HPP
 #define ACLSHMEMI_XML_PARSER_HPP
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,7 @@ struct aclshmemi_xml_tag_t {
 
 class aclshmemi_xml_parser_t {
 public:
+    static constexpr std::size_t MAX_TAG_ENTRIES = 1024;
     static bool parse_file(const std::string& path, std::vector<aclshmemi_xml_tag_t>& tags, std::string& error_message);
     static bool parse(const std::string& xml, std::vector<aclshmemi_xml_tag_t>& tags, std::string& error_message);
 };

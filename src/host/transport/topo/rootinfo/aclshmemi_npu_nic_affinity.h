@@ -25,11 +25,16 @@ class aclshmemi_nic_ip_resolver_t {
 public:
     virtual ~aclshmemi_nic_ip_resolver_t() = default;
     virtual std::optional<std::string> resolve(const std::string& name, int family) const = 0;
+    virtual std::optional<std::string> resolve_hca(const std::string& name, int family) const
+    {
+        return resolve(name, family);
+    }
 };
 
 class aclshmemi_system_nic_ip_resolver_t : public aclshmemi_nic_ip_resolver_t {
 public:
     std::optional<std::string> resolve(const std::string& name, int family) const override;
+    std::optional<std::string> resolve_hca(const std::string& name, int family) const override;
 
 protected:
     virtual std::optional<std::string> get_interface_ip(const std::string& interface_name, int family) const;
@@ -39,6 +44,9 @@ protected:
 std::optional<std::string> aclshmemi_get_roce_ip_from_xml(
     int phy_id, const std::string& xml_path, const aclshmemi_nic_ip_resolver_t& resolver, int family = AF_UNSPEC);
 std::optional<std::string> aclshmemi_get_roce_ip_from_xml(int phy_id, int family = AF_UNSPEC);
+std::optional<std::string> aclshmemi_get_roce_ip_from_xml_content(
+    int phy_id, const std::string& xml_content, const aclshmemi_nic_ip_resolver_t& resolver, int family = AF_UNSPEC,
+    bool hca_names = false);
 
 } // namespace topo
 } // namespace shm

@@ -27,17 +27,19 @@ constexpr int MAX_NPU_COUNT_LIMIT = 64; // 与 ACLSHMEMI_MAX_NPU_COUNT 一致
 constexpr int DEFAULT_RANKINFO_SIZE = 4096;
 } // namespace
 
+// Probe APIs report recoverable conditions as WARN. Parse entries and the standalone
+// tools/rootinfo/root_info_generate.cpp main own their terminal diagnostics.
 int topo_addr_info_get_size(int phy_id, size_t* size)
 {
     if (size == NULL) {
-        SHM_LOG_ERROR("topo_addr_info_get_size failed: size param is NULL");
+        SHM_LOG_WARN("topo_addr_info_get_size: size param is NULL");
         return -1;
     }
 
     auto& hal = shm::topo::aclshmemi_hal_t::instance();
     auto mainboard_id = hal.get_mainboard_id(phy_id);
     if (!mainboard_id) {
-        SHM_LOG_ERROR("topo_addr_info_get_size failed: get_mainboard_id returned null for phy_id=" << phy_id);
+        SHM_LOG_WARN("topo_addr_info_get_size: mainboard id unavailable for phy_id=" << phy_id);
         return -1;
     }
 
@@ -51,7 +53,7 @@ int topo_addr_info_get_size(int phy_id, size_t* size)
     }
 
     SHM_LOG_WARN(
-        "topo_addr_info_get_size: strategy creation failed for mainboard_id=0x"
+        "topo_addr_info_get_size: no strategy for mainboard_id=0x"
         << std::hex << *mainboard_id << ", using default size=" << std::dec << DEFAULT_RANKINFO_SIZE);
     *size = DEFAULT_RANKINFO_SIZE;
     return 0;
@@ -60,26 +62,25 @@ int topo_addr_info_get_size(int phy_id, size_t* size)
 int topo_addr_info_get_topo_file_path(int phy_id, char* file_path, size_t buf_size)
 {
     if (file_path == NULL) {
-        SHM_LOG_ERROR("topo_addr_info_get_topo_file_path failed: file_path param is NULL");
+        SHM_LOG_WARN("topo_addr_info_get_topo_file_path: file_path param is NULL");
         return -1;
     }
 
     auto topo_path = shm::topo::aclshmemi_topo_addr_info_manager_t::instance().get_topo_file_path(phy_id);
     if (!topo_path) {
-        SHM_LOG_ERROR("topo_addr_info_get_topo_file_path failed for phy_id=" << phy_id);
+        SHM_LOG_WARN("topo_addr_info_get_topo_file_path: unavailable for phy_id=" << phy_id);
         return -1;
     }
 
     if (topo_path->size() >= buf_size) {
-        SHM_LOG_ERROR(
-            "topo_addr_info_get_topo_file_path failed: path size " << topo_path->size() << " >= buffer size "
-                                                                   << buf_size);
+        SHM_LOG_WARN(
+            "topo_addr_info_get_topo_file_path: path size " << topo_path->size() << " >= buffer size " << buf_size);
         return -1;
     }
 
     int snprintf_ret = snprintf_s(file_path, buf_size, buf_size - 1, "%s", topo_path->c_str());
     if (snprintf_ret < 0) {
-        SHM_LOG_ERROR("topo_addr_info_get_topo_file_path failed: snprintf_s error");
+        SHM_LOG_WARN("topo_addr_info_get_topo_file_path: string formatting unavailable");
         return -1;
     }
     SHM_LOG_INFO("topo_addr_info_get_topo_file_path succeeded: phy_id=" << phy_id << ", path=" << file_path);
@@ -89,44 +90,44 @@ int topo_addr_info_get_topo_file_path(int phy_id, char* file_path, size_t buf_si
 int topo_addr_info_get_with_family(int phy_id, int family, char* rank_info, size_t* buf_size)
 {
     if (rank_info == NULL || buf_size == NULL) {
-        SHM_LOG_ERROR("topo_addr_info_get failed: rank_info=" << rank_info << ", buf_size=" << buf_size);
+        SHM_LOG_WARN("topo_addr_info_get: rank_info=" << rank_info << ", buf_size=" << buf_size);
         return -1;
     }
 
     auto& hal = shm::topo::aclshmemi_hal_t::instance();
     auto mainboard_id = hal.get_mainboard_id(phy_id);
     if (!mainboard_id) {
-        SHM_LOG_ERROR("topo_addr_info_get failed: get_mainboard_id returned null for phy_id=" << phy_id);
+        SHM_LOG_WARN("topo_addr_info_get: mainboard id unavailable for phy_id=" << phy_id);
         return -1;
     }
 
     auto strategy = shm::topo::aclshmemi_product_strategy_t::create(*mainboard_id);
     if (!strategy) {
-        SHM_LOG_ERROR(
-            "topo_addr_info_get failed: strategy creation failed for phy_id=" << phy_id << ", mainboard_id=0x"
-                                                                              << std::hex << *mainboard_id);
+        SHM_LOG_WARN(
+            "topo_addr_info_get: strategy unavailable for phy_id=" << phy_id << ", mainboard_id=0x" << std::hex
+                                                                   << *mainboard_id);
         return -1;
     }
 
     auto root_info = strategy->get_root_info_for_family(phy_id, *mainboard_id, family);
     if (!root_info) {
-        SHM_LOG_ERROR(
-            "topo_addr_info_get failed: get_root_info returned null for phy_id=" << phy_id << ", mainboard_id=0x"
-                                                                                 << std::hex << *mainboard_id);
+        SHM_LOG_WARN(
+            "topo_addr_info_get: get_root_info returned null for phy_id=" << phy_id << ", mainboard_id=0x" << std::hex
+                                                                          << *mainboard_id);
         return -1;
     }
 
     auto json_str = shm::topo::aclshmemi_root_info_to_string(*root_info);
     if (json_str.size() >= *buf_size) {
-        SHM_LOG_ERROR(
-            "topo_addr_info_get failed: json size " << json_str.size() << " >= buffer size " << *buf_size
-                                                    << " for phy_id=" << phy_id);
+        SHM_LOG_WARN(
+            "topo_addr_info_get: json size " << json_str.size() << " >= buffer size " << *buf_size
+                                             << " for phy_id=" << phy_id);
         return -1;
     }
 
     int snprintf_ret = snprintf_s(rank_info, *buf_size, *buf_size - 1, "%s", json_str.c_str());
     if (snprintf_ret < 0) {
-        SHM_LOG_ERROR("topo_addr_info_get failed: snprintf_s error");
+        SHM_LOG_WARN("topo_addr_info_get: string formatting unavailable");
         return -1;
     }
     *buf_size = json_str.size();
@@ -180,8 +181,8 @@ int topo_addr_info_get_all(char* rank_info, size_t* buf_size)
         auto strategy = shm::topo::aclshmemi_product_strategy_t::create(*mainboard_id);
         if (!strategy) {
             SHM_LOG_WARN(
-                "topo_addr_info_get_all: strategy creation failed for phy_id="
-                << phy_id << ", mainboard_id=0x" << std::hex << *mainboard_id << ", skipping");
+                "topo_addr_info_get_all: no strategy for phy_id=" << phy_id << ", mainboard_id=0x" << std::hex
+                                                                  << *mainboard_id << ", skipping");
             continue;
         }
 
