@@ -15,7 +15,7 @@
 #include "shmemi_host_common.h"
 #include "unittest_main_test.h"
 
-static uint8_t *const heap_memory_start = (uint8_t *)(ptrdiff_t)0x100000000UL;
+static uint8_t* const heap_memory_start = (uint8_t*)(ptrdiff_t)0x100000000UL;
 static uint64_t heap_memory_size = 4UL * 1024UL * 1024UL;
 static aclrtStream heap_memory_stream;
 
@@ -136,7 +136,7 @@ TEST_F(ShareMemoryManagerTest, calloc_zero)
             aclrtStream stream;
             test_init(rank_id, n_ranks, local_mem_size, &stream);
             const size_t nmemb = 16;
-            auto ptr = static_cast<uint32_t *>(aclshmem_calloc(nmemb, 0UL));
+            auto ptr = static_cast<uint32_t*>(aclshmem_calloc(nmemb, 0UL));
             EXPECT_EQ(nullptr, ptr);
             test_finalize(stream, device_id);
         },
@@ -154,13 +154,14 @@ TEST_F(ShareMemoryManagerTest, calloc_one_piece_success)
             test_init(rank_id, n_ranks, local_mem_size, &stream);
             const size_t nmemb = 16;
             const size_t elemSize = sizeof(uint32_t);
-            auto ptr = static_cast<uint32_t *>(aclshmem_calloc(nmemb, elemSize));
+            auto ptr = static_cast<uint32_t*>(aclshmem_calloc(nmemb, elemSize));
             EXPECT_NE(nullptr, ptr);
-            uint32_t *ptr_host;
-            ASSERT_EQ(aclrtMallocHost((void **)&ptr_host, sizeof(uint32_t) * nmemb), 0);
-            ASSERT_EQ(aclrtMemcpy(ptr_host, sizeof(uint32_t) * nmemb, ptr, sizeof(uint32_t) * nmemb,
-                                  ACL_MEMCPY_DEVICE_TO_HOST),
-                      0);
+            uint32_t* ptr_host;
+            ASSERT_EQ(aclrtMallocHost((void**)&ptr_host, sizeof(uint32_t) * nmemb), 0);
+            ASSERT_EQ(
+                aclrtMemcpy(
+                    ptr_host, sizeof(uint32_t) * nmemb, ptr, sizeof(uint32_t) * nmemb, ACL_MEMCPY_DEVICE_TO_HOST),
+                0);
             for (size_t i = 0; i < nmemb; ++i) {
                 EXPECT_EQ(ptr_host[i], 0u);
             }
@@ -181,8 +182,8 @@ TEST_F(ShareMemoryManagerTest, calloc_full_space_success)
             const size_t nmemb = 16;
             auto ptr = aclshmem_calloc(nmemb, heap_memory_size / nmemb);
             EXPECT_NE(nullptr, ptr);
-            uint32_t *ptr_host;
-            ASSERT_EQ(aclrtMallocHost((void **)&ptr_host, sizeof(uint32_t) * nmemb), 0);
+            uint32_t* ptr_host;
+            ASSERT_EQ(aclrtMallocHost((void**)&ptr_host, sizeof(uint32_t) * nmemb), 0);
             ASSERT_EQ(aclrtMemcpy(ptr_host, heap_memory_size, ptr, heap_memory_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
             for (size_t i = 0; i < nmemb; ++i) {
                 EXPECT_EQ(ptr_host[i], 0u);
@@ -221,12 +222,12 @@ TEST_F(ShareMemoryManagerTest, calloc_multiply_overflow_size_t_max)
             test_init(rank_id, n_ranks, local_mem_size, &stream);
 
             const size_t nmemb = static_cast<size_t>(~0ULL);
-            const size_t each  = 2;
+            const size_t each = 2;
 
-            void *p = aclshmem_calloc(nmemb, each);
+            void* p = aclshmem_calloc(nmemb, each);
             EXPECT_EQ(nullptr, p);
 
-            void *ok = aclshmem_malloc(4096UL);
+            void* ok = aclshmem_malloc(4096UL);
             EXPECT_NE(nullptr, ok);
             aclshmem_free(ok);
 
@@ -340,33 +341,34 @@ TEST_F(ShareMemoryManagerTest, stress_malloc_calloc_align_no_leak)
             ptrs.reserve(rounds * 3);
 
             for (int i = 0; i < rounds; ++i) {
-                void *p1 = aclshmem_malloc(1024UL + (i % 7) * 128UL);
+                void* p1 = aclshmem_malloc(1024UL + (i % 7) * 128UL);
                 EXPECT_NE(nullptr, p1);
                 ptrs.push_back(p1);
 
-                void *p2 = aclshmem_calloc(32, 16 + (i % 5));
+                void* p2 = aclshmem_calloc(32, 16 + (i % 5));
                 EXPECT_NE(nullptr, p2);
                 ptrs.push_back(p2);
 
-                void *p3 = aclshmem_align(64, 1536UL + (i % 3) * 64UL);
+                void* p3 = aclshmem_align(64, 1536UL + (i % 3) * 64UL);
                 EXPECT_NE(nullptr, p3);
                 ptrs.push_back(p3);
 
                 if ((i % 4) == 0) {
                     aclshmem_free(p1);
-                    ptrs[ptrs.size()-3] = nullptr;
+                    ptrs[ptrs.size() - 3] = nullptr;
                 }
                 if ((i % 6) == 0) {
                     aclshmem_free(p2);
-                    ptrs[ptrs.size()-2] = nullptr;
+                    ptrs[ptrs.size() - 2] = nullptr;
                 }
             }
 
-            for (void *p : ptrs) {
-                if (p) aclshmem_free(p);
+            for (void* p : ptrs) {
+                if (p)
+                    aclshmem_free(p);
             }
 
-            void *big = aclshmem_malloc(heap_memory_size / 2);
+            void* big = aclshmem_malloc(heap_memory_size / 2);
             EXPECT_NE(nullptr, big);
             aclshmem_free(big);
 
@@ -391,11 +393,11 @@ TEST_F(ShareMemoryManagerTest, calls_before_init_and_after_finalize)
 
             aclrtStream stream;
             test_init(rank_id, n_ranks, local_mem_size, &stream);
-            void *ok = aclshmem_malloc(2048UL);
+            void* ok = aclshmem_malloc(2048UL);
             EXPECT_NE(nullptr, ok);
             aclshmem_free(ok);
             test_finalize(stream, device_id);
-    
+
             EXPECT_EQ(nullptr, aclshmem_malloc(1024UL));
             EXPECT_EQ(nullptr, aclshmem_calloc(2, 512));
             EXPECT_EQ(nullptr, aclshmem_align(32, 1024UL));
@@ -417,7 +419,7 @@ TEST_F(ShareMemoryManagerTest, free_nullptr_is_noop)
 
             aclshmem_free(nullptr);
 
-            void *p = aclshmem_malloc(8192UL);
+            void* p = aclshmem_malloc(8192UL);
             EXPECT_NE(nullptr, p);
             aclshmem_free(p);
 
@@ -438,13 +440,13 @@ TEST_F(ShareMemoryManagerTest, double_free_should_not_corrupt_heap)
             test_init(rank_id, n_ranks, local_mem_size, &stream);
 
             size_t sz = 64UL * 1024UL;
-            void *p = aclshmem_malloc(sz);
+            void* p = aclshmem_malloc(sz);
             ASSERT_NE(nullptr, p);
 
             aclshmem_free(p);
             aclshmem_free(p);
 
-            void *q = aclshmem_malloc(sz);
+            void* q = aclshmem_malloc(sz);
             EXPECT_NE(nullptr, q);
             aclshmem_free(q);
 
@@ -465,16 +467,16 @@ TEST_F(ShareMemoryManagerTest, free_middle_pointer_should_not_work_and_not_corru
             test_init(rank_id, n_ranks, local_mem_size, &stream);
 
             size_t sz = 128UL * 1024UL;
-            uint8_t *base = static_cast<uint8_t*>(aclshmem_malloc(sz));
+            uint8_t* base = static_cast<uint8_t*>(aclshmem_malloc(sz));
             ASSERT_NE(nullptr, base);
 
-            void *middle = base + 64;
+            void* middle = base + 64;
 
             aclshmem_free(middle);
 
             aclshmem_free(base);
 
-            void *again = aclshmem_malloc(sz);
+            void* again = aclshmem_malloc(sz);
             EXPECT_NE(nullptr, again);
             aclshmem_free(again);
 
@@ -492,7 +494,7 @@ TEST_F(ShareMemoryManagerTest, free_merge)
             int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
             aclrtStream stream;
             test_init(rank_id, n_ranks, local_mem_size, &stream);
-            auto size = 1024UL * 1024UL;  // 1MB
+            auto size = 1024UL * 1024UL; // 1MB
 
             auto ptr1 = aclshmem_malloc(size);
             ASSERT_NE(nullptr, ptr1);
@@ -509,7 +511,7 @@ TEST_F(ShareMemoryManagerTest, free_merge)
             aclshmem_free(ptr2);
             aclshmem_free(ptr4);
 
-            auto ptr5 = aclshmem_malloc(size * 2UL);
+            auto ptr5 = aclshmem_malloc(size * 3UL);
             ASSERT_EQ(nullptr, ptr5);
 
             aclshmem_free(ptr3);

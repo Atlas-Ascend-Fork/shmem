@@ -247,13 +247,13 @@ ACLSHMEM_DEVICE void aclshmemi_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T
     int start = team->start;
     int stride = team->stride;
     int size = team->size;
-    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx);
     auto sync_counter = aclshmemi_get_team_sync_counter(team->team_idx);
 
     int shift = 1;
     int round = 0;
     int my_pe_in_team = (my_pe - start) / stride;
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
+    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
     aclshmemi_store((__gm__ int32_t*)sync_counter, count);
     dcci_cacheline((__gm__ uint8_t*)sync_counter);
     while (shift < size) {

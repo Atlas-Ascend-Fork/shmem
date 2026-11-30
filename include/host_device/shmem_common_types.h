@@ -226,9 +226,13 @@ typedef uint64_t aclshmemx_team_uniqueid_t;
 /// \brief Memory size of the NPU-level synchronization counter, consistent with the sync bit size
 #define SYNC_COUNTER_SIZE ACLSHMEM_SYNCBIT_SIZE
 
+/// \def SYNC_POOL_BANK_SIZE
+/// \brief Size in bytes of one generation bank containing all teams' synchronization arrays
+#define SYNC_POOL_BANK_SIZE (SYNC_ARRAY_SIZE * ACLSHMEM_MAX_TEAMS)
+
 /// \def SYNC_POOL_SIZE
-/// \brief Total size of the NPU-level synchronization pool, expanding the sync array by the maximum number of teams
-#define SYNC_POOL_SIZE (SYNC_ARRAY_SIZE * ACLSHMEM_MAX_TEAMS)
+/// \brief Total size of the even and odd generation banks
+#define SYNC_POOL_SIZE (2 * SYNC_POOL_BANK_SIZE)
 
 /// \def SYNC_COUNTERS_SIZE
 /// \brief Total size of the NPU-level synchronization counter pool, expanding the counter by the maximum number of
@@ -254,8 +258,8 @@ typedef uint64_t aclshmemx_team_uniqueid_t;
 
 // Total extra
 /// \def ACLSHMEM_EXTRA_SIZE_UNALIGNED
-/// \brief Unaligned size of the ACLSHMEM extra memory (only includes NPU sync pool)
-#define ACLSHMEM_EXTRA_SIZE_UNALIGNED SYNC_POOL_SIZE
+/// \brief Combined size of the team synchronization pool and counters before page alignment
+#define ACLSHMEM_EXTRA_SIZE_UNALIGNED (SYNC_POOL_SIZE + SYNC_COUNTERS_SIZE)
 /// @deprecated Use ACLSHMEM_EXTRA_SIZE_UNALIGNED instead
 #define ACLSHMEM_EXTRA_SIZE_UNALIGHED ACLSHMEM_EXTRA_SIZE_UNALIGNED
 

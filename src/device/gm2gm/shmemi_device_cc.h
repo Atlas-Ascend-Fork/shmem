@@ -142,10 +142,10 @@ ACLSHMEM_DEVICE void aclshmemi_sync_core()
 #endif
 }
 
-ACLSHMEM_DEVICE __gm__ aclshmemx_sync_bit* aclshmemi_get_team_sync_pool(aclshmem_team_t team_idx)
+ACLSHMEM_DEVICE __gm__ aclshmemx_sync_bit* aclshmemi_get_team_sync_pool(aclshmem_team_t team_idx, int32_t count)
 {
     uint64_t addr = (uint64_t)aclshmemi_get_state()->sync_pool;
-    addr += team_idx * SYNC_ARRAY_SIZE;
+    addr += (count & 1) * SYNC_POOL_BANK_SIZE + team_idx * SYNC_ARRAY_SIZE;
     return (__gm__ aclshmemx_sync_bit*)addr;
 }
 
@@ -248,12 +248,12 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v1(aclshmem_team_t team_idx)
     int start = team->start;
     int stride = team->stride;
     int size = team->size;
-    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx);
     auto sync_counter = aclshmemi_get_team_sync_counter(team->team_idx);
 
     int shift = 1;
     int my_pe_in_team = (my_pe - start) / stride;
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
+    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
     if ASCEND_IS_AIV {
         int32_t offset = 0;
         const int multiplier = 2;
@@ -296,9 +296,9 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v2(aclshmem_team_t team)
     int32_t phase_num = 0;
     int32_t pow_k = 1;
 
-    auto sync_pool = aclshmemi_get_team_sync_pool(team);
     auto sync_counter = aclshmemi_get_team_sync_counter(team);
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
+    auto sync_pool = aclshmemi_get_team_sync_pool(team, count);
     aclshmemi_sync_core<IS_AIV_ONLY>();
 
     if ASCEND_IS_AIV {
@@ -361,12 +361,12 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
     int32_t my_pe = aclshmemi_get_state()->team_pools[ACLSHMEM_TEAM_WORLD]->mype;
     int32_t start = team->start;
     int32_t stride = team->stride;
-    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx);
     auto sync_counter = aclshmemi_get_team_sync_counter(team->team_idx);
 
     int32_t k = vec_size < size ? vec_size : size;
     int32_t my_pe_in_team = (my_pe - start) / stride;
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
+    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
 
     aclshmemi_sync_core<IS_AIV_ONLY>();
 
@@ -421,7 +421,6 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
 
     int32_t size = team->size;
     int32_t my_pe_in_team = team->mype;
-    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx);
     auto sync_counter = aclshmemi_get_team_sync_counter(team->team_idx);
     int32_t count = 0;
 
@@ -476,6 +475,7 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
     if ASCEND_IS_AIV {
         count = aclshmemi_load((__gm__ int32_t*)sync_counter);
     }
+    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
 
     int32_t pow_k = 1;
     for (int32_t round = 0; round < phases; round++) {
@@ -637,13 +637,13 @@ ACLSHMEM_DEVICE void aclshmemi_barrier_cross_host(aclshmemx_team_t* team)
     int start = team->start;
     int stride = team->stride;
     int size = team->size;
-    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx);
     auto sync_counter = aclshmemi_get_team_sync_counter(team->team_idx);
 
     int shift = 1;
     int round = 0;
     int my_pe_in_team = (my_pe - start) / stride;
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
+    auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
     aclshmemi_store((__gm__ int32_t*)sync_counter, count);
     dcci_cacheline((__gm__ uint8_t*)sync_counter);
     while (shift < size) {
