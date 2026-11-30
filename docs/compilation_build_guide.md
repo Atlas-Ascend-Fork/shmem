@@ -48,7 +48,7 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 - `-soc_type`：如果SOC是Ascend950类别，需要增加`-soc_type Ascend950`参数，可以通过`npu-smi info`命令查看，其他SOC可不加该参数。
 - `-enable_simt`：使能simt编程模式接口。
 - `-enable_relay`：构建并启用 UDMA relay（绕路/detour）能力。relay 构建在 UDMA 之上，仅 Ascend950 提供 UDMA，因此该选项**必须配合 `-soc_type Ascend950`** 使用；在多 SOC 的 wheel/包构建（`-python_extension` / `-package` / `-full`）中也可使用，此时 relay 仅应用于 950 后端。详见下文[Relay参数使用说明](#relay参数使用说明)。
-- `-multi_link`：构建并启用 UDMA 多链路能力，支持按 QP 配置网络层路由策略。仅支持 Ascend950 的直连 UDMA，不能与 `-enable_relay` 同时使用。详见下文[Multi-link参数使用说明](#multi-link参数使用说明)。
+- `-multi_link`：为 Ascend950 直连 UDMA 提供自动多链路默认配置。不建议依赖此构建参数，推荐使用 `aclshmemx_set_qp_net_layer` 配置；A2/A3 带此参数时仅警告并忽略。详见下文[Multi-link参数使用说明](#multi-link参数使用说明)。
 - `-clean`：构建前删除已有 `build` 目录，用于避免 CMake 缓存和历史构建产物影响本次配置。
 - `-full`：编译 package + python_extension + uttests + examples。SHMEM自动编译脚本，会自动完成依赖库的下载，工程编译，UT用例编译，库打包。
 
@@ -159,19 +159,24 @@ bash scripts/build.sh -examples -enable_relay
 
 ### Multi-link参数使用说明
 
-Multi-link 用于为同一对端 PE 的不同 UDMA QP 选择网络层路由。启用后，应用可以通过
-`aclshmemx_set_qp_net_layer` 为指定 QP 设置显式网络层策略；未设置策略的 QP 使用默认路由选择。
-当前仅支持 UDMA 的 layer 0 和 layer 1。实际可用链路由运行时 rootinfo 和拓扑决定：同一 layer-0
-网络实例内可选择 MESH 或 CLOS；跨实例对端只会从可达的 CLOS 路由中选择。
+Ascend950 直连 UDMA 支持为不同 QP 指定网络层路由。推荐在初始化前调用 `aclshmemx_set_qp_num`
+设置 QP 数量，再通过 `aclshmemx_set_qp_net_layer` 按业务需要配置各 QP 的选层策略。
+当前支持 layer 0（MESH）和 layer 1（CLOS），实际可用链路由运行时 rootinfo 和拓扑决定。
+显式策略对同一 layer-0 网络实例内的对端生效；跨实例对端使用可达的 CLOS 路由。
 
-启用 `-multi_link` 后，CMake 会自动添加 `ACLSHMEM_MULTI_LINK_SUPPORT` 编译宏，用户无需手动定义。
+未显式配置的 QP 使用默认选路：优先 MESH，否则在可用 CLOS 路由间轮转。
+`-multi_link` 可提供自动多链路默认配置，使这些 QP 在同域可用 MESH/CLOS 路由间轮转。
+用户显式配置的策略优先生效；传入 `ACLSHMEM_NET_LAYER_DEFAULT` 可清除该 QP 的显式策略，恢复默认选路。
+
+业务选层建议统一通过 `aclshmemx_set_qp_net_layer` 配置，不建议依赖自动默认配置，便于使用同一安装包适配不同业务场景。
 
 **参数依赖与限制：**
 
-- `-multi_link` **必须**配合 `-soc_type Ascend950` 使用。
-- multi-link 使用直连 UDMA，**不能**与 `-enable_relay` 同时使用。
+- `-multi_link` 仅对 Ascend950 后端生效。构建 A2/A3 共用的 910 后端时，会输出 warning 并忽略该参数，继续构建。
+  多 SoC wheel 的 910 后端同样忽略此参数，950 后端按参数启用自动默认配置。
+- Ascend950 的显式选层和自动多链路默认配置只支持直连 UDMA；`-multi_link` **不能**与 `-enable_relay` 同时使用。
 - multi-link 不依赖 `-enable_rdma` 或 `-rdma_backend`；后两者用于 RoCE/RDMA 后端配置。
-- 构建启用 multi-link 后，仍需由运行环境提供可用的 UDMA 通道和 rootinfo/拓扑信息；编译成功不表示所有 PE
+- 运行环境仍需提供可用的 UDMA 通道和 rootinfo/拓扑信息；编译成功不表示所有 PE
   或所有网络层均可建立路由。
 - 使用 `aclshmemx_set_qp_num` 和 `aclshmemx_set_qp_net_layer` 时，必须在 SHMEM 初始化前调用；所有参与 PE
   必须配置相同的 QP 数和相同的显式 QP 网络层策略。最后一个 SHMEM 实例析构后，这些配置会恢复默认值。
@@ -181,7 +186,11 @@ Multi-link 用于为同一对端 PE 的不同 UDMA QP 选择网络层路由。�
 **有效命令示例：**
 
 ```shell
-# 编译 Ascend950 多链路 UDMA 能力及示例
+# 推荐：普通构建，运行时用 setter 配置；示例的 -qp_net_layers 会调用该接口
+bash scripts/build.sh -examples -soc_type Ascend950
+bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
+
+# 可选但不推荐：为未配置的 QP 提供自动多链路默认配置
 bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 
 # 可与 RDMA 后端能力一同构建；仅限配备 XSCALE 网卡的 Ascend950 环境，multi-link 本身不依赖 RDMA
@@ -191,10 +200,6 @@ bash scripts/build.sh -examples -soc_type Ascend950 -multi_link -enable_rdma -rd
 **无效命令示例：**
 
 ```shell
-# 错误：multi-link 仅支持 Ascend950
-bash scripts/build.sh -examples -multi_link
-# 将报错：ACLSHMEM_MULTI_LINK_SUPPORT requires SOC_TYPE=Ascend950.
-
 # 错误：multi-link 要求直连 UDMA，不能与 relay 同时启用
 bash scripts/build.sh -examples -soc_type Ascend950 -multi_link -enable_relay
 # 将报错：ACLSHMEM_MULTI_LINK_SUPPORT currently requires direct UDMA; disable relay support.

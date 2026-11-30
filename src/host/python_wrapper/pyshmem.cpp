@@ -552,7 +552,7 @@ Any live initialized instance freezes setters: even same-value writes return NOT
 other instances remain independent. Only the last instance's finalization unfreezes setters and resets presets to 1.
 Shrinking attr Q clips inherited high-index layer entries only in that instance; the process policy remains.
 Lowering the process UDMA preset requires clearing every explicit network-layer entry outside the new range
-with NetLayer.DEFAULT through the native binding first. Network-layer policy requires direct UDMA multi-link.
+with aclshmemx_set_qp_net_layer and NetLayer.DEFAULT first. Network-layer policy supports direct UDMA on Ascend950.
     )");
 
     m.def(
@@ -560,8 +560,13 @@ with NetLayer.DEFAULT through the native binding first. Network-layer policy req
         py::arg("engine"), py::arg("qp_idx"), py::arg("net_layer"), R"(
 Configure the effective network layer for one QP.
 
-The first UDMA release supports LAYER_0 and LAYER_1 when multi-link is enabled. Pass DEFAULT to clear an explicit
-entry. Configure the QP count first, and call this function before ACLSHMEM initialization.
+Direct UDMA on Ascend950 supports LAYER_0 and LAYER_1 without a multi-link build flag. Explicit runtime
+configuration with this setter is recommended over the optional -multi_link automatic-default build option.
+Pass DEFAULT to clear an explicit entry. Unspecified QPs retain the build's default routing policy: Mesh first
+without -multi_link, automatic Mesh/Clos rotation with it. Configure the QP count first and call before init.
+Explicit configuration through this setter is recommended for application-specific QP layer policies.
+Same-domain requests must have a matching route; cross-domain peers ignore layer requests and use Clos routes.
+All PEs must use the same effective configuration. A2/A3 and relay do not support this setter.
     )");
 
     m.def(

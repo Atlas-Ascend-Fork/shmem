@@ -47,10 +47,10 @@
 
 ### 默认链路模式
 
-不添加 `-multi_link` 时，多个 QP 使用默认链路策略。对于同时存在 MESH 和 CLOS 链路的对端，所有 QP 使用 MESH 链路；只有不存在 MESH 链路时，才在可用的 CLOS 链路中轮转。该模式可以通过 `-qp_count` 配置 QP 数量，但不能为某个 QP 指定链路，也不能传入 `-qp_net_layers`。
+不添加 `-multi_link` 且未配置 `-qp_net_layers` 时，保持原有默认链路策略：有 MESH 时所有 QP 使用 MESH，否则在可用 CLOS 链路中轮转。Ascend950 直连 UDMA 默认支持显式选层，可以直接传入 `-qp_net_layers`；样例通过 `aclshmemx_set_qp_net_layer` 设置对应 QP，不需要重新编译安装包。
 
 ```bash
-# 默认构建：未启用 multi-link；有 MESH 时所有 QP 使用 MESH，否则在 CLOS 链路中轮转
+# 推荐的普通构建：支持运行时显式选层；未配置时保留原有默认选路
 bash scripts/build.sh -examples -soc_type Ascend950
 
 # 运行默认用例，默认使用 2 个 PE、每个对端 PE 使用 2 个 QP，并执行 put 模式
@@ -79,13 +79,15 @@ bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 4 -op put -first_npu 4
 bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 4 -op put -device_ids 1,3,2,4
 ```
 
-### Multi-link 链路模式
+### 显式选层与可选的自动默认配置
 
-编译时添加 `-multi_link` 后，未传入 `-qp_net_layers` 时，QP 在可用的 MESH 和 CLOS 链路间按默认策略轮转。可以使用 `-qp_net_layers` 为指定 QP 配置链路，该配置会替换该 QP 的默认链路分配；未显式配置的 QP 保持默认链路分配，由默认轮转策略确定实际使用链路。
+推荐使用 `-qp_net_layers` 显式配置业务所需的 layer 0/1，内部调用 `aclshmemx_set_qp_net_layer`，无需 `-multi_link`。未配置的 QP 保持当前构建的默认路由；同域内请求的层不可达会报错，跨域对端忽略显式选层并使用可达 CLOS 路由。
+
+编译参数 `-multi_link` 只提供自动多链路默认配置：同域内未显式配置的 QP 在可用 MESH/CLOS 路由间轮转。显式配置始终覆盖该默认分配。不建议依赖这个构建参数配置业务，优先使用运行时 setter。
 
 ```bash
-# 启用 multi-link 能力
-bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
+# 推荐：不添加 -multi_link，即可使用显式策略
+bash scripts/build.sh -examples -soc_type Ascend950
 
 # 指定 QP0 使用 netLayer 0、QP2 使用 netLayer 1；QP1 保持默认链路分配
 bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
@@ -93,6 +95,9 @@ bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
 # 相同 QP/层策略仍由所有 PE 执行；这里只改变 PE 到逻辑设备的映射
 bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 3 -device_ids 1,3,2,4 \
     -qp_net_layers 0:0,2:1
+
+# 可选但不推荐：为未配置的 QP 启用自动多链路默认分配
+bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 ```
 
 用例执行成功时，每个 PE 输出：
@@ -122,7 +127,7 @@ PutSignal 还会输出 signal 校验结果：
 | `-pes` | `2` | PE 总数，必须至少为 2；脚本启动相同数量的进程。 |
 | `-qp_count` | `2` | 每个对端 PE 创建的 QP 数，范围为 `[1, 56]`，所有 PE 必须一致。 |
 | `-shared_jetty` | `0` | 是否启用 shared jetty（`0` 关闭，`1` 开启）；开启时通过初始化参数 `attr.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED` 设置，所有 PE 必须一致。 |
-| `-qp_net_layers` | 未配置 | 仅在使用 `-multi_link` 编译时可用。以 `qp_idx:netLayer` 形式为指定 QP 配置 UDMA 链路，例如 `0:0,2:1`。每个 `qp_idx` 必须小于 `qp_count` 且不能重复；当前支持 layer 0/1。指定配置会替换对应 QP 的默认链路分配；未指定的 QP 保持默认链路分配，由默认轮转策略在可用 MESH 和 CLOS 链路中确定实际使用链路，所有 PE 必须使用相同配置。默认构建不支持该参数：有 MESH 时所有 QP 使用 MESH；无 MESH 时在可用 CLOS 链路中轮转。 |
+| `-qp_net_layers` | 未配置 | 默认构建即可使用，推荐的显式选层方式。形式为 `qp_idx:netLayer`，例如 `0:0,2:1`；q 必须小于 `qp_count` 且不能重复，当前支持 layer 0/1，所有 PE 配置相同。未指定的 QP 有 MESH 时优先 MESH，否则轮转 CLOS；若构建带 `-multi_link`，未指定的 QP 在同域可用 MESH/CLOS 间自动轮转。显式策略优先于默认分配。 |
 | `-op` | `put` | 运行模式，支持 `put`、`get`、`put_signal`。 |
 | `-elems` | `1048576` | 每个 PE 搬运的字节数，至少为 QP 数；支持不均分。 |
 | `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；PutSignal 模式必须同时容纳数据缓冲区和每 QP 一个 `uint64_t` signal word。 |

@@ -44,7 +44,7 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 - `-soc_type`: If the SoC is Ascend 950, add the `-soc_type Ascend950` parameter. You can run the `npu-smi info` command to view the parameter. For other SoCs, you do not need to add this parameter.
 - `-enable_simt`: enables the SIMT programming mode.
 - `-enable_relay`: builds and enables the UDMA relay (detour) capability. Relay is built on top of UDMA, which is available only on Ascend 950, so this option **must be used together with `-soc_type Ascend950`**. It is also allowed in multi-SOC wheel/package builds (`-python_extension` / `-package` / `-full`), where relay is applied only to the 950 backend. For details, see [Relay Parameters](#relay-parameters) below.
-- `-multi_link`: builds and enables UDMA multi-link routing, which supports per-QP network-layer route policies. It requires direct UDMA on Ascend 950 and cannot be used with `-enable_relay`. For details, see [Multi-link Parameters](#multi-link-parameters) below.
+- `-multi_link`: supplies automatic multi-link defaults for direct Ascend950 UDMA. This build option is not recommended; prefer `aclshmemx_set_qp_net_layer`. A2/A3 builds warn and ignore it. See [Multi-link Parameters](#multi-link-parameters).
 - `-clean`: removes the existing `build` directory before building to prevent CMake cache and previous build artifacts from affecting the current configuration.
 - `-full`: compiles the package, Python extension, UT tests, and examples. The SHMEM automatic compilation script automatically downloads the dependency libraries, compiles the project and UT test cases, and packages the libraries.
 
@@ -153,19 +153,26 @@ bash scripts/build.sh -examples -enable_relay
 
 ### Multi-link Parameters
 
-Multi-link selects network-layer routes for different UDMA QPs targeting the same remote PE. When enabled, an
-application can use `aclshmemx_set_qp_net_layer` to configure an explicit network-layer policy for an individual QP;
-QPs without an explicit policy use default route selection. The current implementation supports UDMA layer 0 and
-layer 1 only. The available routes are determined by runtime rootinfo and topology: peers in the same layer-0 network
-instance can use MESH or CLOS, while peers in different instances select only reachable CLOS routes.
+Direct UDMA on Ascend950 supports selecting network-layer routes for individual QPs. Before initialization,
+configure the QP count with `aclshmemx_set_qp_num`, then use `aclshmemx_set_qp_net_layer` to select layers for the
+application. Supported layers are 0 (MESH) and 1 (CLOS); available routes depend on runtime rootinfo and topology.
+Explicit policies apply to peers in the same layer-0 network instance. Cross-instance peers use reachable CLOS routes.
 
-When `-multi_link` is enabled, CMake automatically adds the `ACLSHMEM_MULTI_LINK_SUPPORT` compilation macro. You do
-not need to define it manually.
+Unspecified QPs use default routing: prefer MESH, otherwise rotate among available CLOS routes.
+`-multi_link` supplies automatic multi-link defaults, rotating these QPs across available same-domain MESH/CLOS
+routes. Explicit user policies take precedence. Pass `ACLSHMEM_NET_LAYER_DEFAULT` to clear a QP's explicit entry
+and restore default routing.
+
+Prefer configuring application policies through `aclshmemx_set_qp_net_layer` over relying on automatic defaults,
+so the same package can serve different application scenarios.
 
 **Dependencies and limitations**:
 
-- `-multi_link` **must** be used with `-soc_type Ascend950`.
-- Multi-link uses direct UDMA and **cannot** be used with `-enable_relay`.
+- `-multi_link` takes effect only on the Ascend950 backend. The 910 backend shared by A2/A3 warns and ignores this
+  option, then continues building. This also applies to the 910 backend in a multi-SOC wheel; the 950 backends retain
+  the requested automatic defaults.
+- Explicit layer selection and automatic multi-link defaults require direct Ascend950 UDMA. On Ascend950,
+  `-multi_link` **cannot** be used with `-enable_relay`.
 - Multi-link does not depend on `-enable_rdma` or `-rdma_backend`; those options configure the RoCE/RDMA backend.
 - A multi-link build still requires available UDMA channels and rootinfo/topology at runtime. A successful build does
   not guarantee that every PE or network layer can establish a route.
@@ -179,7 +186,11 @@ not need to define it manually.
 **Valid command examples**:
 
 ```shell
-# Build Ascend 950 multi-link UDMA capability and examples
+# Recommended: configure layers at runtime without the build flag.
+bash scripts/build.sh -examples -soc_type Ascend950
+bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
+
+# Optional, not recommended: supply automatic multi-link defaults for unspecified QPs.
 bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 
 # RDMA backend capability can be built together only on Ascend 950 systems with an XSCALE NIC; multi-link itself does not depend on RDMA
@@ -189,10 +200,6 @@ bash scripts/build.sh -examples -soc_type Ascend950 -multi_link -enable_rdma -rd
 **Invalid command examples**:
 
 ```shell
-# Error: multi-link is supported only on Ascend 950
-bash scripts/build.sh -examples -multi_link
-# Error message: "ACLSHMEM_MULTI_LINK_SUPPORT requires SOC_TYPE=Ascend950."
-
 # Error: multi-link requires direct UDMA and cannot be used with relay
 bash scripts/build.sh -examples -soc_type Ascend950 -multi_link -enable_relay
 # Error message: "ACLSHMEM_MULTI_LINK_SUPPORT currently requires direct UDMA; disable relay support."

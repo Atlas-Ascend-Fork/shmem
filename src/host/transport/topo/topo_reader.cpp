@@ -1402,27 +1402,27 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
     const std::string peerLayerZeroInstance = LayerZeroNetInstanceId(topoInfo_, rankIdxToSyncEndpoint_, targetRank);
     const bool hasUsableLayerZeroInstances =
         IsUsableNetInstanceId(myLayerZeroInstance) && IsUsableNetInstanceId(peerLayerZeroInstance);
-    // "unknown" is a placeholder, not a shared domain identifier. If both endpoints carry that placeholder,
-    // apply same-domain policy only when this peer pair has an actual direct Mesh route; otherwise use CLOS-only
-    // cross-domain selection. Empty instance IDs retain the legacy cross-domain behavior.
-    const bool sameLayerZeroInstance =
-        hasUsableLayerZeroInstances ?
-            myLayerZeroInstance == peerLayerZeroInstance :
-            IsUnknownNetInstanceId(myLayerZeroInstance) && IsUnknownNetInstanceId(peerLayerZeroInstance) && hasMesh;
+    const bool bothEmpty = myLayerZeroInstance.empty() && peerLayerZeroInstance.empty();
+    const bool bothUnknown =
+        IsUnknownNetInstanceId(myLayerZeroInstance) && IsUnknownNetInstanceId(peerLayerZeroInstance);
+    // HCOMM may emit empty instance IDs when server-ID discovery fails. Neither empty IDs nor "unknown"
+    // prove a shared domain: accept a matching missing-ID form only when a direct Mesh route was resolved.
+    // Keep cross-domain selection for different valid IDs, one-sided missing IDs and peers without Mesh.
+    const bool sameLayerZeroInstance = hasUsableLayerZeroInstances ? myLayerZeroInstance == peerLayerZeroInstance :
+                                                                     (bothEmpty || bothUnknown) && hasMesh;
 
     std::vector<EidRoute> routeChoices;
-    if (!multiLinkEnabled_ && hasMesh) {
-        const auto meshIt = std::find_if(
-            allChoices.begin(), allChoices.end(), [](const EidRoute& route) { return route.netType == NetType::Mesh; });
-        routeChoices.push_back(*meshIt);
-    } else if (!multiLinkEnabled_ || sameLayerZeroInstance) {
-        routeChoices = allChoices;
-    } else {
-        // Mesh routes are valid only within the same layer-0 network instance.
-        // Cross-domain peers ignore explicit layer policies and use Clos candidates only.
+    if (!sameLayerZeroInstance && (defaultMultiLinkEnabled_ || !netLayerPolicy_.empty())) {
+        // Explicit policies also use cross-domain Clos routing, independently of automatic defaults.
         std::copy_if(allChoices.begin(), allChoices.end(), std::back_inserter(routeChoices), [](const auto& route) {
             return route.netType == NetType::Clos;
         });
+    } else if (!defaultMultiLinkEnabled_ && hasMesh) {
+        const auto meshIt = std::find_if(
+            allChoices.begin(), allChoices.end(), [](const EidRoute& route) { return route.netType == NetType::Mesh; });
+        routeChoices.push_back(*meshIt);
+    } else {
+        routeChoices = allChoices;
     }
 
     if (routeChoices.empty()) {
@@ -1430,7 +1430,7 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
             "EID route failed, no usable route choices for rank "
             << myRank_ << " to target rank " << targetRank << ", hasMesh=" << hasMesh
             << ", closCandidateCount=" << candidates.size() << ", configuredPolicyCount=" << netLayerPolicy_.size()
-            << ", multiLink=" << multiLinkEnabled_);
+            << ", defaultMultiLink=" << defaultMultiLinkEnabled_);
         return ACLSHMEM_NOT_SUPPORTED;
     }
 
@@ -1439,7 +1439,7 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
         routes.push_back(routeChoices[routeIdx % routeChoices.size()]);
     }
 
-    if (multiLinkEnabled_ && sameLayerZeroInstance && !netLayerPolicy_.empty()) {
+    if (sameLayerZeroInstance && !netLayerPolicy_.empty()) {
         std::map<uint32_t, std::vector<const EidRoute*>> candidatesByLayer;
         for (const auto& candidate : allChoices) {
             candidatesByLayer[candidate.netLayer].push_back(&candidate);
@@ -1476,15 +1476,14 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
     for (uint32_t routeIdx = 0; routeIdx < routes.size(); ++routeIdx) {
         const auto& route = routes[routeIdx];
         const auto policyIt = netLayerPolicy_.find(routeIdx);
-        const bool explicitPolicyApplied =
-            multiLinkEnabled_ && sameLayerZeroInstance && policyIt != netLayerPolicy_.end();
+        const bool explicitPolicyApplied = sameLayerZeroInstance && policyIt != netLayerPolicy_.end();
         SHM_LOG_INFO(
             "UDMA route selected, myRank "
             << myRank_ << ", targetRank " << targetRank << ", routeIdx " << routeIdx << ", netType "
             << static_cast<uint32_t>(route.netType) << ", netLayer " << route.netLayer << ", netInstanceId \""
             << route.netInstanceId << "\", planeId \"" << route.planeId << "\", portCount " << route.portCount
             << ", localEidIndex " << route.localEidIndex << ", remoteEidIndex " << route.remoteEidIndex
-            << ", multiLink=" << multiLinkEnabled_ << ", sameLayerZeroInstance=" << sameLayerZeroInstance
+            << ", defaultMultiLink=" << defaultMultiLinkEnabled_ << ", sameLayerZeroInstance=" << sameLayerZeroInstance
             << ", source=" << (explicitPolicyApplied ? "explicit" : "default") << ", requestedNetLayer="
             << (policyIt == netLayerPolicy_.end() ? std::string("default") : std::to_string(policyIt->second))
             << ", configuredPolicyIgnored=" << (policyIt != netLayerPolicy_.end() && !explicitPolicyApplied));
@@ -1504,7 +1503,7 @@ bool TopoQuerier::GetEidRoute(
     // This legacy single-route interface returns the default route and must not inherit
     // per-QP layer policies configured for GetEidRoutes().
     TopoQuerier defaultQuerier(
-        rootInfo_, topoInfo_, myRank_, rankToLocalId_, rankIdxToSyncEndpoint_, {}, multiLinkEnabled_);
+        rootInfo_, topoInfo_, myRank_, rankToLocalId_, rankIdxToSyncEndpoint_, {}, defaultMultiLinkEnabled_);
     if (defaultQuerier.ResolveEidRoutes(targetRank, 1U, routes) != ACLSHMEM_SUCCESS || routes.empty()) {
         return false;
     }

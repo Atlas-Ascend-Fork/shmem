@@ -384,7 +384,7 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
             qp_num_ = qp_num;
             shared_jetty_enabled_ = options.udmaQpConfig.sharedJettyEnabled;
             net_layer_policy_ = options.udmaQpConfig.netLayerPolicy;
-            multi_link_enabled_ = options.udmaQpConfig.multiLinkEnabled;
+            default_multi_link_enabled_ = options.udmaQpConfig.defaultMultiLinkEnabled;
             peer_routes_.clear();
             local_endpoint_groups_.clear();
             all_local_routes_.clear();
@@ -1740,8 +1740,8 @@ Result UdmaTransportManager::BuildDirectChannels(const EndpointExchange& exchang
             const auto& route = route_it->second.qp_routes[qp_idx];
             const auto policy_it = net_layer_policy_.find(qp_idx);
             SHM_LOG_DEBUG(
-                "Build UDMA channel from resolved route: engine=UDMA, multiLink="
-                << multi_link_enabled_ << ", peer=" << peer << ", qp=" << qp_idx << ", configuredPolicy="
+                "Build UDMA channel from resolved route: engine=UDMA, defaultMultiLink="
+                << default_multi_link_enabled_ << ", peer=" << peer << ", qp=" << qp_idx << ", configuredPolicy="
                 << (policy_it == net_layer_policy_.end() ? "none" : "explicit") << ", requestedNetLayer="
                 << (policy_it == net_layer_policy_.end() ? std::string("default") : std::to_string(policy_it->second))
                 << ", actualNetLayer=" << route.net_layer << ", netType=" << static_cast<uint32_t>(route.net_type)
@@ -2005,7 +2005,7 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
 
     TopoQuerier topo_querier(
         root_info, topo_info, rank_id_, local_id_list, rank_idx_to_sync_endpoint, net_layer_policy_,
-        multi_link_enabled_);
+        default_multi_link_enabled_);
 
     // Local outbound EID index toward each peer, later allgathered into the full N x N routing
     // matrix the relay path consumes. INVALID_EID_INDEX marks self / unroutable slots.

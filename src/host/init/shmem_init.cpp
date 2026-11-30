@@ -892,11 +892,10 @@ int aclshmemx_set_qp_net_layer(data_op_engine_type_t engine, uint32_t qp_idx, ac
         SHM_LOG_ERROR("QP netLayer policy only supports the UDMA engine, engine=" << engine);
         return ACLSHMEM_NOT_SUPPORTED;
     }
-    if (!g_udma_qp_config.multiLinkEnabled) {
-        SHM_LOG_ERROR(
-            "UDMA QP netLayer policy requires multi-link support; rebuild with ACLSHMEM_MULTI_LINK_SUPPORT=ON.");
-        return ACLSHMEM_NOT_SUPPORTED;
-    }
+#if !defined(ACLSHMEM_SOC_950) || defined(ACLSHMEM_RELAY_SUPPORT)
+    SHM_LOG_ERROR("UDMA QP netLayer policy requires direct UDMA on Ascend950.");
+    return ACLSHMEM_NOT_SUPPORTED;
+#endif
     if (g_qp_config_frozen) {
         SHM_LOG_ERROR("UDMA QP netLayer policy cannot be changed while an ACLSHMEM instance is initialized.");
         return ACLSHMEM_NOT_SUPPORTED;

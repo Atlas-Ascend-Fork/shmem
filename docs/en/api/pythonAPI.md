@@ -1469,7 +1469,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     `aclshmemx_instance_ctx_set(id)` selects a process-wide Host context. If multiple threads can switch instances, externally serialize selection and the dependent query together with all other context-changing operations. A new instance's zero count inherits the process preset independently of this query. The native C/C++ `aclshmemx_init_attr_with_buffers` entry uses the same count rules with its own engine restrictions; Python does not currently expose that entry.
 
-    **UDMA network-layer policy:** this requires direct UDMA with multi-link and the native C/C++ `aclshmemx_set_qp_net_layer` API. Neither that setter nor `NetLayer` is exported by the top-level Python package. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `ACLSHMEM_NET_LAYER_DEFAULT`.
+    **UDMA network-layer policy:** configure direct UDMA on Ascend950 with `shmem.aclshmemx_set_qp_net_layer` and `shmem.NetLayer`. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `shmem.NetLayer.DEFAULT`.
 
     **Two live instances:** this also requires direct UDMA. Prepare `a` and `b` with their own UIDs, ranks and PE counts. All PEs agree on each instance's effective configuration. The example runs in one thread and does not verify data transfers.
 
@@ -1762,6 +1762,56 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|-|No return value|
 
+88. **aclshmemx_get_qp_num** — Query an engine's process preset before initialization or its effective count in the current initialized instance.
+
+    ```python
+    def aclshmemx_get_qp_num(engine: OpEngineType) -> tuple[int, int]
+    ```
+
+    Returns `(status, qp_num)`; use the count only when `status == 0`. Available as `shmem.aclshmemx_get_qp_num`.
+
+89. **aclshmemx_set_qp_net_layer** — Configure a process-wide network-layer policy for one logical QP.
+
+    ```python
+    def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
+    ```
+
+    Supported by direct Ascend950 UDMA. Configure the QP count first, then set policies before initialization.
+    All PEs must use the same configuration. The index must be below the configured QP count.
+    Layer 0 selects MESH, layer 1 selects CLOS, and DEFAULT clears the explicit entry.
+    Unspecified QPs use default routing; explicit entries take precedence. Policies apply to same-domain peers;
+    cross-domain peers use reachable CLOS routes. A2/A3, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
+    Configuration is frozen while any instance is alive.
+
+    ```python
+    import shmem
+
+    status = shmem.aclshmemx_set_qp_num(shmem.OpEngineType.UDMA, 3)
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_set_qp_num failed: {status}")
+    status = shmem.aclshmemx_set_qp_net_layer(
+        shmem.OpEngineType.UDMA, 2, shmem.NetLayer.LAYER_1
+    )
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_set_qp_net_layer failed: {status}")
+    # All PEs then follow the normal aclshmem_init / aclshmemx_init_attr initialization flow.
+    ```
+
+90. **aclshmemx_get_qp_net_layer** — Query the actual layer of a peer/QP after successful initialization.
+
+    ```python
+    def aclshmemx_get_qp_net_layer(engine: OpEngineType, peer: int, qp_idx: int) -> tuple[int, NetLayer]
+    ```
+
+    Returns `(status, net_layer)`; use the layer only when `status == 0`. After initialization:
+
+    ```python
+    status, layer = shmem.aclshmemx_get_qp_net_layer(shmem.OpEngineType.UDMA, peer, 2)
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_get_qp_net_layer failed: {status}")
+    print(layer)
+    ```
+
 #### Class
 1. **OpEngineType** enumeration class — Data transfer engine types
 
@@ -1963,6 +2013,15 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |DEFAULT|Use the default initialization method|
     |MPI|Use MPI initialization|
     |UNIQUEID|Use unique-ID initialization, including multi-instance initialization|
+
+14. **NetLayer** enumeration class — QP network-layer policies, available as `shmem.NetLayer`.
+
+    |Value|Numeric value|Meaning|
+    |-|-|-|
+    |LAYER_0|0|MESH|
+    |LAYER_1|1|CLOS, including raw layer-0 CLOS routes|
+    |LAYER_2 / LAYER_3|2 / 3|Reserved; unsupported by the current setter|
+    |DEFAULT|0xFFFFFFFF|Clear the explicit policy and restore default routing|
 
 ## Python API Constraints and Limitations
 

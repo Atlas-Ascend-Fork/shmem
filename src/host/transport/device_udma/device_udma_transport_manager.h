@@ -275,7 +275,7 @@ private:
     // (was the ACLSHMEM_UDMA_SHARED_JETTY_SUPPORT compile-time option).
     bool shared_jetty_enabled_{false};
     std::map<uint32_t, uint32_t> net_layer_policy_{};
-    bool multi_link_enabled_{false};
+    bool default_multi_link_enabled_{false};
     uint32_t user_id_{0};
     uint32_t phy_id_{0};
     hybm_role_type role_{hybm_role_type::HYBM_ROLE_PEER};

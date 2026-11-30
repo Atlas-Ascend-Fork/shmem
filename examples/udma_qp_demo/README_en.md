@@ -40,10 +40,10 @@ For environment setup, see [Quick Start](../../docs/quickstart_en.md). Run the f
 
 ### Default Link Mode
 
-Without `-multi_link`, multiple QPs use the default link policy. If both MESH and CLOS routes exist for a peer, every QP uses MESH. Only when MESH is unavailable do QPs rotate among available CLOS routes. This mode supports `-qp_count`, but does not allow per-QP link selection or `-qp_net_layers`.
+Without `-multi_link` and without `-qp_net_layers`, existing default behavior is preserved: prefer MESH, otherwise rotate among available CLOS routes. Direct Ascend950 UDMA supports explicit policies by default. Use `-qp_net_layers`, which calls `aclshmemx_set_qp_net_layer`, without rebuilding the package with a special flag.
 
 ```bash
-# Default build: multi-link is disabled. All QPs use MESH when available; otherwise they rotate among CLOS routes.
+# Recommended normal build: explicit runtime policies are supported; unspecified QPs retain default routing.
 bash scripts/build.sh -examples -soc_type Ascend950
 
 # Run the default case: 2 PEs, 2 QPs per remote PE, Put mode.
@@ -72,13 +72,15 @@ bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 4 -op put -first_npu 4
 bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 4 -op put -device_ids 1,3,2,4
 ```
 
-### Multi-link Mode
+### Explicit Policies and Optional Automatic Defaults
 
-When built with `-multi_link`, QPs rotate among available MESH and CLOS routes when `-qp_net_layers` is not supplied. Use `-qp_net_layers` to configure a route for selected QPs; an explicit configuration replaces that QP's default assignment. QPs without an explicit configuration retain default route selection.
+Prefer `-qp_net_layers` to configure layer 0/1 explicitly through `aclshmemx_set_qp_net_layer`; no `-multi_link` build flag is needed. Unspecified QPs retain the build's default routing. Unavailable same-domain layer requests fail; cross-domain peers ignore explicit layer requests and use reachable CLOS routes.
+
+The optional `-multi_link` build flag only supplies automatic defaults for unspecified QPs: rotate across available MESH/CLOS routes in the same layer-0 instance. Explicit policies override those assignments. Depending on the build flag for application routing is not recommended; prefer the runtime setter.
 
 ```bash
-# Enable multi-link support.
-bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
+# Recommended: explicit runtime policies work without -multi_link.
+bash scripts/build.sh -examples -soc_type Ascend950
 
 # QP 0 uses netLayer 0 and QP 2 uses netLayer 1; QP 1 retains default route selection.
 bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
@@ -86,6 +88,9 @@ bash examples/udma_qp_demo/run.sh -pes 2 -qp_count 3 -qp_net_layers 0:0,2:1
 # All PEs still use the same QP/layer policy; this command only changes the PE-to-device mapping.
 bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 3 -device_ids 1,3,2,4 \
     -qp_net_layers 0:0,2:1
+
+# Optional, not recommended: supply automatic defaults for unspecified QPs.
+bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 ```
 
 On success, each PE prints output similar to:
@@ -115,7 +120,7 @@ On data validation failure, the program prints the first failing position, actua
 | `-pes` | `2` | Total number of PEs. It must be at least 2; the script launches the same number of processes. |
 | `-qp_count` | `2` | QPs created for each remote PE. Range: `[1, 56]`. The value must be identical on all PEs. |
 | `-shared_jetty` | `0` | Whether to enable shared jetty (`0` disabled, `1` enabled). When enabled, set `attr.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED` in the initialization attributes. The value must be identical on all PEs. |
-| `-qp_net_layers` | Not configured | Available only when built with `-multi_link`. Configures a UDMA route for selected QPs in `qp_idx:netLayer` form, for example `0:0,2:1`. Each `qp_idx` must be less than `qp_count` and must not be repeated. Only layers 0 and 1 are currently supported. An explicit configuration replaces the QP's default assignment; unspecified QPs use the default rotation policy across available MESH and CLOS routes. All PEs must use the same configuration. A default build does not support this option: all QPs use MESH when available, otherwise they rotate among available CLOS routes. |
+| `-qp_net_layers` | Not configured | Supported by normal builds and recommended for explicit policies. Format: `qp_idx:netLayer`, e.g. `0:0,2:1`; indices must be unique and below `qp_count`. Layers 0/1 are supported and all PEs must use the same policy. Unspecified QPs prefer MESH, otherwise rotate among CLOS; with the optional -multi_link build flag, unspecified QPs rotate across same-domain MESH/CLOS candidates. Explicit entries override defaults. |
 | `-op` | `put` | Operation mode: `put`, `get`, or `put_signal`. |
 | `-elems` | `1048576` | Bytes transferred by each PE. The value must be at least the QP count; uneven partitioning is supported. |
 | `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB. PutSignal must accommodate the data buffer and one `uint64_t` signal word per QP. |

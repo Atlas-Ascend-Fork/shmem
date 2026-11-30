@@ -152,34 +152,38 @@ typedef enum : uint32_t {
 /**
  * @brief Set or clear the process-wide UDMA routing policy for one logical QP.
  *
- * Call before initializing any instance, with multi-link enabled. Set the UDMA count
- * preset before configuring a policy for a higher index. Repeated calls replace the
- * entry for that index. An index without an entry uses default route selection.
- *
- * For peers in the same layer-0 network instance, layer 0 selects a direct MESH route
- * and layer 1 selects a switched CLOS route (including layer-0 CLOS). A peer reachable
- * only through CLOS has no MESH candidate. Across layer-0 network instances, explicit
- * entries are ignored and route selection uses reachable CLOS candidates.
- *
- * All participating PEs must agree on multi-link mode, the effective UDMA count, and
- * the indices and layers of effective explicit entries. A smaller instance count omits
- * higher entries from that instance. They remain in the process policy. To lower the
- * process count, first clear every entry outside the new range. Policies are frozen
- * while any instance is initialized and cleared when the last instance is finalized.
+ * @note Supported by direct UDMA on Ascend950. Use this API to configure each QP's network layer at runtime.
+ *       A2/A3 and relay do not support this setter.
+ * @note Call after configuring the process QP count preset and before ACLSHMEM initialization.
+ *       Repeated calls for the same QP replace the previous value. Pass ACLSHMEM_NET_LAYER_DEFAULT to remove that
+ * entry. Unspecified QPs use default routing: prefer MESH, otherwise rotate among available CLOS routes. The
+ * -multi_link automatic defaults rotate unspecified QPs among available MESH/CLOS routes within the same layer-0
+ * instance. Explicit entries override the default policy.
+ * @note Currently supports effective layers 0 and 1. Policy layer 0 selects direct MESH; policy layer 1 selects
+ *       switched CLOS, including raw layer-0 CLOS routes. Same-domain peers without a candidate for an explicitly
+ *       requested layer fail route preparation. Cross-domain peers ignore explicit layer requests and select
+ *       reachable CLOS routes, so one QP may resolve to different effective layers for different peers.
+ * @note An instance with a smaller UDMA count omits higher policy entries from its effective configuration;
+ *       those entries remain in the process policy. Clear out-of-range entries before lowering the process preset.
+ * @note All participating PEs must use the same effective QP count, explicit QP index set and requested layers.
+ *       Use the same automatic-default build setting across PEs. Configuration is frozen while any instance is alive.
+ *       Finalizing the last instance clears explicit entries; configure them again before the next init cycle.
  *
  * @code
- * // With multi-link enabled, use the same effective policy on each PE.
- * int rc = aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
- * if (rc == ACLSHMEM_SUCCESS) {
- *     rc = aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
- * }
- * // Check rc before initializing the instance.
+ * // Configure the desired QP layers before initialization.
+ * // Execute the same configuration on every participating PE before initialization.
+ * aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
+ * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0);
+ * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
+ * // QP1 uses default route selection. Clearing QP2 restores its default route selection too.
+ * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_DEFAULT);
+ * aclshmemx_init_attr(...);
  * @endcode
  *
- * @param[in] engine ACLSHMEM_DATA_OP_UDMA.
- * @param[in] qp_idx Index in [0, current process UDMA count preset).
- * @param[in] net_layer ACLSHMEM_NET_LAYER_0 or ACLSHMEM_NET_LAYER_1 to set a policy,
- *            or ACLSHMEM_NET_LAYER_DEFAULT to clear it. Layers 2 and 3 are reserved.
+ * @param engine              [in] Data operation engine; only direct UDMA on Ascend950 is supported.
+ * @param qp_idx              [in] QP index in [0, current process UDMA count preset).
+ * @param net_layer           [in] Effective layer 0 (MESH), 1 (CLOS), or DEFAULT (clear the explicit entry).
+ *                                Layers 2/3 are reserved and return ACLSHMEM_NOT_SUPPORTED.
  * @return ACLSHMEM_SUCCESS on success, otherwise an ACLSHMEM error code.
  */
 ACLSHMEM_HOST_API int aclshmemx_set_qp_net_layer(

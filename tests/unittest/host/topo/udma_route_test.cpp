@@ -54,7 +54,7 @@ protected:
 
     void Check(
         const std::map<uint32_t, uint32_t>& policy, uint32_t count, const std::vector<uint32_t>& expected,
-        bool multiLink = true)
+        bool defaultMultiLinkEnabled = true)
     {
         SCOPED_TRACE(testing::Message() << "route count=" << count);
         ASSERT_FALSE(expected.empty());
@@ -62,8 +62,8 @@ protected:
         // reciprocal EID routes even though they are not represented by the same map object.
         const std::map<uint32_t, uint32_t> forwardPolicy = policy;
         const std::map<uint32_t, uint32_t> reversePolicy = policy;
-        TopoQuerier forward(roots[0], topo, 0, localIds, endpoints, forwardPolicy, multiLink);
-        TopoQuerier reverse(roots[1], topo, 1, localIds, endpoints, reversePolicy, multiLink);
+        TopoQuerier forward(roots[0], topo, 0, localIds, endpoints, forwardPolicy, defaultMultiLinkEnabled);
+        TopoQuerier reverse(roots[1], topo, 1, localIds, endpoints, reversePolicy, defaultMultiLinkEnabled);
         std::vector<EidRoute> routes, back;
         ASSERT_EQ(forward.GetEidRoutes(1, count, routes), ACLSHMEM_SUCCESS);
         ASSERT_EQ(reverse.GetEidRoutes(0, count, back), ACLSHMEM_SUCCESS);
@@ -83,7 +83,7 @@ protected:
         uint32_t local = 0, remote = 0;
         EidData raw{};
         ASSERT_TRUE(forward.GetEidRoute(1, local, raw, remote));
-        TopoQuerier defaultForward(roots[0], topo, 0, localIds, endpoints, {}, multiLink);
+        TopoQuerier defaultForward(roots[0], topo, 0, localIds, endpoints, {}, defaultMultiLinkEnabled);
         std::vector<EidRoute> defaultRoutes;
         ASSERT_EQ(defaultForward.GetEidRoutes(1, 1, defaultRoutes), ACLSHMEM_SUCCESS);
         ASSERT_EQ(defaultRoutes.size(), 1U);
@@ -171,9 +171,9 @@ TEST_F(UdmaRouteTest, SuperpodMeshUsesSharedInstanceAndFullMeshLocalIds)
 
     // A different network instance must still reject the same topology edge.
     endpoints[1][0].netInstanceId = "sp_43";
-    for (bool multiLink : {false, true}) {
+    for (bool defaultMultiLinkEnabled : {false, true}) {
         for (uint32_t rank = 0; rank < 2; ++rank) {
-            TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {}, multiLink);
+            TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {}, defaultMultiLinkEnabled);
             std::vector<EidRoute> routes;
             EXPECT_EQ(querier.GetEidRoutes(1 - rank, 1, routes), ACLSHMEM_NOT_SUPPORTED);
             EXPECT_TRUE(routes.empty());
@@ -206,7 +206,7 @@ TEST_F(UdmaRouteTest, ClosOnlyUsesAllCandidatesByDefault)
     }
 }
 
-TEST_F(UdmaRouteTest, MultiLinkOffDeduplicatesMetadataVariantsOfTheSameClosRoute)
+TEST_F(UdmaRouteTest, DefaultMultiLinkOffDeduplicatesMetadataVariantsOfTheSameClosRoute)
 {
     Add(NetType::Clos, "shared", 1, 11, 2, 2, 1, "instance-a");
     Add(NetType::Clos, "shared", 1, 11, 2, 2, 2, "instance-b");
@@ -299,6 +299,7 @@ TEST_F(UdmaRouteTest, CrossDomainIgnoresExplicitNetLayerPolicy)
     endpoints[1][0].netInstanceId = "domain-b";
 
     Check({{0, 0}}, 3, {1});
+    Check({{0, 0}}, 3, {1}, false);
 }
 
 TEST_F(UdmaRouteTest, BaseClosCrossDomainAndPlaceholdersIgnoreMeshPolicy)
@@ -323,14 +324,106 @@ TEST_F(UdmaRouteTest, BaseClosCrossDomainAndPlaceholdersIgnoreMeshPolicy)
     }
 }
 
-TEST_F(UdmaRouteTest, BaseClosPolicyIsIgnoredWithMultiLinkDisabled)
+TEST_F(UdmaRouteTest, BaseClosRejectsUnavailableExplicitMeshWithoutAutomaticDefaults)
 {
     for (auto& root : roots) {
         root.levels.push_back(std::make_shared<LevelInfo>(LevelInfo{0, "server", NetType::Clos, ""}));
     }
     Add(NetType::Clos, "base", 0, 10, 1, 1, 0, "server");
     Add(NetType::Clos, "superpod", 1, 11, 1, 1, 1, "sp_42");
-    Check({{0, 0}}, 2, {0, 1}, false);
+    Check({}, 2, {0, 1}, false);
+    TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {{0, 0}}, false);
+    std::vector<EidRoute> routes;
+    EXPECT_EQ(querier.GetEidRoutes(1, 2, routes), ACLSHMEM_INVALID_VALUE);
+    EXPECT_TRUE(routes.empty());
+}
+
+TEST_F(UdmaRouteTest, ExplicitPolicyWorksWithoutAutomaticDefaults)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    Add(NetType::Clos, "clos-wide", 1, 11, 6, 6);
+    Add(NetType::Clos, "clos-narrow", 2, 12, 2, 2);
+
+    // No policy preserves Mesh preference; explicit Clos requests rotate only within layer 1.
+    Check({}, 4, {0}, false);
+    Check({{2, 1}}, 4, {0, 0, 1, 0}, false);
+    Check({{0, 1}, {2, 1}}, 4, {1, 0, 2, 0}, false);
+    Check({{0, 0}, {2, 1}}, 4, {0, 0, 1, 0}, false);
+}
+
+TEST_F(UdmaRouteTest, ExplicitPolicyOverridesAutomaticDefaults)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    Add(NetType::Clos, "clos-wide", 1, 11, 6, 6);
+    Add(NetType::Clos, "clos-narrow", 2, 12, 2, 2);
+    Check({}, 4, {0, 1, 2, 0}, true);
+    Check({{0, 1}, {2, 1}}, 4, {1, 1, 2, 0}, true);
+}
+
+TEST_F(UdmaRouteTest, EmptyLayerZeroInstancesPreserveMeshPolicies)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, "");
+    for (bool automaticDefaults : {false, true}) {
+        Check({}, 4, {0}, automaticDefaults);
+        Check({{2, 0}}, 4, {0}, automaticDefaults);
+        for (uint32_t rank = 0; rank < 2; ++rank) {
+            TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {{2, 1}}, automaticDefaults);
+            std::vector<EidRoute> routes;
+            EXPECT_EQ(querier.GetEidRoutes(1 - rank, 4, routes), ACLSHMEM_INVALID_VALUE);
+            EXPECT_TRUE(routes.empty());
+        }
+    }
+}
+
+TEST_F(UdmaRouteTest, EmptyLayerZeroInstancesApplyExplicitMeshAndClos)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, "");
+    Add(NetType::Clos, "clos", 1, 11, 2, 2, 1, "clos-domain");
+    Check({}, 4, {0}, false);
+    Check({{2, 1}}, 4, {0, 0, 1, 0}, false);
+    Check({}, 4, {0, 1}, true);
+    Check({{0, 1}, {2, 0}}, 4, {1, 1, 0, 1}, true);
+}
+
+TEST_F(UdmaRouteTest, EmptyLayerZeroInstancesKeepClosOnlyRouting)
+{
+    Add(NetType::Clos, "clos", 1, 11, 2, 2, 1, "clos-domain");
+    for (bool automaticDefaults : {false, true}) {
+        Check({}, 4, {1}, automaticDefaults);
+        Check({{0, 0}}, 4, {1}, automaticDefaults);
+    }
+}
+
+TEST_F(UdmaRouteTest, KnownDifferentLayerZeroInstancesDoNotFallBackToMesh)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, "domain-a");
+    endpoints[1][0].netInstanceId = "domain-b";
+    for (bool automaticDefaults : {false, true}) {
+        for (uint32_t rank = 0; rank < 2; ++rank) {
+            TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {{1, 0}}, automaticDefaults);
+            std::vector<EidRoute> routes;
+            EXPECT_EQ(querier.GetEidRoutes(1 - rank, 2, routes), ACLSHMEM_NOT_SUPPORTED);
+            EXPECT_TRUE(routes.empty());
+        }
+    }
+}
+
+TEST_F(UdmaRouteTest, OneEmptyLayerZeroInstanceDoesNotEnableMeshPolicy)
+{
+    const std::vector<std::pair<std::string, std::string>> instances{
+        {"", "domain"}, {"domain", ""}, {"", "unknown"}, {"unknown", ""}};
+    for (const auto& ids : instances) {
+        roots[0] = RootInfo{};
+        roots[1] = RootInfo{};
+        topo = TopoInfo{};
+        endpoints = std::vector<std::vector<SyncEndpoint>>(2);
+        Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, ids.first);
+        endpoints[1][0].netInstanceId = ids.second;
+        Add(NetType::Clos, "clos", 1, 11, 2, 2, 1, "clos-domain");
+        for (bool automaticDefaults : {false, true}) {
+            Check({{0, 0}}, 3, {1}, automaticDefaults);
+        }
+    }
 }
 
 TEST_F(UdmaRouteTest, UnknownInstanceUsesExplicitMeshOnlyForDirectPeer)
@@ -395,6 +488,9 @@ TEST_F(UdmaRouteTest, CrossDomainDefaultExplicitlyExcludesLegacyMeshCandidate)
 {
     Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, "");
     Add(NetType::Clos, "clos", 1, 11, 2, 2, 1, "clos-domain");
+    // Distinct usable layer-0 IDs establish a cross-domain boundary even with a legacy Mesh candidate.
+    Add(NetType::Clos, "base", 2, 12, 1, 1, 0, "domain-a");
+    endpoints[1].back().netInstanceId = "domain-b";
 
     TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {}, true);
     std::vector<EidRoute> routes;
@@ -429,9 +525,9 @@ TEST_F(UdmaRouteTest, RejectsRtpOnlyCrossDomainRoutes)
             endpoint.isUbRtp = EidConverter::IsUbRtp(raw);
         }
         SetRtp(rtpRank, 0);
-        for (bool multiLink : {false, true}) {
+        for (bool defaultMultiLinkEnabled : {false, true}) {
             for (uint32_t rank = 0; rank < 2; ++rank) {
-                TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {}, multiLink);
+                TopoQuerier querier(roots[rank], topo, rank, localIds, endpoints, {}, defaultMultiLinkEnabled);
                 std::vector<EidRoute> routes;
                 EXPECT_EQ(querier.GetEidRoutes(1 - rank, 1, routes), ACLSHMEM_NOT_SUPPORTED);
                 EXPECT_TRUE(routes.empty());
@@ -488,6 +584,9 @@ TEST_F(UdmaRouteTest, RejectsUnavailableNetLayerInvalidRankAndZeroCount)
     std::vector<EidRoute> routes(3);
     TopoQuerier meshOnly(roots[0], topo, 0, localIds, endpoints, {{0, 1}}, true);
     EXPECT_EQ(meshOnly.GetEidRoutes(1, 2, routes), ACLSHMEM_INVALID_VALUE);
+    EXPECT_TRUE(routes.empty());
+    TopoQuerier manualMeshOnly(roots[0], topo, 0, localIds, endpoints, {{0, 1}}, false);
+    EXPECT_EQ(manualMeshOnly.GetEidRoutes(1, 2, routes), ACLSHMEM_INVALID_VALUE);
     EXPECT_TRUE(routes.empty());
     uint32_t local = 0;
     uint32_t remote = 0;

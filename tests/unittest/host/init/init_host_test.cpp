@@ -112,7 +112,7 @@ void test_qp_reconfiguration_after_last_finalize(int rank_id, int /*n_ranks*/, u
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 2), ACLSHMEM_SUCCESS);
 
     aclshmemx_init_attr_t attributes;
-#ifdef ACLSHMEM_MULTI_LINK_SUPPORT
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 1, ACLSHMEM_NET_LAYER_1), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 1), ACLSHMEM_INVALID_VALUE);
@@ -755,7 +755,7 @@ void test_runtime_qp_count_single_pe(int rank_id, uint64_t local_mem_size, data_
     ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
     for (uint32_t requested : {1U, 4U, ACLSHMEM_MAX_QP_NUM}) {
         ASSERT_EQ(aclshmemx_set_qp_num(engine, 8), ACLSHMEM_SUCCESS);
-#ifdef ACLSHMEM_MULTI_LINK_SUPPORT
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
         if (engine == ACLSHMEM_DATA_OP_UDMA) {
             ASSERT_EQ(aclshmemx_set_qp_net_layer(engine, 2, ACLSHMEM_NET_LAYER_1), ACLSHMEM_SUCCESS);
         }
@@ -1286,7 +1286,7 @@ TEST(TestInitAPI, TestRuntimeConfigFrozenAcrossInstances)
 TEST(TestInitAPI, TestSetQpNetLayerAndGetQpNumBeforeInit)
 {
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3), ACLSHMEM_SUCCESS);
-#ifdef ACLSHMEM_MULTI_LINK_SUPPORT
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_1), ACLSHMEM_SUCCESS);
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_SUCCESS);
@@ -1302,13 +1302,14 @@ TEST(TestInitAPI, TestSetQpNetLayerAndGetQpNumBeforeInit)
         ACLSHMEM_INVALID_VALUE);
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_SDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_NOT_SUPPORTED);
     EXPECT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 5), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_DEFAULT), ACLSHMEM_SUCCESS);
 #else
     EXPECT_EQ(aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0), ACLSHMEM_NOT_SUPPORTED);
 #endif
 
     uint32_t qp_num = 0;
     EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &qp_num), ACLSHMEM_SUCCESS);
-#ifdef ACLSHMEM_MULTI_LINK_SUPPORT
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
     EXPECT_EQ(qp_num, 5U);
 #else
     EXPECT_EQ(qp_num, 3U);

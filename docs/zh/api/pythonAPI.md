@@ -1542,7 +1542,7 @@
 
     Host 当前上下文由 `aclshmemx_instance_ctx_set(id)` 选择，且为进程共享。多线程可切换实例时，调用方必须把上下文选择和依赖它的查询作为整体，与其他上下文切换操作共同串行化。新实例的零值字段继承进程预设，与当前查询结果无关。原生 C/C++ 的 `aclshmemx_init_attr_with_buffers` 采用相同数量规则，但保持自己的引擎支持范围；当前 Python 未绑定该入口。
 
-    **UDMA 网络层策略：** 仅适用于直接 UDMA 多链路构建，通过原生 C/C++ `aclshmemx_set_qp_net_layer` 配置；Python 顶层包未导出该 setter 和 `NetLayer`。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `ACLSHMEM_NET_LAYER_DEFAULT` 清除所有 q>=4 的显式条目。
+    **UDMA 网络层策略：** 适用于 Ascend950 直连 UDMA，通过 `shmem.aclshmemx_set_qp_net_layer` 和 `shmem.NetLayer` 配置。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `shmem.NetLayer.DEFAULT` 清除所有 q>=4 的显式条目。
 
     **多实例示例：** 同样要求直接 UDMA；`a`、`b` 已分别准备各自实例的 UID、rank 和 PE 总数，各 PE 对同一实例使用相同有效配置。示例按单线程执行，不包含数据面通信验证。
 
@@ -1835,6 +1835,54 @@
     |-|-|-|
     |返回值|-|无返回值|
 
+88. **aclshmemx_get_qp_num** — 初始化前查询指定引擎的进程预设，初始化后查询当前实例的有效数量。
+
+    ```python
+    def aclshmemx_get_qp_num(engine: OpEngineType) -> tuple[int, int]
+    ```
+
+    返回 `(status, qp_num)`，仅在 `status == 0` 时使用数量值。可直接通过 `shmem.aclshmemx_get_qp_num` 调用。
+
+89. **aclshmemx_set_qp_net_layer** — 为一个逻辑 QP 配置进程级网络层策略。
+
+    ```python
+    def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
+    ```
+
+    支持 Ascend950 直连 UDMA。先配置 QP 数量，再在初始化前设置策略；所有 PE 必须使用相同配置。
+    `qp_idx` 必须小于已配置的 QP 数量。layer 0 选择 MESH，layer 1 选择 CLOS；`DEFAULT` 清除该 q 的显式配置。
+    未配置的 QP 使用默认选路，显式策略优先于默认分配。策略对同域 peer 生效；跨域 peer 使用可达 CLOS 路由。
+    A2/A3、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。配置在任一实例存活期间被冻结。
+
+    ```python
+    import shmem
+
+    status = shmem.aclshmemx_set_qp_num(shmem.OpEngineType.UDMA, 3)
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_set_qp_num failed: {status}")
+    status = shmem.aclshmemx_set_qp_net_layer(
+        shmem.OpEngineType.UDMA, 2, shmem.NetLayer.LAYER_1
+    )
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_set_qp_net_layer failed: {status}")
+    # 随后由所有 PE 按初始化流程调用 aclshmem_init / aclshmemx_init_attr。
+    ```
+
+90. **aclshmemx_get_qp_net_layer** — 初始化成功后查询指定 peer/QP 实际使用的网络层。
+
+    ```python
+    def aclshmemx_get_qp_net_layer(engine: OpEngineType, peer: int, qp_idx: int) -> tuple[int, NetLayer]
+    ```
+
+    返回 `(status, net_layer)`，仅在 `status == 0` 时使用层值。例如初始化后：
+
+    ```python
+    status, layer = shmem.aclshmemx_get_qp_net_layer(shmem.OpEngineType.UDMA, peer, 2)
+    if status != 0:
+        raise RuntimeError(f"aclshmemx_get_qp_net_layer failed: {status}")
+    print(layer)
+    ```
+
 #### 类
 
 1. **OpEngineType** 枚举类 — 数据传输引擎类型。
@@ -2037,6 +2085,15 @@
     |DEFAULT|使用默认初始化方式|
     |MPI|使用 MPI 初始化方式|
     |UNIQUEID|使用唯一 ID 初始化方式；支持多实例初始化|
+
+14. **NetLayer** 枚举类 — QP 网络层策略，可通过 `shmem.NetLayer` 使用。
+
+    |枚举值|数值|含义|
+    |-|-|-|
+    |LAYER_0|0|MESH|
+    |LAYER_1|1|CLOS，包括原始拓扑 layer 0 的 CLOS 路由|
+    |LAYER_2 / LAYER_3|2 / 3|预留，当前 setter 不支持|
+    |DEFAULT|0xFFFFFFFF|清除该 QP 的显式策略，恢复默认选路|
 
 ## Python 接口约束与限制
 
