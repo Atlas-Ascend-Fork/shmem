@@ -23,11 +23,53 @@ from shmem.core.utils import (
     _validate_instance_id,
 )
 
-__all__ = ['get_unique_id', 'init', 'finalize', 'get_version', 'UniqueID']
+__all__ = ['get_unique_id', 'init', 'init_attr', 'finalize', 'get_version', 'UniqueID',
+           'InitAttr', 'InitMode', 'BufferDesc', 'BufferOptionalAttr']
 
 logger = logging.getLogger("aclshmem")
 
 UniqueID = _pyshmem.UniqueId
+InitAttr = _pyshmem.InitAttr
+InitMode = _pyshmem.InitMode
+BufferDesc = _pyshmem.BufferDesc
+BufferOptionalAttr = _pyshmem.BufferOptionalAttr
+
+
+def _setup_init_logger() -> None:
+    log_level = os.environ.get("SHMEM_LOG_LEVEL")
+    if log_level not in ("DEBUG", "INFO", "WARN", "ERROR"):
+        logger.warning("Set log level to 'ERROR'.")
+        log_level = "ERROR"
+    setup_aclshmem_logger(log_level="WARNING" if log_level == "WARN" else log_level)
+
+
+def init_attr(attributes: InitAttr, bootstrap_flags: InitMode=InitMode.DEFAULT, buffers=None) -> None:
+    """Initialize collectively with native attributes and an optional BufferDesc sequence.
+
+    Supports DEFAULT, UNIQUEID and MPI bootstrap modes. Select the device before
+    calling. For MPI, a null comm_args selects MPI_COMM_WORLD; use
+    attributes.set_comm_args(MPI._addressof(comm), comm) for a custom mpi4py
+    communicator built against the same MPI library as the SHMEM MPI plugin.
+    Do not free that communicator before initialization returns.
+
+    Pass None for the library-managed heap or a nonempty sequence of BufferDesc
+    objects for a user-buffer heap. An empty sequence raises AclshmemError.
+    Invalid attributes or bootstrap mode types raise AclshmemInvalid. An invalid
+    buffers argument type or element type raises TypeError. A native failure
+    raises AclshmemError with the native status in the exception message.
+    """
+    if not isinstance(attributes, InitAttr):
+        raise AclshmemInvalid("attributes must be an InitAttr.")
+    if not isinstance(bootstrap_flags, InitMode):
+        raise AclshmemInvalid("bootstrap_flags must be an InitMode.")
+    _setup_init_logger()
+    with _instance_lock:
+        if buffers is None:
+            ret = _pyshmem.aclshmemx_init_attr(bootstrap_flags, attributes)
+        else:
+            ret = _pyshmem.aclshmemx_init_attr_with_buffers(bootstrap_flags, attributes, buffers)
+        if ret != 0:
+            raise AclshmemError(f"ACLSHMEM initialization failed, ret={ret}.")
 
 
 def get_version() -> str:
@@ -86,14 +128,7 @@ def init(device: int=None, uid: Optional[Union[UniqueID, bytes]]=None, rank: int
         AclshmemInvalid: If the required arguments for the selected method are missing or incorrect.
         AclshmemError: If ACLSHMEM fails to initialize using the specified method.
     """
-    log_level = os.environ.get("SHMEM_LOG_LEVEL")
-
-    if not log_level or log_level not in ["DEBUG", "INFO", "WARN", "ERROR", None]:
-        logger.warning("Set log level to 'ERROR'.")
-        log_level = "ERROR"
-    if log_level == "WARN":
-        log_level = "WARNING"
-    setup_aclshmem_logger(log_level=log_level)
+    _setup_init_logger()
     if initializer_method not in ["uid"]:
         raise AclshmemInvalid("Invalid init method requested")
 

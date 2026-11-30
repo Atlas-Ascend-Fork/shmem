@@ -43,7 +43,28 @@
     |instance_id|[in]|实例 ID，必须为 0 到 254 范围内的非 bool 整数，默认 0|
     |返回值|-|无返回值。参数缺失引发 ``AclshmemInvalid``，初始化失败引发 ``AclshmemError``|
 
-4. **finalize** — 销毁 ACLSHMEM 运行时，释放所有资源。每个进程在完成所有 ACLSHMEM 操作后应调用一次。
+4. **init_attr** — 按指定的初始化方式和属性初始化 SHMEM 实例。调用前各 PE 须选择设备，并参与同一次集合初始化。
+
+    ```python
+    def init_attr(attributes: InitAttr, bootstrap_flags: InitMode=InitMode.DEFAULT, buffers=None) -> None
+    ```
+
+    |参数/返回值|方向|含义|
+    |-|-|-|
+    |attributes|[in]|初始化属性，详见本页 ``InitAttr`` 类|
+    |bootstrap_flags|[in]|初始化方式，支持 ``DEFAULT``、``UNIQUEID`` 和 ``MPI``，默认 ``DEFAULT``|
+    |buffers|[in]|默认 ``None``，使用普通对称堆。提供 ``BufferDesc`` 序列时，使用用户缓冲区构建对称堆，要求见 ``aclshmemx_init_attr_with_buffers``|
+    |返回值|-|无返回值。属性对象或初始化模式类型错误时引发 ``AclshmemInvalid``，``buffers`` 类型或元素类型错误时引发 ``TypeError``。空缓冲区序列或其他底层初始化失败时引发 ``AclshmemError``，异常消息包含底层状态码|
+
+    各 PE 按初始化方式填写属性：
+
+    - ``DEFAULT``：填写本地 PE 编号、PE 总数和堆容量。单实例场景中，各 PE 使用同一可达的 ``ip_port``（如 ``tcp://host:18761``），或提供有效的 UID 参数。
+    - ``UNIQUEID``：由一个 PE 生成 UID 并广播；各 PE 使用同一份 UID 和自己的 PE 编号调用 ``aclshmemx_set_attr_uniqueid_args()``。
+    - ``MPI``：用所选通信器的 rank 和 size 填写 ``my_pe`` 和 ``n_pes``，并填写堆容量。自定义通信器见下方 ``aclshmemx_init_attr`` 的 MPI 示例。
+
+    ``InitAttr``、``InitMode``、``BufferDesc`` 和 ``BufferOptionalAttr`` 均可从 ``shmem.core`` 导入。
+
+5. **finalize** — 销毁 ACLSHMEM 运行时，释放所有资源。每个进程在完成所有 ACLSHMEM 操作后应调用一次。
 
     ```python
     def finalize(instance_id: int=None) -> None
@@ -54,7 +75,7 @@
     |instance_id|[in]|不传时销毁当前活动实例；传入时按 ID 销毁指定实例，ID 必须为 0 到 254 范围内的非 bool 整数|
     |返回值|-|无返回值。ID 非法时引发 ``AclshmemInvalid``，销毁失败时引发 ``AclshmemError``|
 
-5. **buffer** — 分配一个由 ACLSHMEM 支持的 NPU 缓冲区。这是一个集合（collective）操作，所有 PE 必须同步调用。
+6. **buffer** — 分配一个由 ACLSHMEM 支持的 NPU 缓冲区。这是一个集合（collective）操作，所有 PE 必须同步调用。
 
     ```python
     def buffer(size, release=False, except_on_del=True, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -68,7 +89,7 @@
     |mem_type|[in]|对称堆类型：``MemType.DEVICE_SIDE`` 或 ``MemType.HOST_SIDE``，默认 Device 侧|
     |返回值|[out]|通过地址和字节长度表示的原始内存缓冲区。若分配失败则引发 ``AclshmemError``|
 
-6. **free** — 释放由 ``buffer()`` 分配的缓冲区。这是一个集合（collective）操作。
+7. **free** — 释放由 ``buffer()`` 分配的缓冲区。这是一个集合（collective）操作。
 
     ```python
     def free(buf: Buffer) -> None
@@ -79,7 +100,7 @@
     |buf|[in]|需要释放的缓冲区|
     |返回值|-|无返回值|
 
-7. **get_peer_buffer** — 将本地对称地址换算为指定 PE 上对应的对称地址。返回地址支持的访问方式取决于传输引擎和拓扑。
+8. **get_peer_buffer** — 将本地对称地址换算为指定 PE 上对应的对称地址。返回地址支持的访问方式取决于传输引擎和拓扑。
 
     ```python
     def get_peer_buffer(buf: Buffer, pe: int) -> Buffer
@@ -91,7 +112,7 @@
     |pe|[in]|PE 编号|
     |返回值|[out]|指定 PE 上对应的对称地址缓冲区。buf 类型不正确、已释放或所属实例不匹配，以及 pe 非整数、为 bool 或为负值时引发 ``AclshmemInvalid``；无法获取当前实例上下文或原生 peer 地址查询失败时引发 ``AclshmemError``。|
 
-8. **put_signal** — 从本地 PE 复制连续数据到指定 PE 的对称内存地址，并在复制完成后更新远程信号变量。该接口在返回前完成本次操作；所有地址必须在调用期间保持有效。
+9. **put_signal** — 从本地 PE 复制连续数据到指定 PE 的对称内存地址，并在复制完成后更新远程信号变量。该接口在返回前完成本次操作；所有地址必须在调用期间保持有效。
 
     ```python
     def put_signal(dst: Buffer, src: Buffer, signal_var: Buffer, signal_val: int, signal_operation: SignalOp, remote_pe: int, stream=None) -> None
@@ -108,7 +129,7 @@
     |stream|[in]|预留参数，忽略；该接口不提供显式流顺序|
     |返回值|-|无返回值。目标容量不足、信号字非法或 PE 编号非法时引发 ``AclshmemInvalid``|
 
-9. **put** — 将本地 PE 的连续数据复制到指定 PE 的对称内存地址，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能观测完成。
+10. **put** — 将本地 PE 的连续数据复制到指定 PE 的对称内存地址，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能观测完成。
 
     ```python
     def put(dst: Buffer, src: Buffer, remote_pe: int, stream: int=None) -> None
@@ -122,7 +143,7 @@
     |stream|[in]|非 bool 的非负整数 ACL 流地址；传入 ``0`` 或 ``None`` 使用默认流|
     |返回值|-|无返回值。目标容量、PE 编号或 stream 非法时引发 ``AclshmemInvalid``|
 
-10. **get** — 将指定 PE 对称内存中的连续数据复制到本地缓冲区，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能读取结果。
+11. **get** — 将指定 PE 对称内存中的连续数据复制到本地缓冲区，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能读取结果。
 
     ```python
     def get(dst: Buffer, src: Buffer, remote_pe: int, stream: int=None) -> None
@@ -136,7 +157,7 @@
     |stream|[in]|非 bool 的非负整数 ACL 流地址；传入 ``0`` 或 ``None`` 使用默认流|
     |返回值|-|无返回值。目标容量、PE 编号或 stream 非法时引发 ``AclshmemInvalid``|
 
-11. **signal_op** — 在指定 PE 上更新远程信号变量，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能观测完成。
+12. **signal_op** — 在指定 PE 上更新远程信号变量，并按指定流排序。Host 调用只将操作排入流；调用者须同步该流后才能观测完成。
 
     ```python
     def signal_op(signal_var: Buffer, signal_val: int, signal_operation: SignalOp, remote_pe: int, stream: int=None) -> None
@@ -151,7 +172,7 @@
     |stream|[in]|必须为非 bool 的非负整数 ACL 流地址；``0`` 表示默认流，不接受 ``None``|
     |返回值|-|无返回值。信号字、枚举、PE 编号或 stream 非法时引发 ``AclshmemInvalid``|
 
-12. **signal_wait** — 等待对称信号变量满足指定比较条件。等待操作在给定流上执行，Host 调用立即返回；同步该流后，条件 ``signal_var`` ``cmp`` ``signal_val`` 保证为真。
+13. **signal_wait** — 等待对称信号变量满足指定比较条件。等待操作在给定流上执行，Host 调用立即返回；同步该流后，条件 ``signal_var`` ``cmp`` ``signal_val`` 保证为真。
 
     ```python
     def signal_wait(signal_var: Buffer, signal_val: int, signal_operation: ComparisonType, stream: int) -> None
@@ -165,7 +186,7 @@
     |stream|[in]|必须为非 bool 的非负整数 ACL 流地址；``0`` 表示默认流，不接受 ``None``|
     |返回值|-|无返回值。信号字、枚举或 stream 非法时引发 ``AclshmemInvalid``|
 
-13. **quiet** — 将完成点排入指定流，使该完成点之前由当前调用上下文发出的对称数据操作先于完成点结束。Host 调用立即返回；调用者须同步该流后才能观测完成。
+14. **quiet** — 将完成点排入指定流，使该完成点之前由当前调用上下文发出的对称数据操作先于完成点结束。Host 调用立即返回；调用者须同步该流后才能观测完成。
 
     ```python
     def quiet(stream: int) -> None
@@ -176,7 +197,7 @@
     |stream|[in]|必须为非 bool 的非负整数 ACL 流地址；``0`` 表示默认流，不接受 ``None``|
     |返回值|-|无返回值。stream 非法时引发 ``AclshmemInvalid``|
 
-14. **my_pe** — 获取本地 PE 编号。
+15. **my_pe** — 获取本地 PE 编号。
 
     ```python
     def my_pe() -> int
@@ -186,7 +207,7 @@
     |-|-|-|
     |返回值|[out]|本地 PE 编号|
 
-15. **team_my_pe** — 获取当前进程在指定 team 中的 PE 编号。
+16. **team_my_pe** — 获取当前进程在指定 team 中的 PE 编号。
 
     ```python
     def team_my_pe(team) -> int
@@ -197,7 +218,7 @@
     |team|[in]|目标 team 的 ID|
     |返回值|[out]|指定 team 中的 PE 编号，若 team 无效则返回 -1|
 
-16. **n_pes** — 获取程序中运行的 PE 总数（world team 维度）。
+17. **n_pes** — 获取程序中运行的 PE 总数（world team 维度）。
 
     ```python
     def n_pes() -> int
@@ -207,7 +228,7 @@
     |-|-|-|
     |返回值|[out]|PE 总数|
 
-17. **team_n_pes** — 获取指定 team 中的 PE 总数。
+18. **team_n_pes** — 获取指定 team 中的 PE 总数。
 
     ```python
     def team_n_pes(team) -> int
@@ -218,7 +239,7 @@
     |team|[in]|目标 team 的 ID|
     |返回值|[out]|指定 team 中的 PE 数目，若 team 无效则返回 -1|
 
-18. **init_status** — 查询共享内存模块的当前初始化状态。
+19. **init_status** — 查询共享内存模块的当前初始化状态。
 
     ```python
     def init_status() -> InitStatus
@@ -228,7 +249,7 @@
     |-|-|-|
     |返回值|[out]|返回初始化状态枚举值：``NOT_INITIALIZED`` / ``SHM_CREATED`` / ``INITIALIZED`` / ``INVALID``|
 
-19. **calloc** — 按元素数量从指定对称堆分配并清零内存。这是一个集合（collective）操作。
+20. **calloc** — 按元素数量从指定对称堆分配并清零内存。这是一个集合（collective）操作。
 
     ```python
     def calloc(count: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -241,7 +262,7 @@
     |mem_type|[in]|对称堆类型：``MemType.DEVICE_SIDE`` 或 ``MemType.HOST_SIDE``|
     |返回值|[out]|已清零的拥有型 ``Buffer``，长度为 ``count * size``；分配失败时引发 ``AclshmemError``|
 
-20. **align** — 从指定对称堆按 2 的幂对齐分配内存。这是一个集合（collective）操作。
+21. **align** — 从指定对称堆按 2 的幂对齐分配内存。这是一个集合（collective）操作。
 
     ```python
     def align(alignment: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -254,7 +275,7 @@
     |mem_type|[in]|对称堆类型：``MemType.DEVICE_SIDE`` 或 ``MemType.HOST_SIDE``|
     |返回值|[out]|满足指定对齐的拥有型 ``Buffer``；分配失败时引发 ``AclshmemError``|
 
-21. **barrier** — 阻塞当前 Host 线程，直到指定 team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
+22. **barrier** — 阻塞当前 Host 线程，直到指定 team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
 
     ```python
     def barrier(team: int) -> None
@@ -265,7 +286,7 @@
     |team|[in]|0 到 2047 范围内且当前仍存活的 team ID|
     |返回值|-|无返回值；team 未创建、已销毁或超出范围时引发 ``AclshmemInvalid``|
 
-22. **barrier_all** — 阻塞当前 Host 线程，直到 world team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
+23. **barrier_all** — 阻塞当前 Host 线程，直到 world team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
 
     ```python
     def barrier_all() -> None
@@ -275,7 +296,7 @@
     |-|-|-|
     |返回值|-|无返回值；所有 PE 必须按相同顺序调用|
 
-23. **sync** — 同步指定 team 中所有 PE，保证此前 Host store 的完成与可见性。这是一个集合（collective）操作。
+24. **sync** — 同步指定 team 中所有 PE，保证此前 Host store 的完成与可见性。这是一个集合（collective）操作。
 
     ```python
     def sync(team: int) -> None
@@ -286,7 +307,7 @@
     |team|[in]|0 到 2047 范围内且当前仍存活的 team ID|
     |返回值|-|无返回值；team 未创建、已销毁或超出范围时引发 ``AclshmemInvalid``|
 
-24. **sync_all** — 同步 world team 中所有 PE，保证此前 Host store 的完成与可见性。这是一个集合（collective）操作。
+25. **sync_all** — 同步 world team 中所有 PE，保证此前 Host store 的完成与可见性。这是一个集合（collective）操作。
 
     ```python
     def sync_all() -> None
@@ -296,7 +317,7 @@
     |-|-|-|
     |返回值|-|无返回值；所有 PE 必须按相同顺序调用|
 
-25. **barrier_on_stream** — 将指定 team 的 barrier 操作排入 ACL Stream。该接口不隐式同步流。
+26. **barrier_on_stream** — 将指定 team 的 barrier 操作排入 ACL Stream。该接口不隐式同步流。
 
     ```python
     def barrier_on_stream(team: int, stream: int) -> None
@@ -308,7 +329,7 @@
     |stream|[in]|非 bool 的非负整数 ``aclrtStream`` 地址；``0`` 表示默认流|
     |返回值|-|无返回值；team 或 stream 非法时引发 ``AclshmemInvalid``|
 
-26. **barrier_all_on_stream** — 将 world team 的 barrier 操作排入 ACL Stream。该接口不隐式同步流。
+27. **barrier_all_on_stream** — 将 world team 的 barrier 操作排入 ACL Stream。该接口不隐式同步流。
 
     ```python
     def barrier_all_on_stream(stream: int) -> None
@@ -319,7 +340,7 @@
     |stream|[in]|非 bool 的非负整数 ``aclrtStream`` 地址；``0`` 表示默认流|
     |返回值|-|无返回值；stream 非法时引发 ``AclshmemInvalid``|
 
-27. **current_instance** — 获取当前活动的 SHMEM 实例 ID。
+28. **current_instance** — 获取当前活动的 SHMEM 实例 ID。
 
     ```python
     def current_instance() -> int
@@ -329,7 +350,7 @@
     |-|-|-|
     |返回值|[out]|当前活动实例 ID；未获取到实例上下文时引发 ``AclshmemError``|
 
-28. **set_instance** — 将当前活动上下文切换到指定 SHMEM 实例。
+29. **set_instance** — 将当前活动上下文切换到指定 SHMEM 实例。
 
     ```python
     def set_instance(instance_id: int) -> None
@@ -340,7 +361,7 @@
     |instance_id|[in]|目标实例 ID，必须为 0 到 254 范围内的非 bool 整数且实例已初始化|
     |返回值|-|无返回值；ID 非法时引发 ``AclshmemInvalid``，切换失败时引发 ``AclshmemError``|
 
-29. **multi_instance** — 在上下文管理器代码块内切换实例，并在退出代码块时恢复原实例。
+30. **multi_instance** — 在上下文管理器代码块内切换实例，并在退出代码块时恢复原实例。
 
     ```python
     @contextmanager
@@ -352,7 +373,7 @@
     |instance_id|[in]|代码块内使用的实例 ID，必须为 0 到 254 范围内的非 bool 整数且实例已初始化|
     |返回值|[out]|上下文管理器；进入代码块时切换到目标实例，退出时恢复先前实例|
 
-30. **set_mte_config** — 为当前活动实例配置 MTE 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用。
+31. **set_mte_config** — 为当前活动实例配置 MTE 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用。
 
     ```python
     def set_mte_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -365,7 +386,7 @@
     |sync_id|[in]|同步标识；必须为 ``[0, 2**32 - 1]`` 范围内的非 bool 整数|
     |返回值|-|无返回值；参数非法时引发 ``AclshmemInvalid``，当前实例无法应用配置时引发 ``AclshmemError``|
 
-31. **set_sdma_config** — 为当前活动实例配置 SDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
+32. **set_sdma_config** — 为当前活动实例配置 SDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
 
     ```python
     def set_sdma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -378,7 +399,7 @@
     |sync_id|[in]|同步标识；必须为 ``[0, 2**32 - 1]`` 范围内的非 bool 整数|
     |返回值|-|无返回值；参数非法时引发 ``AclshmemInvalid``，当前实例无法应用配置时引发 ``AclshmemError``|
 
-32. **set_rdma_config** — 为当前活动实例配置 RDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
+33. **set_rdma_config** — 为当前活动实例配置 RDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
 
     ```python
     def set_rdma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -391,7 +412,7 @@
     |sync_id|[in]|同步标识；必须为 ``[0, 2**32 - 1]`` 范围内的非 bool 整数|
     |返回值|-|无返回值；参数非法时引发 ``AclshmemInvalid``，当前实例无法应用配置时引发 ``AclshmemError``|
 
-33. **set_udma_config** — 为当前活动实例配置 UDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
+34. **set_udma_config** — 为当前活动实例配置 UDMA 工作区和同步标识。应在实例初始化并切换为当前实例后、相关操作发出前调用；可用性取决于当前平台和运行时。
 
     ```python
     def set_udma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -404,7 +425,7 @@
     |sync_id|[in]|同步标识；必须为 ``[0, 2**32 - 1]`` 范围内的非 bool 整数|
     |返回值|-|无返回值；参数非法时引发 ``AclshmemInvalid``，当前实例无法应用配置时引发 ``AclshmemError``|
 
-34. **handle_wait** — 将 Handle 绑定 team 的操作完成等待和成员会合排入指定流。team 中所有 PE 必须在发出需要覆盖的异步操作后，以匹配顺序参与调用；仅 ``ACLSHMEM_TEAM_WORLD`` 对应的 Handle 要求所有 PE 参与。Host 调用只负责入流，调用者须同步该流后才能观测完成。
+35. **handle_wait** — 将 Handle 绑定 team 的操作完成等待和成员会合排入指定流。team 中所有 PE 必须在发出需要覆盖的异步操作后，以匹配顺序参与调用；仅 ``ACLSHMEM_TEAM_WORLD`` 对应的 Handle 要求所有 PE 参与。Host 调用只负责入流，调用者须同步该流后才能观测完成。
 
     ```python
     def handle_wait(handle: Handle, stream: int) -> None
@@ -416,7 +437,7 @@
     |stream|[in]|非 bool 的非负整数 ``aclrtStream`` 地址；``0`` 表示默认流|
     |返回值|-|无返回值；Handle、team 或 stream 非法时引发 ``AclshmemInvalid``。参与成员或调用顺序不匹配可能导致永久等待|
 
-35. **get_prof** — 获取当前实例、当前 PE 的 profiling 数据深拷贝。
+36. **get_prof** — 获取当前实例、当前 PE 的 profiling 数据深拷贝。
 
     ```python
     def get_prof(verbose: bool=False) -> Optional[ProfData]
@@ -427,7 +448,7 @@
     |verbose|[in]|是否同时打印 profiling 数据，默认 ``False``|
     |返回值|[out]|``SHMEM_CYCLE_PROF_PE`` 指定的 PE 返回 ``ProfData``，其他 PE 返回 ``None``；数据按实例隔离|
 
-36. **show_prof** — 打印当前实例的 profiling 数据。
+37. **show_prof** — 打印当前实例的 profiling 数据。
 
     ```python
     def show_prof() -> None
@@ -632,20 +653,20 @@
     |-|-|-|
     |返回值|[out]|返回初始化状态枚举值。返回 ``INITIALIZED`` 表示初始化已完成|
 
-4. **set_conf_store_tls_key** — 设置 TLS 私钥与密码，并注册解密回调函数。
+4. **set_conf_store_tls_key**（别名 ``aclshmemx_set_config_store_tls_key``）— 设置 TLS 私钥与密码，并注册解密回调函数。
 
     ```python
-    def set_conf_store_tls_key(tls_pk, tls_pk_pw, py_decrypt_func:Callable[[str], str]) -> int
+    def set_conf_store_tls_key(tls_pk, tls_pk_pw, py_decrypt_func: Optional[Callable[[str], str]]=None) -> int
     ```
 
     |参数/返回值|方向|含义|
     |-|-|-|
     |tls_pk|[in]|TLS 私钥内容|
     |tls_pk_pw|[in]|TLS 私钥密码内容|
-    |py_decrypt_func|[in]|解密回调函数，接受 ``(str cipher_text)`` 返回 ``(str plain_text)``|
+    |py_decrypt_func|[in]|解密回调函数，接受 ``(str cipher_text)`` 返回 ``(str plain_text)``；默认 ``None``，不注册解密回调|
     |返回值|[out]|成功返回 0，失败返回非零错误码|
 
-5. **set_conf_store_tls** — 设置是否开启 TLS 加密，并可指定 TLS 配置信息。
+5. **set_conf_store_tls**（别名 ``aclshmemx_set_conf_store_tls``）— 设置是否开启 TLS 加密，并可指定 TLS 配置信息。
 
     ```python
     def set_conf_store_tls(enable, tls_info) -> int
@@ -1610,11 +1631,89 @@
 
     |参数/返回值|方向|含义|
     |-|-|-|
-    |bootstrap_flags|[in]|初始化方式，UID 多实例场景使用 ``InitMode.UNIQUEID``|
+    |bootstrap_flags|[in]|初始化方式。支持 ``InitMode.DEFAULT``、``InitMode.UNIQUEID`` 和 ``InitMode.MPI``|
     |attributes|[in]|包含 PE、内存、实例 ID 和引擎选项的初始化属性|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-69. **aclshmemx_instance_ctx_get** — 获取当前实例上下文的值快照。
+    使用 MPI 模式需要在构建 SHMEM 时启用 MPI 插件。``comm_args=0`` 选择 ``MPI_COMM_WORLD``；传入自定义通信器时，应传入 ``MPI_Comm`` 的存储地址。
+    所有参与进程须使用与 SHMEM MPI 插件相同的 MPI 运行时。以下示例假设各进程已初始化 MPI 并选择设备。
+
+    ```python
+    from mpi4py import MPI
+    import shmem
+
+    comm = MPI.COMM_WORLD.Dup()
+    attr = shmem.InitAttr()
+    attr.my_pe = comm.Get_rank()
+    attr.n_pes = comm.Get_size()
+    attr.local_mem_size = 64 * 1024 * 1024
+    attr.set_comm_args(MPI._addressof(comm), comm)
+    status = shmem.aclshmemx_init_attr(shmem.InitMode.MPI, attr)
+    if status != 0:
+        raise RuntimeError(f"SHMEM MPI initialization failed: {status}")
+    comm.Free()  # 原生初始化已复制 communicator。
+    ```
+
+    调用 ``set_comm_args()`` 可以保留通信器对象。调用者仍须等到初始化返回后再调用 ``comm.Free()``。
+
+69. **aclshmemx_get_uniqueid** — 生成唯一 ID 并填充已有的 ``UniqueId`` 对象。由一个 PE 生成，再将序列化后的 UID 分发给其他 PE。
+
+    ```python
+    def aclshmemx_get_uniqueid(uid: UniqueId) -> int
+    ```
+
+    |参数/返回值|方向|含义|
+    |-|-|-|
+    |uid|[out]|用于接收结果的 ``UniqueId`` 对象。成功后可调用 ``uid.to_bytes()`` 序列化|
+    |返回值|[out]|成功返回 0，失败返回底层错误码|
+
+    如需直接获取序列化的 ``bytes``，可调用 ``shmem.aclshmem_get_unique_id()``。
+
+70. **aclshmemx_init_attr_with_buffers** — 使用调用者映射的设备缓冲区初始化对称堆。这是一个集合操作。
+
+    ```python
+    def aclshmemx_init_attr_with_buffers(bootstrap_flags: InitMode, attributes: InitAttr, buffers: Sequence[BufferDesc]) -> int
+    ```
+
+    |参数/返回值|方向|含义|
+    |-|-|-|
+    |bootstrap_flags|[in]|初始化方式，与 ``aclshmemx_init_attr`` 相同|
+    |attributes|[in]|初始化属性。``local_mem_size`` 是用户缓冲区之后的可分配容量，单位为字节，可为 0|
+    |buffers|[in]|非空 ``BufferDesc`` 序列。所有 PE 必须提供相同数量的描述符、相同位置的缓冲区大小和相同的 ``local_mem_size``|
+    |返回值|[out]|成功返回 0，失败返回底层错误码|
+
+    此接口要求构建具备 CANN fabric handle 能力。用户缓冲区堆支持 MTE，Ascend950 构建还支持 UDMA，SDMA 和 ROCE 不适用。``local_mem_size`` 须为 2 MiB 的整数倍（含 0），且所有描述符的大小之和加上 ``local_mem_size`` 不得超过 40 GiB。
+
+    描述符顺序决定这些缓冲区在对称堆前部的排列。调用者负责原始映射及外部句柄的生命周期，具体要求见 ``BufferDesc`` 和 ``BufferOptionalAttr``。空序列由底层返回错误。
+
+    以下示例假设每个 PE 已填充 ``attributes``，并通过 Runtime 获得本地设备映射的起始地址 ``mapped_address`` 和大小 ``mapped_size``。
+
+    ```python
+    import shmem
+
+    desc = shmem.BufferDesc()
+    desc.addr = mapped_address
+    desc.size = mapped_size
+    status = shmem.aclshmemx_init_attr_with_buffers(shmem.InitMode.DEFAULT, attributes, [desc])
+    if status != 0:
+        raise RuntimeError(f"SHMEM user-buffer initialization failed: {status}")
+    symmetric_address = shmem.aclshmemx_get_buffer_ptr(desc.addr)
+    ```
+
+71. **aclshmemx_get_buffer_ptr** — 将本地用户缓冲区内的地址转换为当前实例的本地对称堆地址，保留缓冲区内的字节偏移。
+
+    ```python
+    def aclshmemx_get_buffer_ptr(local_ptr: int) -> int
+    ```
+
+    |参数/返回值|方向|含义|
+    |-|-|-|
+    |local_ptr|[in]|初始化时提供的本地缓冲区范围内的整数地址|
+    |返回值|[out]|对应的本地对称堆地址。没有活动的用户缓冲区堆实例或地址不匹配时返回 0|
+
+    初始化完成后可并发查询。查询不得与销毁当前实例并发执行。
+
+72. **aclshmemx_instance_ctx_get** — 获取当前实例上下文的值快照。
 
     ```python
     def aclshmemx_instance_ctx_get() -> Optional[InstanceContext]
@@ -1624,7 +1723,7 @@
     |-|-|-|
     |返回值|[out]|返回包含当前实例 ID 的 ``InstanceContext`` 快照；无上下文时返回 ``None``|
 
-70. **aclshmemx_instance_ctx_set** — 将当前运行时上下文切换到指定实例。
+73. **aclshmemx_instance_ctx_set** — 将当前运行时上下文切换到指定实例。
 
     ```python
     def aclshmemx_instance_ctx_set(instance_id: int) -> int
@@ -1635,7 +1734,7 @@
     |instance_id|[in]|目标实例 ID；仅接受 0 到 254 范围内的非 bool 整数|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-71. **aclshmemx_malloc** — 从指定类型的对称堆分配内存。这是一个集合（collective）操作。
+74. **aclshmemx_malloc** — 从指定类型的对称堆分配内存。这是一个集合（collective）操作。
 
     ```python
     def aclshmemx_malloc(size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1647,7 +1746,7 @@
     |mem_type|[in]|对称堆类型，默认 ``MemType.DEVICE_SIDE``|
     |返回值|[out]|成功返回整数地址，失败返回 0|
 
-72. **aclshmemx_calloc** — 从指定类型的对称堆分配并清零内存。这是一个集合（collective）操作。
+75. **aclshmemx_calloc** — 从指定类型的对称堆分配并清零内存。这是一个集合（collective）操作。
 
     ```python
     def aclshmemx_calloc(count: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1660,7 +1759,7 @@
     |mem_type|[in]|对称堆类型，默认 ``MemType.DEVICE_SIDE``|
     |返回值|[out]|成功返回已清零内存的整数地址，失败返回 0|
 
-73. **aclshmemx_align** — 从指定类型的对称堆对齐分配内存。这是一个集合（collective）操作。
+76. **aclshmemx_align** — 从指定类型的对称堆对齐分配内存。这是一个集合（collective）操作。
 
     ```python
     def aclshmemx_align(alignment: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1673,7 +1772,7 @@
     |mem_type|[in]|对称堆类型，默认 ``MemType.DEVICE_SIDE``|
     |返回值|[out]|成功返回满足对齐要求的整数地址，失败返回 0|
 
-74. **aclshmemx_free** — 释放指定对称堆中的内存。这是一个集合（collective）操作。
+77. **aclshmemx_free** — 释放指定对称堆中的内存。这是一个集合（collective）操作。
 
     ```python
     def aclshmemx_free(ptr: int, mem_type: MemType=MemType.DEVICE_SIDE) -> None
@@ -1685,7 +1784,7 @@
     |mem_type|[in]|必须与分配时使用的对称堆类型一致|
     |返回值|-|无返回值|
 
-75. **aclshmemx_set_mte_config** — 设置 MTE 引擎的 UB workspace 与同步 ID。
+78. **aclshmemx_set_mte_config** — 设置 MTE 引擎的 UB workspace 与同步 ID。
 
     ```python
     def aclshmemx_set_mte_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1698,7 +1797,7 @@
     |sync_id|[in]|同步 ID|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-76. **aclshmemx_set_sdma_config** — 设置 SDMA 引擎的 UB workspace 与同步 ID。
+79. **aclshmemx_set_sdma_config** — 设置 SDMA 引擎的 UB workspace 与同步 ID。
 
     ```python
     def aclshmemx_set_sdma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1711,7 +1810,7 @@
     |sync_id|[in]|同步 ID|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-77. **aclshmemx_set_rdma_config** — 设置 RDMA 引擎的 UB workspace 与同步 ID。
+80. **aclshmemx_set_rdma_config** — 设置 RDMA 引擎的 UB workspace 与同步 ID。
 
     ```python
     def aclshmemx_set_rdma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1724,7 +1823,7 @@
     |sync_id|[in]|同步 ID|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-78. **aclshmemx_set_udma_config** — 设置 UDMA 引擎的 UB workspace 与同步 ID。
+81. **aclshmemx_set_udma_config** — 设置 UDMA 引擎的 UB workspace 与同步 ID。
 
     ```python
     def aclshmemx_set_udma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1737,7 +1836,7 @@
     |sync_id|[in]|同步 ID|
     |返回值|[out]|成功返回 ``ACLSHMEM_SUCCESS``，失败返回底层错误码|
 
-79. **aclshmem_barrier** — 阻塞 Host，直到指定 team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
+82. **aclshmem_barrier** — 阻塞 Host，直到指定 team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
 
     ```python
     def aclshmem_barrier(team: int) -> None
@@ -1748,7 +1847,7 @@
     |team|[in]|0 到 2047 范围内且当前仍存活的 team ID|
     |返回值|-|无返回值；非法或失效 team 引发 ``ValueError``|
 
-80. **aclshmem_barrier_all** — 阻塞 Host，直到 world team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
+83. **aclshmem_barrier_all** — 阻塞 Host，直到 world team 中所有 PE 到达 barrier。这是一个集合（collective）操作。
 
     ```python
     def aclshmem_barrier_all() -> None
@@ -1758,7 +1857,7 @@
     |-|-|-|
     |返回值|-|无返回值|
 
-81. **aclshmem_sync** — 同步指定 team 中的所有 PE。这是一个集合（collective）操作。
+84. **aclshmem_sync** — 同步指定 team 中的所有 PE。这是一个集合（collective）操作。
 
     ```python
     def aclshmem_sync(team: int) -> None
@@ -1769,7 +1868,7 @@
     |team|[in]|0 到 2047 范围内且当前仍存活的 team ID|
     |返回值|-|无返回值；非法或失效 team 引发 ``ValueError``|
 
-82. **aclshmem_sync_all** — 同步 world team 中的所有 PE。这是一个集合（collective）操作。
+85. **aclshmem_sync_all** — 同步 world team 中的所有 PE。这是一个集合（collective）操作。
 
     ```python
     def aclshmem_sync_all() -> None
@@ -1779,7 +1878,7 @@
     |-|-|-|
     |返回值|-|无返回值|
 
-83. **aclshmemx_barrier_on_stream** — 将指定 team 的 barrier 排入 ACL Stream。
+86. **aclshmemx_barrier_on_stream** — 将指定 team 的 barrier 排入 ACL Stream。
 
     ```python
     def aclshmemx_barrier_on_stream(team: int, stream: int) -> None
@@ -1791,7 +1890,7 @@
     |stream|[in]|``aclrtStream`` 的整数地址；``0`` 表示默认流|
     |返回值|-|无返回值；非法或失效 team 引发 ``ValueError``|
 
-84. **aclshmemx_barrier_all_on_stream** — 将 world team 的 barrier 排入 ACL Stream。
+87. **aclshmemx_barrier_all_on_stream** — 将 world team 的 barrier 排入 ACL Stream。
 
     ```python
     def aclshmemx_barrier_all_on_stream(stream: int) -> None
@@ -1802,7 +1901,7 @@
     |stream|[in]|``aclrtStream`` 的整数地址；``0`` 表示默认流|
     |返回值|-|无返回值|
 
-85. **aclshmemx_handle_wait** — 将 Handle 绑定 team 的操作完成等待和成员会合排入指定流。team 中所有 PE 必须在发出需要覆盖的异步操作后，以匹配顺序参与调用；仅 world-team Handle 要求所有 PE 参与。Host 调用只负责入流，调用者须同步该流后才能观测完成。
+88. **aclshmemx_handle_wait** — 将 Handle 绑定 team 的操作完成等待和成员会合排入指定流。team 中所有 PE 必须在发出需要覆盖的异步操作后，以匹配顺序参与调用；仅 world-team Handle 要求所有 PE 参与。Host 调用只负责入流，调用者须同步该流后才能观测完成。
 
     ```python
     def aclshmemx_handle_wait(handle: Handle, stream: int) -> None
@@ -1814,7 +1913,7 @@
     |stream|[in]|``aclrtStream`` 的整数地址；``0`` 表示默认流|
     |返回值|-|无返回值；Handle 中的 team 已失效时引发 ``ValueError``。参与成员或调用顺序不匹配可能导致永久等待|
 
-86. **aclshmemx_get_prof** — 获取当前实例、当前 PE 的 profiling 数据深拷贝。
+89. **aclshmemx_get_prof** — 获取当前实例、当前 PE 的 profiling 数据深拷贝。
 
     ```python
     def aclshmemx_get_prof(verbose: bool=False) -> Optional[ProfData]
@@ -1825,7 +1924,7 @@
     |verbose|[in]|是否同时打印 profiling 数据，默认 ``False``|
     |返回值|[out]|目标 PE 返回 ``ProfData``，无可用数据时返回 ``None``；数据按实例隔离|
 
-87. **aclshmemx_show_prof** — 打印当前实例的 profiling 数据。
+90. **aclshmemx_show_prof** — 打印当前实例的 profiling 数据。
 
     ```python
     def aclshmemx_show_prof() -> None
@@ -1835,15 +1934,16 @@
     |-|-|-|
     |返回值|-|无返回值|
 
-88. **aclshmemx_get_qp_num** — 初始化前查询指定引擎的进程预设，初始化后查询当前实例的有效数量。
+91. **aclshmemx_get_qp_num** — 初始化前查询指定引擎的进程预设，初始化后查询当前实例的有效数量。
 
     ```python
     def aclshmemx_get_qp_num(engine: OpEngineType) -> tuple[int, int]
     ```
 
     返回 `(status, qp_num)`，仅在 `status == 0` 时使用数量值。可直接通过 `shmem.aclshmemx_get_qp_num` 调用。
+    支持 SDMA、UDMA，以及启用 RDMA v2 后端时的 ROCE。查询 MTE 返回 `ACLSHMEM_NOT_SUPPORTED`。
 
-89. **aclshmemx_set_qp_net_layer** — 为一个逻辑 QP 配置进程级网络层策略。
+92. **aclshmemx_set_qp_net_layer** — 为一个逻辑 QP 配置进程级网络层策略。
 
     ```python
     def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
@@ -1853,6 +1953,7 @@
     `qp_idx` 必须小于已配置的 QP 数量。layer 0 选择 MESH，layer 1 选择 CLOS；`DEFAULT` 清除该 q 的显式配置。
     未配置的 QP 使用默认选路，显式策略优先于默认分配。策略对同域 peer 生效；跨域 peer 使用可达 CLOS 路由。
     A2/A3、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。配置在任一实例存活期间被冻结。
+    所有参与 PE 的有效多链路设置、QP 数量、显式 QP 索引及对应请求层必须一致。同一个 QP 对不同 peer 可能解析为不同的层。最后一个实例销毁后，显式策略会被清除。
 
     ```python
     import shmem
@@ -1868,7 +1969,7 @@
     # 随后由所有 PE 按初始化流程调用 aclshmem_init / aclshmemx_init_attr。
     ```
 
-90. **aclshmemx_get_qp_net_layer** — 初始化成功后查询指定 peer/QP 实际使用的网络层。
+93. **aclshmemx_get_qp_net_layer** — 初始化成功后查询指定 peer/QP 实际使用的网络层。
 
     ```python
     def aclshmemx_get_qp_net_layer(engine: OpEngineType, peer: int, qp_idx: int) -> tuple[int, NetLayer]
@@ -1924,7 +2025,7 @@
 
     |属性|方向|含义|
     |-|-|-|
-    |version|[in]|配置版本号|
+    |version|[in]|配置版本号。替换 ``InitAttr.option_attr`` 时应保留当前原生版本值|
     |data_op_engine_type|[in]|数据传输引擎类型（``OpEngineType`` 枚举值）|
     |shm_init_timeout|[in]|init 操作的超时时间|
     |shm_create_timeout|[in]|create 操作的超时时间|
@@ -1935,18 +2036,23 @@
 
     ```python
     class InitAttr:
-        def __init__(self):
+        def __init__(self): ...
+        def set_comm_args(self, address: int, owner=None) -> None: ...
     ```
 
     |属性|方向|含义|
     |-|-|-|
-    |my_rank|[in]|当前进程的 PE 编号|
-    |n_ranks|[in]|PE 总数|
+    |my_pe / my_rank|[in]|当前进程的 PE 编号|
+    |n_pes / n_ranks|[in]|PE 总数|
     |ip_port|[in]|通信服务器的 IP 和端口|
     |local_mem_size|[in]|当前 PE 分配的对称内存大小（字节）|
+    |comm_args|[in]|引导参数存储的整数地址，默认 0。仅接受地址范围内的非负整数，拒绝 bool|
     |option_attr|[in]|``OptionalAttr`` 可选属性配置|
     |runtime_config|[in]|`RuntimeConfig`：本实例三种数量请求及 UDMA shared-jetty 模式；数量默认 0 表示继承进程预设。|
     |instance_id|[in]|多实例 ID，绑定层仅接受 0 到 254 范围内的非 bool 整数，默认 0|
+
+    ``my_pe`` 与 ``my_rank`` 指向同一字段，``n_pes`` 与 ``n_ranks`` 同理。
+    ``set_comm_args(address, owner)`` 设置地址并保留可选的 Python owner。直接写入 ``comm_args`` 会清除对象中原先保留的 owner。初始化调用使用进入时的属性副本，并将当时的 owner 保留到调用返回。
 
 5. **TeamConfig** 类 — Team 配置。
 
@@ -2086,7 +2192,40 @@
     |MPI|使用 MPI 初始化方式|
     |UNIQUEID|使用唯一 ID 初始化方式；支持多实例初始化|
 
-14. **NetLayer** 枚举类 — QP 网络层策略，可通过 `shmem.NetLayer` 使用。
+14. **BufferDesc** 类 — 描述初始化时传入的一段本地设备缓冲区。
+
+    ```python
+    class BufferDesc:
+        def __init__(self):
+    ```
+
+    |属性|方向|含义|
+    |-|-|-|
+    |addr|[in]|已有本地设备映射的起始地址，以整数表示。映射须保持有效直至初始化返回|
+    |size|[in]|映射大小，单位为字节，须非零且满足分配粒度|
+    |optional_attr|[in]|``BufferOptionalAttr`` 对象或 ``None``，默认 ``None``。描述符保留对该对象的引用|
+
+    每个描述符使用当前设备上一份独立的 pinned HBM 物理分配（``ACL_HBM_MEM_HUGE`` 或 ``ACL_HBM_MEM_HUGE1G``）。地址区间不得重叠，同一份物理分配不能拆成多个描述符。每段的基址、大小及按顺序累计的堆内偏移，均须按该分配的最小粒度对齐。
+
+    ``BufferDesc`` 用于描述初始化输入。``shmem.core.Buffer`` 表示对称内存缓冲区。
+
+15. **BufferOptionalAttr** 类 — 用户缓冲区的可选内存句柄。
+
+    ```python
+    class BufferOptionalAttr:
+        def __init__(self):
+    ```
+
+    |属性|方向|含义|
+    |-|-|-|
+    |mem_handle|[in]|物理内存句柄值，以整数表示，默认 0。显式提供的句柄须保持有效直至 SHMEM 销毁完成|
+    |fabric_handle|[in]|Runtime fabric 句柄的存储地址，以整数表示，默认 0。该存储须保持有效直至初始化返回|
+
+    每个非零句柄都须标识支撑本描述符整个 ``[addr, addr + size)`` 区间的同一份物理分配。调用者负责核对句柄与地址的对应关系，库不校验该对应关系。
+
+    外部映射和句柄由调用者管理。绑定复制描述符和可选属性，并将原生保留字段置零。
+
+16. **NetLayer** 枚举类 — QP 网络层策略，可通过 `shmem.NetLayer` 使用。
 
     |枚举值|数值|含义|
     |-|-|-|
@@ -2107,6 +2246,8 @@
 - ``HOST_SIDE`` 对称堆依赖包含 ``HAS_ACLRT_MEM_FABRIC_HANDLE`` 能力的 CANN 运行时；不支持时分配返回失败，高层接口引发 ``AclshmemError``。
 
 ## shmem API（Python 顶层封装）
+
+初始化相关的低层接口也可从顶层调用，包括 ``aclshmemx_get_uniqueid``、``aclshmemx_init_attr``、``aclshmemx_init_attr_with_buffers``、``aclshmemx_get_buffer_ptr``、QP 配置和查询接口，以及 TLS 配置接口及其别名。``InitAttr``、``InitMode``、``OptionalAttr``、``UniqueId``、``BufferDesc``、``BufferOptionalAttr`` 和 ``NetLayer`` 也可从顶层导入。用法见本页相应的低层 API 条目。
 
 以下 Tensor 接口由 ``shmem`` 包顶层提供，可直接通过 ``shmem.<接口名>`` 调用。它们负责对称内存中 Tensor 的创建、释放和元信息维护；调用者须遵守各条目说明的集合参与和生命周期约束。
 

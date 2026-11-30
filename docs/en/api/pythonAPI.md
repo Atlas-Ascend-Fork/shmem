@@ -40,7 +40,28 @@
     |instance_id|[in]|Instance ID. It must be a non-bool integer in the range 0 to 254. The default is 0.|
     |Return Value|-|No return value. `AclshmemInvalid` is thrown due to missing parameters, and `AclshmemError` is thrown due to an initialization failure.|
 
-4. **finalize** — Destroy the ACLSHMEM runtime and resource allocations. Each process should call this API once after completing all ACLSHMEM operations.
+4. **init_attr** — Initialize a SHMEM instance with the specified bootstrap mode and attributes. Each PE must select its device before participating in the same collective initialization.
+
+    ```python
+    def init_attr(attributes: InitAttr, bootstrap_flags: InitMode=InitMode.DEFAULT, buffers=None) -> None
+    ```
+
+    |Parameter/Return Value|Direction|Meaning|
+    |-|-|-|
+    |attributes|[in]|Initialization attributes. See the `InitAttr` class on this page|
+    |bootstrap_flags|[in]|Bootstrap mode. Supports `DEFAULT`, `UNIQUEID`, and `MPI`. The default is `DEFAULT`|
+    |buffers|[in]|The default, `None`, uses the ordinary symmetric heap. A sequence of `BufferDesc` objects builds the symmetric heap from user buffers. See `aclshmemx_init_attr_with_buffers` for the requirements|
+    |Return Value|-|No return value. Raises `AclshmemInvalid` for an incorrect attribute or bootstrap mode type and `TypeError` for an incorrect `buffers` argument or element type. An empty buffer sequence or other native initialization failure raises `AclshmemError` with the native status in the exception message|
+
+    Populate the attributes on each PE according to the bootstrap mode:
+
+    - `DEFAULT`: Set the local PE ID, total PE count, and heap capacity. For a single instance, use the same reachable `ip_port` on every PE (for example, `tcp://host:18761`), or supply valid UID arguments.
+    - `UNIQUEID`: Generate a UID on one PE and broadcast it. Each PE calls `aclshmemx_set_attr_uniqueid_args()` with the same UID and its own PE ID.
+    - `MPI`: Set `my_pe` and `n_pes` to the rank and size of the selected communicator, and set the heap capacity. See the MPI example under `aclshmemx_init_attr` below for passing a custom communicator.
+
+    `InitAttr`, `InitMode`, `BufferDesc`, and `BufferOptionalAttr` can be imported from `shmem.core`.
+
+5. **finalize** — Destroy the ACLSHMEM runtime and resource allocations. Each process should call this API once after completing all ACLSHMEM operations.
 
     ```python
     def finalize(instance_id: int=None) -> None
@@ -51,7 +72,7 @@
     |instance_id|[in]|If omitted, finalize the active instance. If supplied, finalize that instance; it must be a non-bool integer in the range 0 to 254.|
     |Return Value|-|No return value. Invalid IDs raise `AclshmemInvalid`; finalization failures raise `AclshmemError`.|
 
-5. **buffer** — Allocate an NPU buffer supported by ACLSHMEM. This is a collective operation and must be called by all PEs synchronously.
+6. **buffer** — Allocate an NPU buffer supported by ACLSHMEM. This is a collective operation and must be called by all PEs synchronously.
 
     ```python
     def buffer(size, release=False, except_on_del=True, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -65,7 +86,7 @@
     |mem_type|[in]|Symmetric heap type: `MemType.DEVICE_SIDE` or `MemType.HOST_SIDE`. The default is device-side memory.|
     |Return Value|[out]|Original memory buffer represented by the address and byte length If the allocation fails, `AclshmemError` is thrown.|
 
-6. **free** — Free the buffer allocated by `buffer()`. This is a collective operation.
+7. **free** — Free the buffer allocated by `buffer()`. This is a collective operation.
 
     ```python
     def free(buf: Buffer) -> None
@@ -76,7 +97,7 @@
     |buf|[in]|Buffer to be freed|
     |Return Value|-|No return value.|
 
-7. **get_peer_buffer** — Convert a local symmetric address to the corresponding symmetric address on a specified PE. The access mode supported by the returned address depends on the transfer engine and topology.
+8. **get_peer_buffer** — Convert a local symmetric address to the corresponding symmetric address on a specified PE. The access mode supported by the returned address depends on the transfer engine and topology.
 
     ```python
     def get_peer_buffer(buf: Buffer, pe: int) -> Buffer
@@ -88,7 +109,7 @@
     |pe|[in]|PE ID|
     |Return Value|[out]|Corresponding symmetric address buffer on the specified PE. An invalid, released, or mismatched-instance buf, or a non-integer, bool, or negative pe raises `AclshmemInvalid`. Failure to obtain the current instance context or to query the native peer address raises `AclshmemError`.|
 
-8. **put_signal** — Copy contiguous data from the local PE to the symmetric memory address of a specified PE and update the remote signal variable after the copy completes. This call completes the operation before returning; all addresses must remain valid for the duration of the call.
+9. **put_signal** — Copy contiguous data from the local PE to the symmetric memory address of a specified PE and update the remote signal variable after the copy completes. This call completes the operation before returning; all addresses must remain valid for the duration of the call.
 
     ```python
     def put_signal(dst: Buffer, src: Buffer, signal_var: Buffer, signal_val: int, signal_operation: SignalOp, remote_pe: int, stream=None) -> None
@@ -105,7 +126,7 @@
     |stream|[in]|Reserved and ignored; this interface does not provide explicit stream ordering.|
     |Return Value|-|No return value.|
 
-9. **put** — Copy contiguous data from the local PE to symmetric memory on a specified PE, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before observing completion.
+10. **put** — Copy contiguous data from the local PE to symmetric memory on a specified PE, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before observing completion.
 
     ```python
     def put(dst: Buffer, src: Buffer, remote_pe: int, stream: int=None) -> None
@@ -119,7 +140,7 @@
     |stream|[in]|ACL stream object, which is used for sorting. Pass `0` or `None` to use the default stream.|
     |Return Value|-|No return value.|
 
-10. **get** — Copy contiguous data from symmetric memory on a specified PE to a local buffer, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before reading the result.
+11. **get** — Copy contiguous data from symmetric memory on a specified PE to a local buffer, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before reading the result.
 
     ```python
     def get(dst: Buffer, src: Buffer, remote_pe: int, stream: int=None) -> None
@@ -133,7 +154,7 @@
     |stream|[in]|ACL stream object, which is used for sorting. Pass `0` or `None` to use the default stream.|
     |Return Value|-|No return value.|
 
-11. **signal_op** — Update a remote signal variable on a specified PE, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before observing completion.
+12. **signal_op** — Update a remote signal variable on a specified PE, ordered on the supplied stream. The host call only enqueues the operation; synchronize that stream before observing completion.
 
     ```python
     def signal_op(signal_var: Buffer, signal_val: int, signal_operation: SignalOp, remote_pe: int, stream: int=None) -> None
@@ -148,7 +169,7 @@
     |stream|[in]|Non-bool, non-negative ACL stream address. `0` is the default stream; `None` is rejected.|
     |Return Value|-|No return value. Invalid buffers, enum values, PE IDs, or streams raise `AclshmemInvalid`.|
 
-12. **signal_wait** — Wait until a symmetric signal variable satisfies the specified comparison. The wait is ordered on the supplied stream and the host call returns immediately; after synchronizing that stream, `signal_var` `cmp` `signal_val` is guaranteed to be true.
+13. **signal_wait** — Wait until a symmetric signal variable satisfies the specified comparison. The wait is ordered on the supplied stream and the host call returns immediately; after synchronizing that stream, `signal_var` `cmp` `signal_val` is guaranteed to be true.
 
     ```python
     def signal_wait(signal_var: Buffer, signal_val: int, signal_operation: ComparisonType, stream: int) -> None
@@ -162,7 +183,7 @@
     |stream|[in]|Non-bool, non-negative ACL stream address. `0` is the default stream; `None` is rejected.|
     |Return Value|-|No return value. Invalid buffers, comparison values, or streams raise `AclshmemInvalid`.|
 
-13. **quiet** — Enqueue a completion point so that symmetric-data operations previously issued by the calling context finish before that point on the supplied stream. The host call returns immediately; synchronize the stream before observing completion.
+14. **quiet** — Enqueue a completion point so that symmetric-data operations previously issued by the calling context finish before that point on the supplied stream. The host call returns immediately; synchronize the stream before observing completion.
 
     ```python
     def quiet(stream: int) -> None
@@ -173,7 +194,7 @@
     |stream|[in]|Non-bool, non-negative ACL stream address. `0` is the default stream; `None` is rejected.|
     |Return Value|-|No return value. Invalid streams raise `AclshmemInvalid`.|
 
-14. **my_pe** — Obtain the local PE ID.
+15. **my_pe** — Obtain the local PE ID.
 
     ```python
     def my_pe() -> int
@@ -183,7 +204,7 @@
     |-|-|-|
     |Return Value|[out]|Local PE ID|
 
-15. **team_my_pe** — Obtain the PE ID of the current process in a specified team.
+16. **team_my_pe** — Obtain the PE ID of the current process in a specified team.
 
     ```python
     def team_my_pe(team) -> int
@@ -194,7 +215,7 @@
     |team|[in]|Target team ID|
     |Return Value|[out]|PE ID in the specified team. If the team is invalid, `-1` is returned.|
 
-16. **n_pes** — Obtain the total number of PEs running in the program (world team dimension).
+17. **n_pes** — Obtain the total number of PEs running in the program (world team dimension).
 
     ```python
     def n_pes() -> int
@@ -204,7 +225,7 @@
     |-|-|-|
     |Return Value|[out]|Total number of PEs|
 
-17. **team_n_pes** — Obtain the total number of PEs in a specified team.
+18. **team_n_pes** — Obtain the total number of PEs in a specified team.
 
     ```python
     def team_n_pes(team) -> int
@@ -215,7 +236,7 @@
     |team|[in]|Target team ID|
     |Return Value|[out]|The number of PEs in the specified team. If the team is invalid, `-1` is returned.|
 
-18. **init_status** — Query the current initialization status of the shared memory module.
+19. **init_status** — Query the current initialization status of the shared memory module.
 
     ```python
     def init_status() -> InitStatus
@@ -225,7 +246,7 @@
     |-|-|-|
     |Return Value|[out]|The initialization status is returned. The enumerated values are as follows: `NOT_INITIALIZED`, `SHM_CREATED`, `INITIALIZED`, and `INVALID`.|
 
-19. **calloc** — Allocate zero-initialized memory by element count from a selected symmetric heap. This is a collective operation.
+20. **calloc** — Allocate zero-initialized memory by element count from a selected symmetric heap. This is a collective operation.
 
     ```python
     def calloc(count: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -238,7 +259,7 @@
     |mem_type|[in]|Symmetric heap type: `MemType.DEVICE_SIDE` or `MemType.HOST_SIDE`|
     |Return Value|[out]|Zero-initialized owning `Buffer` with length `count * size`; allocation failure raises `AclshmemError`|
 
-20. **align** — Allocate power-of-two-aligned memory from a selected symmetric heap. This is a collective operation.
+21. **align** — Allocate power-of-two-aligned memory from a selected symmetric heap. This is a collective operation.
 
     ```python
     def align(alignment: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> Buffer
@@ -251,7 +272,7 @@
     |mem_type|[in]|Symmetric heap type: `MemType.DEVICE_SIDE` or `MemType.HOST_SIDE`|
     |Return Value|[out]|Owning `Buffer` with the requested alignment; allocation failure raises `AclshmemError`|
 
-21. **barrier** — Block the current host thread until all PEs in a specified team reach the barrier. This is a collective operation.
+22. **barrier** — Block the current host thread until all PEs in a specified team reach the barrier. This is a collective operation.
 
     ```python
     def barrier(team: int) -> None
@@ -262,7 +283,7 @@
     |team|[in]|Currently live team ID in the range 0 to 2047|
     |Return Value|-|No return value; a never-created, destroyed, or out-of-range team raises `AclshmemInvalid`|
 
-22. **barrier_all** — Block the current host thread until all PEs in the world team reach the barrier. This is a collective operation.
+23. **barrier_all** — Block the current host thread until all PEs in the world team reach the barrier. This is a collective operation.
 
     ```python
     def barrier_all() -> None
@@ -272,7 +293,7 @@
     |-|-|-|
     |Return Value|-|No return value; all PEs must call in the same order|
 
-23. **sync** — Synchronize all PEs in a specified team and make prior host stores complete and visible. This is a collective operation.
+24. **sync** — Synchronize all PEs in a specified team and make prior host stores complete and visible. This is a collective operation.
 
     ```python
     def sync(team: int) -> None
@@ -283,7 +304,7 @@
     |team|[in]|Currently live team ID in the range 0 to 2047|
     |Return Value|-|No return value; a never-created, destroyed, or out-of-range team raises `AclshmemInvalid`|
 
-24. **sync_all** — Synchronize all PEs in the world team and make prior host stores complete and visible. This is a collective operation.
+25. **sync_all** — Synchronize all PEs in the world team and make prior host stores complete and visible. This is a collective operation.
 
     ```python
     def sync_all() -> None
@@ -293,7 +314,7 @@
     |-|-|-|
     |Return Value|-|No return value; all PEs must call in the same order|
 
-25. **barrier_on_stream** — Enqueue a barrier for a specified team on an ACL stream. The API does not synchronize the stream implicitly.
+26. **barrier_on_stream** — Enqueue a barrier for a specified team on an ACL stream. The API does not synchronize the stream implicitly.
 
     ```python
     def barrier_on_stream(team: int, stream: int) -> None
@@ -305,7 +326,7 @@
     |stream|[in]|Non-bool, nonnegative integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value; an invalid team or stream raises `AclshmemInvalid`|
 
-26. **barrier_all_on_stream** — Enqueue a world-team barrier on an ACL stream. The API does not synchronize the stream implicitly.
+27. **barrier_all_on_stream** — Enqueue a world-team barrier on an ACL stream. The API does not synchronize the stream implicitly.
 
     ```python
     def barrier_all_on_stream(stream: int) -> None
@@ -316,7 +337,7 @@
     |stream|[in]|Non-bool, nonnegative integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value; an invalid stream raises `AclshmemInvalid`|
 
-27. **current_instance** — Obtain the currently active SHMEM instance ID.
+28. **current_instance** — Obtain the currently active SHMEM instance ID.
 
     ```python
     def current_instance() -> int
@@ -326,7 +347,7 @@
     |-|-|-|
     |Return Value|[out]|Active instance ID; raises `AclshmemError` if no instance context is available|
 
-28. **set_instance** — Switch the active context to a specified SHMEM instance.
+29. **set_instance** — Switch the active context to a specified SHMEM instance.
 
     ```python
     def set_instance(instance_id: int) -> None
@@ -337,7 +358,7 @@
     |instance_id|[in]|Initialized target instance ID; must be a non-bool integer in the range 0 to 254|
     |Return Value|-|No return value; invalid IDs raise `AclshmemInvalid` and switch failures raise `AclshmemError`|
 
-29. **multi_instance** — Switch instances within a context-manager scope and restore the original instance when leaving the scope.
+30. **multi_instance** — Switch instances within a context-manager scope and restore the original instance when leaving the scope.
 
     ```python
     @contextmanager
@@ -349,7 +370,7 @@
     |instance_id|[in]|Initialized instance ID used inside the scope; must be a non-bool integer from 0 to 254|
     |Return Value|[out]|Context manager that switches to the target instance on entry and restores the previous instance on exit|
 
-30. **set_mte_config** — Configure MTE workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration.
+31. **set_mte_config** — Configure MTE workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration.
 
     ```python
     def set_mte_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -362,7 +383,7 @@
     |sync_id|[in]|Synchronization identifier; a non-bool integer in `[0, 2**32 - 1]`|
     |Return Value|-|No return value; invalid arguments raise `AclshmemInvalid`, and failure to apply the configuration to the active instance raises `AclshmemError`|
 
-31. **set_sdma_config** — Configure SDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
+32. **set_sdma_config** — Configure SDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
 
     ```python
     def set_sdma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -375,7 +396,7 @@
     |sync_id|[in]|Synchronization identifier; a non-bool integer in `[0, 2**32 - 1]`|
     |Return Value|-|No return value; invalid arguments raise `AclshmemInvalid`, and failure to apply the configuration to the active instance raises `AclshmemError`|
 
-32. **set_rdma_config** — Configure RDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
+33. **set_rdma_config** — Configure RDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
 
     ```python
     def set_rdma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -388,7 +409,7 @@
     |sync_id|[in]|Synchronization identifier; a non-bool integer in `[0, 2**32 - 1]`|
     |Return Value|-|No return value; invalid arguments raise `AclshmemInvalid`, and failure to apply the configuration to the active instance raises `AclshmemError`|
 
-33. **set_udma_config** — Configure UDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
+34. **set_udma_config** — Configure UDMA workspace parameters for the active instance. Call it after initializing and selecting that instance and before issuing operations that use the configuration. Availability depends on the current platform and runtime.
 
     ```python
     def set_udma_config(offset: int, ub_size: int, sync_id: int) -> None
@@ -401,7 +422,7 @@
     |sync_id|[in]|Synchronization identifier; a non-bool integer in `[0, 2**32 - 1]`|
     |Return Value|-|No return value; invalid arguments raise `AclshmemInvalid`, and failure to apply the configuration to the active instance raises `AclshmemError`|
 
-34. **handle_wait** — Enqueue a completion wait and member rendezvous for the Handle's team on the supplied stream. Every PE in that team must participate in matching order after issuing the asynchronous operations to be covered; only a Handle for `ACLSHMEM_TEAM_WORLD` requires every PE. The host call only enqueues the operation, so synchronize the stream before observing completion.
+35. **handle_wait** — Enqueue a completion wait and member rendezvous for the Handle's team on the supplied stream. Every PE in that team must participate in matching order after issuing the asynchronous operations to be covered; only a Handle for `ACLSHMEM_TEAM_WORLD` requires every PE. The host call only enqueues the operation, so synchronize the stream before observing completion.
 
     ```python
     def handle_wait(handle: Handle, stream: int) -> None
@@ -413,7 +434,7 @@
     |stream|[in]|Non-bool, nonnegative integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value; an invalid Handle, team, or stream raises `AclshmemInvalid`. Mismatched participation or call order can wait indefinitely|
 
-35. **get_prof** — Obtain a deep copy of profiling data for the current instance and PE.
+36. **get_prof** — Obtain a deep copy of profiling data for the current instance and PE.
 
     ```python
     def get_prof(verbose: bool=False) -> Optional[ProfData]
@@ -424,7 +445,7 @@
     |verbose|[in]|Whether to also print profiling data; default is `False`|
     |Return Value|[out]|The PE selected by `SHMEM_CYCLE_PROF_PE` returns `ProfData`; other PEs return `None`; data is isolated per instance|
 
-36. **show_prof** — Print profiling data for the current instance.
+37. **show_prof** — Print profiling data for the current instance.
 
     ```python
     def show_prof() -> None
@@ -594,6 +615,7 @@
     |cycles|[out]|Read-only ``64 x 1024`` two-dimensional integer list of cycles|
 
 ## shmem._pyshmem API
+
 ### External APIs
 1. **aclshmem_init** — Initialize the shared memory module. This is a collective operation.
     ```python
@@ -624,19 +646,19 @@
     |-|-|-|
     |Return Value|[out]|Enumeration value of the initialization status. `INITIALIZED` indicates that the initialization is complete.|
 
-4. **set_conf_store_tls_key** — Set the TLS private key and password, and register the decryption callback function.
+4. **set_conf_store_tls_key** (alias `aclshmemx_set_config_store_tls_key`) — Set the TLS private key and password, and register the decryption callback function.
     ```python
-    def set_conf_store_tls_key(tls_pk, tls_pk_pw, py_decrypt_func:Callable[[str], str]) -> int
+    def set_conf_store_tls_key(tls_pk, tls_pk_pw, py_decrypt_func: Optional[Callable[[str], str]]=None) -> int
     ```
 
     |Parameter/Return Value|Direction|Meaning|
     |-|-|-|
     |tls_pk|[in]|TLS private key content|
     |tls_pk_pw|[in]|TLS private key password|
-    |py_decrypt_func|[in]|Decryption callback function. It receives `(str cipher_text)` and returns `(str plain_text)`.|
+    |py_decrypt_func|[in]|Decryption callback function. It receives `(str cipher_text)` and returns `(str plain_text)`. The default is `None`, which registers no callback.|
     |Return Value|[out]|Result code. Success: 0. Failure: error code.|
 
-5. **set_conf_store_tls** — Set whether to enable TLS encryption, and specify the TLS configuration information.
+5. **set_conf_store_tls** (alias `aclshmemx_set_conf_store_tls`) — Set whether to enable TLS encryption, and specify the TLS configuration information.
     ```python
     def set_conf_store_tls(enable, tls_info) -> int
     ```
@@ -1537,11 +1559,89 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     |Parameter/Return Value|Direction|Meaning|
     |-|-|-|
-    |bootstrap_flags|[in]|Initialization method; use `InitMode.UNIQUEID` for UID multi-instance initialization|
+    |bootstrap_flags|[in]|Bootstrap mode. Supports `InitMode.DEFAULT`, `InitMode.UNIQUEID`, and `InitMode.MPI`|
     |attributes|[in]|Initialization attributes containing PE, memory, instance-ID, and engine options|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-69. **aclshmemx_instance_ctx_get** — Obtain a value snapshot of the active instance context.
+    MPI mode requires a SHMEM build with the MPI plugin. Set `comm_args=0` to use `MPI_COMM_WORLD`. To use a custom communicator, pass the address of its `MPI_Comm` storage.
+    Every participating process must use the same MPI runtime as the SHMEM MPI plugin. This example assumes each process has initialized MPI and selected a device.
+
+    ```python
+    from mpi4py import MPI
+    import shmem
+
+    comm = MPI.COMM_WORLD.Dup()
+    attr = shmem.InitAttr()
+    attr.my_pe = comm.Get_rank()
+    attr.n_pes = comm.Get_size()
+    attr.local_mem_size = 64 * 1024 * 1024
+    attr.set_comm_args(MPI._addressof(comm), comm)
+    status = shmem.aclshmemx_init_attr(shmem.InitMode.MPI, attr)
+    if status != 0:
+        raise RuntimeError(f"SHMEM MPI initialization failed: {status}")
+    comm.Free()  # Native initialization has duplicated the communicator.
+    ```
+
+    `set_comm_args()` keeps the communicator object alive. Wait until initialization returns before calling `comm.Free()`.
+
+69. **aclshmemx_get_uniqueid** — Generate a unique ID and fill an existing `UniqueId` object. One PE generates the ID and distributes its serialized form to the other PEs.
+
+    ```python
+    def aclshmemx_get_uniqueid(uid: UniqueId) -> int
+    ```
+
+    |Parameter/Return Value|Direction|Meaning|
+    |-|-|-|
+    |uid|[out]|`UniqueId` object that receives the result. After success, call `uid.to_bytes()` to serialize it|
+    |Return Value|[out]|0 on success, or the native error code on failure|
+
+    To get serialized `bytes` directly, call `shmem.aclshmem_get_unique_id()`.
+
+70. **aclshmemx_init_attr_with_buffers** — Initialize the symmetric heap from device buffers mapped by the caller. This is a collective operation.
+
+    ```python
+    def aclshmemx_init_attr_with_buffers(bootstrap_flags: InitMode, attributes: InitAttr, buffers: Sequence[BufferDesc]) -> int
+    ```
+
+    |Parameter/Return Value|Direction|Meaning|
+    |-|-|-|
+    |bootstrap_flags|[in]|Bootstrap mode, as in `aclshmemx_init_attr`|
+    |attributes|[in]|Initialization attributes. `local_mem_size` is the allocatable capacity after the user buffers, in bytes. It can be 0|
+    |buffers|[in]|Nonempty sequence of `BufferDesc` objects. All PEs must supply the same descriptor count, buffer sizes at each position, and `local_mem_size`|
+    |Return Value|[out]|0 on success, or the native error code on failure|
+
+    This API requires a build with CANN fabric handle support. The user-buffer heap supports MTE, and Ascend950 builds also support UDMA. SDMA and ROCE are unsupported. `local_mem_size` must be a multiple of 2 MiB, including zero. The total size of the descriptors plus `local_mem_size` must not exceed 40 GiB.
+
+    Descriptor order determines how the buffers are laid out at the beginning of the symmetric heap. The caller manages the original mappings and external handles. See `BufferDesc` and `BufferOptionalAttr` for their lifetime requirements. An empty sequence returns a native error.
+
+    This example assumes each PE has populated `attributes` and obtained the base address `mapped_address` and size `mapped_size` of its local device mapping from the Runtime.
+
+    ```python
+    import shmem
+
+    desc = shmem.BufferDesc()
+    desc.addr = mapped_address
+    desc.size = mapped_size
+    status = shmem.aclshmemx_init_attr_with_buffers(shmem.InitMode.DEFAULT, attributes, [desc])
+    if status != 0:
+        raise RuntimeError(f"SHMEM user-buffer initialization failed: {status}")
+    symmetric_address = shmem.aclshmemx_get_buffer_ptr(desc.addr)
+    ```
+
+71. **aclshmemx_get_buffer_ptr** — Translate an address in a local user buffer to the current instance's local symmetric heap, preserving the byte offset within the buffer.
+
+    ```python
+    def aclshmemx_get_buffer_ptr(local_ptr: int) -> int
+    ```
+
+    |Parameter/Return Value|Direction|Meaning|
+    |-|-|-|
+    |local_ptr|[in]|Integer address within a local buffer supplied during initialization|
+    |Return Value|[out]|Corresponding local symmetric heap address. Returns 0 if no user-buffer heap instance is active or the address does not match|
+
+    Concurrent queries are supported after initialization. Do not call this API concurrently with finalization of the active instance.
+
+72. **aclshmemx_instance_ctx_get** — Obtain a value snapshot of the active instance context.
 
     ```python
     def aclshmemx_instance_ctx_get() -> Optional[InstanceContext]
@@ -1551,7 +1651,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|[out]|`InstanceContext` snapshot containing the current instance ID, or `None` if unavailable|
 
-70. **aclshmemx_instance_ctx_set** — Switch the active runtime context to a specified instance.
+73. **aclshmemx_instance_ctx_set** — Switch the active runtime context to a specified instance.
 
     ```python
     def aclshmemx_instance_ctx_set(instance_id: int) -> int
@@ -1562,7 +1662,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |instance_id|[in]|Target instance ID; accepts only non-bool integers from 0 to 254|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-71. **aclshmemx_malloc** — Allocate memory from a selected symmetric heap. This is a collective operation.
+74. **aclshmemx_malloc** — Allocate memory from a selected symmetric heap. This is a collective operation.
 
     ```python
     def aclshmemx_malloc(size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1574,7 +1674,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |mem_type|[in]|Symmetric heap type; default is `MemType.DEVICE_SIDE`|
     |Return Value|[out]|Integer address on success or 0 on failure|
 
-72. **aclshmemx_calloc** — Allocate and zero memory from a selected symmetric heap. This is a collective operation.
+75. **aclshmemx_calloc** — Allocate and zero memory from a selected symmetric heap. This is a collective operation.
 
     ```python
     def aclshmemx_calloc(count: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1587,7 +1687,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |mem_type|[in]|Symmetric heap type; default is `MemType.DEVICE_SIDE`|
     |Return Value|[out]|Integer address of zero-initialized memory on success or 0 on failure|
 
-73. **aclshmemx_align** — Allocate aligned memory from a selected symmetric heap. This is a collective operation.
+76. **aclshmemx_align** — Allocate aligned memory from a selected symmetric heap. This is a collective operation.
 
     ```python
     def aclshmemx_align(alignment: int, size: int, mem_type: MemType=MemType.DEVICE_SIDE) -> int
@@ -1600,7 +1700,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |mem_type|[in]|Symmetric heap type; default is `MemType.DEVICE_SIDE`|
     |Return Value|[out]|Aligned integer address on success or 0 on failure|
 
-74. **aclshmemx_free** — Free memory from a selected symmetric heap. This is a collective operation.
+77. **aclshmemx_free** — Free memory from a selected symmetric heap. This is a collective operation.
 
     ```python
     def aclshmemx_free(ptr: int, mem_type: MemType=MemType.DEVICE_SIDE) -> None
@@ -1612,7 +1712,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |mem_type|[in]|Symmetric heap type, which must match the allocation|
     |Return Value|-|No return value|
 
-75. **aclshmemx_set_mte_config** — Configure the MTE UB workspace and synchronization ID.
+78. **aclshmemx_set_mte_config** — Configure the MTE UB workspace and synchronization ID.
 
     ```python
     def aclshmemx_set_mte_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1625,7 +1725,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |sync_id|[in]|Synchronization ID|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-76. **aclshmemx_set_sdma_config** — Configure the SDMA UB workspace and synchronization ID.
+79. **aclshmemx_set_sdma_config** — Configure the SDMA UB workspace and synchronization ID.
 
     ```python
     def aclshmemx_set_sdma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1638,7 +1738,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |sync_id|[in]|Synchronization ID|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-77. **aclshmemx_set_rdma_config** — Configure the RDMA UB workspace and synchronization ID.
+80. **aclshmemx_set_rdma_config** — Configure the RDMA UB workspace and synchronization ID.
 
     ```python
     def aclshmemx_set_rdma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1651,7 +1751,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |sync_id|[in]|Synchronization ID|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-78. **aclshmemx_set_udma_config** — Configure the UDMA UB workspace and synchronization ID.
+81. **aclshmemx_set_udma_config** — Configure the UDMA UB workspace and synchronization ID.
 
     ```python
     def aclshmemx_set_udma_config(offset: int, ub_size: int, sync_id: int) -> int
@@ -1664,7 +1764,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |sync_id|[in]|Synchronization ID|
     |Return Value|[out]|Returns `ACLSHMEM_SUCCESS` on success or a native error code on failure|
 
-79. **aclshmem_barrier** — Block the host until all PEs in a specified team reach the barrier. This is a collective operation.
+82. **aclshmem_barrier** — Block the host until all PEs in a specified team reach the barrier. This is a collective operation.
 
     ```python
     def aclshmem_barrier(team: int) -> None
@@ -1675,7 +1775,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |team|[in]|Currently live team ID in the range 0 to 2047|
     |Return Value|-|No return value; an invalid or stale team raises `ValueError`|
 
-80. **aclshmem_barrier_all** — Block the host until all PEs in the world team reach the barrier. This is a collective operation.
+83. **aclshmem_barrier_all** — Block the host until all PEs in the world team reach the barrier. This is a collective operation.
 
     ```python
     def aclshmem_barrier_all() -> None
@@ -1685,7 +1785,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|-|No return value|
 
-81. **aclshmem_sync** — Synchronize all PEs in a specified team. This is a collective operation.
+84. **aclshmem_sync** — Synchronize all PEs in a specified team. This is a collective operation.
 
     ```python
     def aclshmem_sync(team: int) -> None
@@ -1696,7 +1796,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |team|[in]|Currently live team ID in the range 0 to 2047|
     |Return Value|-|No return value; an invalid or stale team raises `ValueError`|
 
-82. **aclshmem_sync_all** — Synchronize all PEs in the world team. This is a collective operation.
+85. **aclshmem_sync_all** — Synchronize all PEs in the world team. This is a collective operation.
 
     ```python
     def aclshmem_sync_all() -> None
@@ -1706,7 +1806,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|-|No return value|
 
-83. **aclshmemx_barrier_on_stream** — Enqueue a barrier for a specified team on an ACL stream.
+86. **aclshmemx_barrier_on_stream** — Enqueue a barrier for a specified team on an ACL stream.
 
     ```python
     def aclshmemx_barrier_on_stream(team: int, stream: int) -> None
@@ -1718,7 +1818,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |stream|[in]|Integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value; an invalid or stale team raises `ValueError`|
 
-84. **aclshmemx_barrier_all_on_stream** — Enqueue a world-team barrier on an ACL stream.
+87. **aclshmemx_barrier_all_on_stream** — Enqueue a world-team barrier on an ACL stream.
 
     ```python
     def aclshmemx_barrier_all_on_stream(stream: int) -> None
@@ -1729,7 +1829,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |stream|[in]|Integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value|
 
-85. **aclshmemx_handle_wait** — Enqueue a completion wait and member rendezvous for the Handle's team on the supplied stream. Every PE in that team must participate in matching order after issuing the asynchronous operations to be covered; only a world-team Handle requires every PE. The host call only enqueues the operation, so synchronize the stream before observing completion.
+88. **aclshmemx_handle_wait** — Enqueue a completion wait and member rendezvous for the Handle's team on the supplied stream. Every PE in that team must participate in matching order after issuing the asynchronous operations to be covered; only a world-team Handle requires every PE. The host call only enqueues the operation, so synchronize the stream before observing completion.
 
     ```python
     def aclshmemx_handle_wait(handle: Handle, stream: int) -> None
@@ -1741,7 +1841,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |stream|[in]|Integer `aclrtStream` address; `0` selects the default stream|
     |Return Value|-|No return value; a stale team in the Handle raises `ValueError`. Mismatched participation or call order can wait indefinitely|
 
-86. **aclshmemx_get_prof** — Obtain a deep copy of profiling data for the current instance and PE.
+89. **aclshmemx_get_prof** — Obtain a deep copy of profiling data for the current instance and PE.
 
     ```python
     def aclshmemx_get_prof(verbose: bool=False) -> Optional[ProfData]
@@ -1752,7 +1852,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |verbose|[in]|Whether to also print profiling data; default is `False`|
     |Return Value|[out]|Returns `ProfData` on the selected PE or `None` when unavailable; data is isolated per instance|
 
-87. **aclshmemx_show_prof** — Print profiling data for the current instance.
+90. **aclshmemx_show_prof** — Print profiling data for the current instance.
 
     ```python
     def aclshmemx_show_prof() -> None
@@ -1762,15 +1862,16 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|-|No return value|
 
-88. **aclshmemx_get_qp_num** — Query an engine's process preset before initialization or its effective count in the current initialized instance.
+91. **aclshmemx_get_qp_num** — Query an engine's process preset before initialization or its effective count in the current initialized instance.
 
     ```python
     def aclshmemx_get_qp_num(engine: OpEngineType) -> tuple[int, int]
     ```
 
     Returns `(status, qp_num)`; use the count only when `status == 0`. Available as `shmem.aclshmemx_get_qp_num`.
+    Supports SDMA, UDMA, and ROCE when the RDMA v2 backend is enabled. Querying MTE returns `ACLSHMEM_NOT_SUPPORTED`.
 
-89. **aclshmemx_set_qp_net_layer** — Configure a process-wide network-layer policy for one logical QP.
+92. **aclshmemx_set_qp_net_layer** — Configure a process-wide network-layer policy for one logical QP.
 
     ```python
     def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
@@ -1781,6 +1882,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     Layer 0 selects MESH, layer 1 selects CLOS, and DEFAULT clears the explicit entry.
     Unspecified QPs use default routing; explicit entries take precedence. Policies apply to same-domain peers;
     cross-domain peers use reachable CLOS routes. A2/A3, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
+    All participating PEs must agree on the effective multi-link setting, QP count, explicit QP indices, and requested layers. The same QP can resolve to different layers for different peers. Finalizing the last instance clears the explicit policies.
     Configuration is frozen while any instance is alive.
 
     ```python
@@ -1797,7 +1899,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     # All PEs then follow the normal aclshmem_init / aclshmemx_init_attr initialization flow.
     ```
 
-90. **aclshmemx_get_qp_net_layer** — Query the actual layer of a peer/QP after successful initialization.
+93. **aclshmemx_get_qp_net_layer** — Query the actual layer of a peer/QP after successful initialization.
 
     ```python
     def aclshmemx_get_qp_net_layer(engine: OpEngineType, peer: int, qp_idx: int) -> tuple[int, NetLayer]
@@ -1852,7 +1954,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     |Attribute|Direction|Meaning|
     |-|-|-|
-    |version|[in]|Configuration version|
+    |version|[in]|Configuration version. Preserve the current native version when replacing `InitAttr.option_attr`|
     |data_op_engine_type|[in]|Data transfer engine type (an enumerated value of `OpEngineType`)|
     |shm_init_timeout|[in]|Timeout period of the init operation|
     |shm_create_timeout|[in]|Timeout period of the create operation|
@@ -1863,18 +1965,23 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     ```python
     class InitAttr:
-        def __init__(self):
+        def __init__(self): ...
+        def set_comm_args(self, address: int, owner=None) -> None: ...
     ```
 
     |Attribute|Direction|Meaning|
     |-|-|-|
-    |my_rank|[in]|PE ID of the current process|
-    |n_ranks|[in]|Total number of PEs|
+    |my_pe / my_rank|[in]|PE ID of the current process|
+    |n_pes / n_ranks|[in]|Total number of PEs|
     |ip_port|[in]|IP address and port number of the communication server|
     |local_mem_size|[in]|Size of the symmetric memory allocated to the current PE, in bytes|
+    |comm_args|[in]|Integer address of the bootstrap argument storage. Defaults to 0. Accepts nonnegative integers within the address range and rejects bool values|
     |option_attr|[in]|`OptionalAttr` optional attribute configurations|
     |runtime_config|[in]|`RuntimeConfig`: per-instance count requests and UDMA shared-jetty mode; zero counts inherit process presets.|
     |instance_id|[in]|Multi-instance ID; the binding accepts only non-bool integers from 0 to 254. The default is 0.|
+
+    `my_pe` and `my_rank` name the same field, as do `n_pes` and `n_ranks`.
+    `set_comm_args(address, owner)` sets the address and retains an optional Python owner. Assigning `comm_args` directly clears the previous owner held by the object. Initialization uses a copy of the attributes taken at entry and retains the owner from that copy until the call returns.
 
 5. **TeamConfig** class — Team configurations
 
@@ -2014,7 +2121,40 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |MPI|Use MPI initialization|
     |UNIQUEID|Use unique-ID initialization, including multi-instance initialization|
 
-14. **NetLayer** enumeration class — QP network-layer policies, available as `shmem.NetLayer`.
+14. **BufferDesc** class — Describe a local device buffer supplied during initialization.
+
+    ```python
+    class BufferDesc:
+        def __init__(self):
+    ```
+
+    |Attribute|Direction|Meaning|
+    |-|-|-|
+    |addr|[in]|Base address of an existing local device mapping, as an integer. The mapping must remain valid until initialization returns|
+    |size|[in]|Mapping size in bytes. Must be nonzero and meet the allocation granularity|
+    |optional_attr|[in]|`BufferOptionalAttr` object or `None`. Defaults to `None`. The descriptor retains a reference to the object|
+
+    Each descriptor must use a distinct pinned HBM allocation on the current device (`ACL_HBM_MEM_HUGE` or `ACL_HBM_MEM_HUGE1G`). Address ranges must not overlap, and a physical allocation cannot be split across descriptors. Align the base address, size, and cumulative heap offset of each segment to that allocation's minimum granularity.
+
+    `BufferDesc` describes initialization input. `shmem.core.Buffer` represents a symmetric memory buffer.
+
+15. **BufferOptionalAttr** class — Optional memory handles for a user buffer.
+
+    ```python
+    class BufferOptionalAttr:
+        def __init__(self):
+    ```
+
+    |Attribute|Direction|Meaning|
+    |-|-|-|
+    |mem_handle|[in]|Physical memory handle value, as an integer. Defaults to 0. An explicitly supplied handle must remain valid through SHMEM finalization|
+    |fabric_handle|[in]|Integer address of the Runtime fabric handle storage. Defaults to 0. The storage must remain valid until initialization returns|
+
+    Each nonzero handle must identify the same physical allocation backing the entire `[addr, addr + size)` range of this descriptor. The caller must match the handles to the allocation. The library does not verify that correspondence.
+
+    The caller manages the external mappings and handles. The binding copies the descriptors and optional attributes and zeroes the native reserved fields.
+
+16. **NetLayer** enumeration class — QP network-layer policies, available as `shmem.NetLayer`.
 
     |Value|Numeric value|Meaning|
     |-|-|-|
@@ -2035,6 +2175,8 @@ The following APIs expose the same operations as their Host counterparts. Addres
 - The `HOST_SIDE` symmetric heap requires a CANN runtime with `HAS_ACLRT_MEM_FABRIC_HANDLE`; otherwise allocation fails and the high-level API raises `AclshmemError`.
 
 ## shmem API (Python Top-Level Wrapper)
+
+The low-level initialization APIs are also available at the top level, including `aclshmemx_get_uniqueid`, `aclshmemx_init_attr`, `aclshmemx_init_attr_with_buffers`, `aclshmemx_get_buffer_ptr`, the QP configuration and query APIs, and the TLS configuration APIs and their aliases. `InitAttr`, `InitMode`, `OptionalAttr`, `UniqueId`, `BufferDesc`, `BufferOptionalAttr`, and `NetLayer` can also be imported from the top level. See the corresponding low-level API entries on this page for usage.
 
 The following Tensor APIs are available from the `shmem` package top level and can be called as `shmem.<API name>`. They create and release Tensors in symmetric memory and maintain their metadata; callers must follow the collective-participation and lifetime requirements stated for each entry.
 

@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -46,11 +47,37 @@ public:
 
     const aclshmemx_init_attr_t& native() const { return attr_; }
 
-    void replace_uid_owner(py::object owner) { uid_owner_ = std::move(owner); }
+    void set_uid_owner(py::object owner)
+    {
+        has_typed_uid_ = true;
+        comm_args_owner_ = std::move(owner);
+    }
+
+    void set_comm_args(uintptr_t address, py::object owner)
+    {
+        attr_.comm_args = reinterpret_cast<void*>(address);
+        has_typed_uid_ = false;
+        comm_args_owner_ = std::move(owner);
+    }
+
+    void copy_uid_for_init(aclshmemx_uniqueid_t& uid)
+    {
+        if (has_typed_uid_) {
+            uid = *static_cast<const aclshmemx_uniqueid_t*>(attr_.comm_args);
+            attr_.comm_args = &uid;
+        }
+    }
 
 private:
     aclshmemx_init_attr_t attr_{};
-    py::object uid_owner_;
+    py::object comm_args_owner_;
+    bool has_typed_uid_ = false;
+};
+
+struct BufferDescWrapper {
+    uintptr_t addr = 0;
+    uint64_t size = 0;
+    std::shared_ptr<aclshmemx_buffer_optional_attr_t> optional_attr;
 };
 
 namespace {
@@ -61,6 +88,18 @@ static std::mutex g_prof_mutex;
 static constexpr size_t MAX_CIPHER_LEN(10 * 1024 * 1024);
 static constexpr uint64_t MAX_INSTANCE_COUNT(255);
 static constexpr int64_t MAX_TEAM_COUNT(ACLSHMEM_MAX_TEAMS);
+
+uintptr_t ParseAddress(const py::handle& value)
+{
+    if (!PyLong_Check(value.ptr()) || PyBool_Check(value.ptr())) {
+        throw py::value_error("address must be a non-negative integer fitting uintptr_t.");
+    }
+    try {
+        return py::reinterpret_borrow<py::object>(value).cast<uintptr_t>();
+    } catch (const py::cast_error&) {
+        throw py::value_error("address must be a non-negative integer fitting uintptr_t.");
+    }
+}
 
 uint64_t ValidateInstanceId(const py::handle& value)
 {
@@ -122,10 +161,20 @@ aclshmem_team_t ValidateLiveTeamId(const py::handle& value)
     return team_id;
 }
 
-int aclshmem_initialize(InitAttrWrapper& attributes)
+int InitWithAttributes(aclshmemx_bootstrap_t bootstrap_flags, const InitAttrWrapper& attributes)
+{
+    // Copy the native inputs and retain the bootstrap owner while holding the GIL.
+    auto snapshot = attributes;
+    aclshmemx_uniqueid_t uid{};
+    snapshot.copy_uid_for_init(uid);
+    py::gil_scoped_release release;
+    return aclshmemx_init_attr(bootstrap_flags, &snapshot.native());
+}
+
+int aclshmem_initialize(const InitAttrWrapper& attributes)
 {
     aclshmemx_bootstrap_t bootstrap_flags = ACLSHMEMX_INIT_WITH_DEFAULT;
-    auto ret = aclshmemx_init_attr(bootstrap_flags, &attributes.native());
+    auto ret = InitWithAttributes(bootstrap_flags, attributes);
     if (ret != 0) {
         std::cerr << "initialize shmem failed, ret: " << ret << std::endl;
         return ret;
@@ -317,6 +366,29 @@ no concurrency protection to the queue index advance.)")
     py::class_<shm::InitAttrWrapper>(m, "InitAttr")
         .def(py::init<>())
         .def_property(
+            "my_pe", [](const shm::InitAttrWrapper& self) { return self.native().my_pe; },
+            [](shm::InitAttrWrapper& self, int value) { self.native().my_pe = value; })
+        .def_property(
+            "n_pes", [](const shm::InitAttrWrapper& self) { return self.native().n_pes; },
+            [](shm::InitAttrWrapper& self, int value) { self.native().n_pes = value; })
+        .def_property(
+            "comm_args",
+            [](const shm::InitAttrWrapper& self) { return reinterpret_cast<uintptr_t>(self.native().comm_args); },
+            [](shm::InitAttrWrapper& self, const py::object& address) {
+                self.set_comm_args(shm::ParseAddress(address), py::none());
+            })
+        .def(
+            "set_comm_args",
+            [](shm::InitAttrWrapper& self, const py::object& address, py::object owner) {
+                self.set_comm_args(shm::ParseAddress(address), std::move(owner));
+            },
+            py::arg("address"), py::arg("owner") = py::none(),
+            R"(Set the native bootstrap argument address and retain an optional Python owner.
+For mpi4py pass MPI._addressof(comm), not comm.py2f() or MPI._handleof(comm).
+The owner must keep the pointed-to storage valid until initialization returns;
+retaining a communicator does not prevent an explicit comm.Free().
+Assigning comm_args directly clears the retained owner. Zero requests a null argument.)")
+        .def_property(
             "my_rank", [](const shm::InitAttrWrapper& self) { return self.native().my_pe; },
             [](shm::InitAttrWrapper& self, int value) { self.native().my_pe = value; })
         .def_property(
@@ -356,6 +428,32 @@ no concurrency protection to the queue index advance.)")
                 self.native().runtime_config = value;
             },
             py::return_value_policy::reference_internal);
+
+    py::class_<aclshmemx_buffer_optional_attr_t, std::shared_ptr<aclshmemx_buffer_optional_attr_t>>(
+        m, "BufferOptionalAttr")
+        .def(py::init<>())
+        .def_property(
+            "mem_handle",
+            [](const aclshmemx_buffer_optional_attr_t& self) { return reinterpret_cast<uintptr_t>(self.mem_handle); },
+            [](aclshmemx_buffer_optional_attr_t& self, const py::object& value) {
+                self.mem_handle = reinterpret_cast<aclshmemx_drv_mem_handle_t>(shm::ParseAddress(value));
+            })
+        .def_property(
+            "fabric_handle",
+            [](const aclshmemx_buffer_optional_attr_t& self) {
+                return reinterpret_cast<uintptr_t>(self.fabric_handle);
+            },
+            [](aclshmemx_buffer_optional_attr_t& self, const py::object& value) {
+                self.fabric_handle = reinterpret_cast<aclshmemx_mem_fabric_handle_t>(shm::ParseAddress(value));
+            });
+
+    py::class_<shm::BufferDescWrapper>(m, "BufferDesc")
+        .def(py::init<>())
+        .def_property(
+            "addr", [](const shm::BufferDescWrapper& self) { return self.addr; },
+            [](shm::BufferDescWrapper& self, const py::object& value) { self.addr = shm::ParseAddress(value); })
+        .def_readwrite("size", &shm::BufferDescWrapper::size)
+        .def_readwrite("optional_attr", &shm::BufferDescWrapper::optional_attr);
 
     py::class_<aclshmem_team_config_t>(m, "TeamConfig")
         .def(py::init<>())
@@ -495,7 +593,7 @@ PYBIND11_MODULE(_pyshmem, m)
     DefineShmemTaskTypes(m);
 
     m.def(
-        "aclshmem_init", &shm::aclshmem_initialize, py::call_guard<py::gil_scoped_release>(), py::arg("attributes"),
+        "aclshmem_init", &shm::aclshmem_initialize, py::arg("attributes"),
         R"(
 Initialize share memory module.
 
@@ -641,18 +739,28 @@ Returns:
     )");
 
     m.def(
+        "aclshmemx_get_uniqueid",
+        [](aclshmemx_uniqueid_t& uid) {
+            auto result = uid;
+            int status;
+            {
+                py::gil_scoped_release release;
+                status = aclshmemx_get_uniqueid(&result);
+            }
+            uid = result;
+            return status;
+        },
+        py::arg("uid"), R"(Fill a UniqueId object and return the native status code.)");
+
+    m.def(
         "aclshmemx_set_attr_uniqueid_args",
         [](int my_pe, int n_pes, int64_t local_mem_size, py::object uid_obj, shm::InitAttrWrapper& attr) {
             auto& uid = uid_obj.cast<aclshmemx_uniqueid_t&>();
             py::object new_uid_owner = uid_obj;
             const aclshmemx_init_attr_t previous_attr = attr.native();
-            int ret = 0;
-            {
-                py::gil_scoped_release release;
-                ret = aclshmemx_set_attr_uniqueid_args(my_pe, n_pes, local_mem_size, &uid, &attr.native());
-            }
+            const int ret = aclshmemx_set_attr_uniqueid_args(my_pe, n_pes, local_mem_size, &uid, &attr.native());
             if (ret == 0) {
-                attr.replace_uid_owner(std::move(new_uid_owner));
+                attr.set_uid_owner(std::move(new_uid_owner));
             } else {
                 attr.native() = previous_attr;
             }
@@ -667,14 +775,41 @@ variable is deleted.
     )");
 
     m.def(
-        "aclshmemx_init_attr",
-        [](aclshmemx_bootstrap_t bootstrap_flags, shm::InitAttrWrapper& attributes) {
-            return aclshmemx_init_attr(bootstrap_flags, &attributes.native());
-        },
-        py::call_guard<py::gil_scoped_release>(), py::arg("bootstrap_flags"), py::arg("attributes"),
+        "aclshmemx_init_attr", &shm::InitWithAttributes, py::arg("bootstrap_flags"), py::arg("attributes"),
         R"(
 Initialize ACLSHMEM from an InitAttr object using the selected bootstrap mode.
     )");
+
+    m.def(
+        "aclshmemx_init_attr_with_buffers",
+        [](aclshmemx_bootstrap_t bootstrap_flags, const shm::InitAttrWrapper& attributes,
+           const std::vector<shm::BufferDescWrapper>& buffers) {
+            std::vector<aclshmemx_buffer_desc_t> descriptors(buffers.size());
+            std::vector<aclshmemx_buffer_optional_attr_t> optional_attributes(buffers.size());
+            for (size_t i = 0; i < buffers.size(); ++i) {
+                descriptors[i].addr = reinterpret_cast<void*>(buffers[i].addr);
+                descriptors[i].size = buffers[i].size;
+                if (buffers[i].optional_attr) {
+                    optional_attributes[i] = *buffers[i].optional_attr;
+                    descriptors[i].optional_attr = &optional_attributes[i];
+                }
+            }
+            auto snapshot = attributes;
+            aclshmemx_uniqueid_t uid{};
+            snapshot.copy_uid_for_init(uid);
+            py::gil_scoped_release release;
+            return aclshmemx_init_attr_with_buffers(
+                bootstrap_flags, &snapshot.native(), descriptors.data(), descriptors.size());
+        },
+        py::arg("bootstrap_flags"), py::arg("attributes"), py::arg("buffers"),
+        R"(Collectively initialize with a sequence of BufferDesc objects; return the native status.
+The sequence length supplies buffer_count. Descriptor and optional-attribute values are
+snapshotted before releasing the GIL, and reserved fields remain zero. Every PE must
+provide the same descriptor count, sizes and allocatable local_mem_size (which may be zero).
+Each PE must keep its original device mappings and any storage pointed to by a nonzero
+fabric_handle valid until initialization returns. An explicitly supplied physical mem_handle
+must remain valid until instance finalization completes. The binding copies descriptors and
+optional attributes but does not take ownership of the external mappings or handles.)");
 
     m.def(
         "aclshmemx_instance_ctx_get",
@@ -718,7 +853,7 @@ Returns:
 
     m.def(
         "set_conf_store_tls_key", &shm::aclshmem_set_conf_store_tls_key_with_decrypt, py::arg("tls_pk"),
-        py::arg("tls_pk_pw"), py::arg("py_decrypt_func").none(), R"(
+        py::arg("tls_pk_pw"), py::arg("py_decrypt_func") = py::none(), R"(
 Set the TLS private key and password, and register a decrypt key password handler.
 Parameters:
     tls_pk (string): the content of tls private key string
@@ -740,6 +875,9 @@ Parameters:
 Returns:
     returns zero on success. On error, none-zero is returned.
 )");
+
+    m.attr("aclshmemx_set_config_store_tls_key") = m.attr("set_conf_store_tls_key");
+    m.attr("aclshmemx_set_conf_store_tls") = m.attr("set_conf_store_tls");
 
     m.def(
         "aclshmem_malloc",
@@ -863,6 +1001,17 @@ Arguments:
     ptr(int): The symmetric address of the remotely accessible data.
     pe(int): PE number
     )");
+
+    m.def(
+        "aclshmemx_get_buffer_ptr",
+        [](const py::object& address) {
+            const uintptr_t local_ptr = shm::ParseAddress(address);
+            py::gil_scoped_release release;
+            return reinterpret_cast<uintptr_t>(aclshmemx_get_buffer_ptr(reinterpret_cast<const void*>(local_ptr)));
+        },
+        py::arg("local_ptr"), R"(Translate a local user-buffer address into the current symmetric heap.
+Returns an integer address, or zero when the native query cannot resolve the address.
+Do not call concurrently with finalization of the active instance.)");
 
     m.def(
         "aclshmemx_get_heap_base",
