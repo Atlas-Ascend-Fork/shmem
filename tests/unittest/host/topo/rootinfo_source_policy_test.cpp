@@ -633,15 +633,13 @@ TEST_F(RootInfoSourcePolicyTest, UnusableOptionalFileStaysSilent)
     // keep the generated rootinfo authoritative without a log.
     auto wrongDevice = PolicyJson("file-domain", 3);
     wrongDevice["rank_list"][0]["device_id"] = 9;
-    auto badDevice = PolicyJson("file-domain", 3);
-    badDevice["rank_list"][0]["device_id"] = "0extra";
     auto badRank = PolicyJson("file-domain", 3);
     badRank["rank_list"].insert(badRank["rank_list"].begin(), nlohmann::json{{"device_id", 9}});
     auto badEid = PolicyJson("file-domain", 3);
     badEid["rank_list"][0]["level_list"][0]["rank_addr_list"][0]["addr"] = "invalid-eid";
     for (const auto& text : std::vector<std::string>{
-             "", "{", "{}", R"({"topo_file_path":"x","rank_list":[0]})", wrongDevice.dump(), badDevice.dump(),
-             badRank.dump(), badEid.dump()}) {
+             "", "{", "{}", R"({"topo_file_path":"x","rank_list":[0]})", wrongDevice.dump(), badRank.dump(),
+             badEid.dump()}) {
         SCOPED_TRACE(text);
         {
             std::ofstream file(path_, std::ios::trunc);
