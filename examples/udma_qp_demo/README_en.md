@@ -123,7 +123,7 @@ On data validation failure, the program prints the first failing position, actua
 | `-qp_net_layers` | Not configured | Supported by normal builds and recommended for explicit policies. Format: `qp_idx:netLayer`, e.g. `0:0,2:1`; indices must be unique and below `qp_count`. Layers 0/1 are supported and all PEs must use the same policy. Unspecified QPs prefer MESH, otherwise rotate among CLOS; with the optional -multi_link build flag, unspecified QPs rotate across same-domain MESH/CLOS candidates. Explicit entries override defaults. |
 | `-op` | `put` | Operation mode: `put`, `get`, or `put_signal`. |
 | `-elems` | `1048576` | Bytes transferred by each PE. The value must be at least the QP count; uneven partitioning is supported. |
-| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB. PutSignal must accommodate the data buffer and one `uint64_t` signal word per QP. |
+| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB; values not 2MB-aligned are rounded up to 2MB. PutSignal must accommodate the data buffer and one `uint64_t` signal word per QP. |
 | `-peer_stride` | `1` | Target-PE distance in the ring. The target, QP net-layer query, and log all use `(pe + peer_stride) % pes`. Range: `[1, pes)`. |
 | `-first_npu` | `0` | First local NPU. Local process `i` uses `first_npu + i`. |
 | `-device_ids` | Not configured | Comma-separated logical device IDs. The count must equal `pes` and IDs must not repeat. Item `i` binds PE `i`, for example `1,3,2,4`. It takes precedence over `first_npu`. |

@@ -98,7 +98,7 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -qp_count 4 -mode warp -heap_mb 20
 | `-qp_count` | `2` | 每个对端 PE 创建的 QP 数，范围为 `[1, 56]`，所有 PE 必须一致。 |
 | `-mode` | `all` | 执行模式，支持 `warp`、`block`、`all`（两模式依次运行）。 |
 | `-elems` | `1048576` | 每个 PE 搬运的字节数，至少为 QP 数的 2 倍（UDMA 引擎要求每个 QP 单次传输不低于 2 字节）；支持不均分。 |
-| `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；必须同时容纳三段对称缓冲区（origin + res_put + res_get）。 |
+| `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；非 2MB 对齐值将向上取整到 2MB；必须同时容纳三段对称缓冲区（origin + res_put + res_get）。 |
 | `-first_npu` | `0` | PE i 绑定的逻辑 NPU 编号为 `first_npu + i`。 |
 | `-ipport` | `tcp://127.0.0.1:8999` | 引导初始化地址。 |
 

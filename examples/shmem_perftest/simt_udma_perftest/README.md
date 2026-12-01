@@ -132,7 +132,7 @@ bash run.sh [选项]
 | `--loop-count <N>` | `1000` | 计时轮循环次数，范围为 `[1, 16378)` |
 | `--warmup <N>` | `100` | 预热轮循环次数，范围为 `[0, 16378)` |
 | `--metric <bw\|lat>` | `bw` | 性能口径：`bw` 测端到端带宽；`lat` 测单次调用净时延（双相位基线相减） |
-| `--heap-mb <N>` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；需覆盖 `2 × qp_count × 2^max_exponent` 字节（sym_src 与 sym_dst 各占一段），另需容纳库内部开销 |
+| `--heap-mb <N>` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；非 2MB 对齐值将向上取整到 2MB；需覆盖 `2 × qp_count × 2^max_exponent` 字节（sym_src 与 sym_dst 各占一段），另需容纳库内部开销 |
 | `-ipport <tcp://IP:PORT>` | `tcp://127.0.0.1:8999` | 引导初始化地址 |
 | `-pes <N>` | `2` | PE 总数，固定为 2 |
 | `-gnpus <N>` | `2` | 启动进程数 / NPU 数量，固定为 2 |

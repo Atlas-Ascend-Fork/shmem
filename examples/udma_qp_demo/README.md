@@ -130,7 +130,7 @@ PutSignal 还会输出 signal 校验结果：
 | `-qp_net_layers` | 未配置 | 默认构建即可使用，推荐的显式选层方式。形式为 `qp_idx:netLayer`，例如 `0:0,2:1`；q 必须小于 `qp_count` 且不能重复，当前支持 layer 0/1，所有 PE 配置相同。未指定的 QP 有 MESH 时优先 MESH，否则轮转 CLOS；若构建带 `-multi_link`，未指定的 QP 在同域可用 MESH/CLOS 间自动轮转。显式策略优先于默认分配。 |
 | `-op` | `put` | 运行模式，支持 `put`、`get`、`put_signal`。 |
 | `-elems` | `1048576` | 每个 PE 搬运的字节数，至少为 QP 数；支持不均分。 |
-| `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；PutSignal 模式必须同时容纳数据缓冲区和每 QP 一个 `uint64_t` signal word。 |
+| `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；非 2MB 对齐值将向上取整到 2MB；PutSignal 模式必须同时容纳数据缓冲区和每 QP 一个 `uint64_t` signal word。 |
 | `-peer_stride` | `1` | 环形通信的目标 PE 距离；实际目标、QP 网络层查询和日志均使用 `(pe + peer_stride) % pes`。取值范围为 `[1, pes)`。 |
 | `-first_npu` | `0` | 本机设备起点；本机第 i 个进程使用 `first_npu + i`。 |
 | `-device_ids` | 未配置 | 以逗号分隔的逻辑设备列表，数量必须等于 `pes`，且设备ID不能重复。第 i 项绑定 PE i，例如 `1,3,2,4`。配置后优先于 `first_npu`。 |
