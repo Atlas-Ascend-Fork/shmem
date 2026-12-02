@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
-#include <charconv>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
@@ -126,26 +125,19 @@ bool TryGet(const nlohmann::json& value, std::string& out)
 
 bool TryGet(const nlohmann::json& value, uint32_t& out)
 {
-    if (value.is_string()) {
-        const auto& text = value.get_ref<const std::string&>();
-        uint32_t parsed = 0;
-        const auto end = text.data() + text.size();
-        const auto result = std::from_chars(text.data(), end, parsed);
-        if (result.ec != std::errc{} || result.ptr != end) {
-            return false;
+    try {
+        if (value.is_string()) {
+            out = static_cast<uint32_t>(std::stoul(value.get<std::string>()));
+            return true;
         }
-        out = parsed;
-        return true;
+        if (value.is_number()) {
+            out = value.get<uint32_t>();
+            return true;
+        }
+    } catch (const std::exception&) {
+        // fall through to the failure return below
     }
-    if (!value.is_number_integer() || (!value.is_number_unsigned() && value.get<int64_t>() < 0)) {
-        return false;
-    }
-    const auto parsed = value.get<uint64_t>();
-    if (parsed > std::numeric_limits<uint32_t>::max()) {
-        return false;
-    }
-    out = static_cast<uint32_t>(parsed);
-    return true;
+    return false;
 }
 
 bool TryGet(const nlohmann::json& value, std::vector<std::string>& out)
