@@ -8,100 +8,116 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
-CURRENT_DIR=$(pwd)
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-PROJECT_ROOT=$(dirname $(dirname "$SCRIPT_DIR"))
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+PROJECT_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd) || exit 1
 
-EXAMPLE=simt_udma_qp_demo
-
-cd ${SCRIPT_DIR}
-
-GNPU_NUM="2"
+PES="2"
+FIRST_PE="0"
+LOCAL_PES=""
 MODE="all"
 QP_COUNT="2"
 ELEMS="1048576"
 HEAP_MB="1024"
 FIRST_NPU="0"
-IPPORT="tcp://127.0.0.1:8999"
+IPPORT=""
 
-export SHMEM_UID_SESSION_ID=127.0.0.1:8899
-export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:${ASCEND_HOME_PATH}/lib64:$LD_LIBRARY_PATH
-
-while [[ $# -gt 0 ]]; do
+while (( $# > 0 )); do
+    if (( $# < 2 )) || [[ -z "$2" || "$2" == -* ]]; then
+        echo "Missing value for $1" >&2
+        exit 1
+    fi
     case "$1" in
-        -pes)
-            if [ -n "$2" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
-                GNPU_NUM="$2"; shift 2
-            else
-                echo "Error: -pes requires a positive integer value."; exit 1
-            fi
-            ;;
-        -mode)
-            if [ -n "$2" ]; then
-                MODE="$2"; shift 2
-            else
-                echo "Error: -mode requires a value (warp|block|all)."; exit 1
-            fi
-            ;;
-        -qp_count)
-            if [ -n "$2" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] && [ "$2" -le 56 ]; then
-                QP_COUNT="$2"; shift 2
-            else
-                echo "Error: -qp_count requires an integer in [1, 56]."; exit 1
-            fi
-            ;;
-        -elems)
-            if [ -n "$2" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
-                ELEMS="$2"; shift 2
-            else
-                echo "Error: -elems requires a positive integer value."; exit 1
-            fi
-            ;;
-        -heap_mb)
-            if [ -n "$2" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
-                HEAP_MB="$2"; shift 2
-            else
-                echo "Error: -heap_mb requires a positive integer value."; exit 1
-            fi
-            ;;
-        -first_npu)
-            if [ -n "$2" ] && [[ "$2" =~ ^[0-9]+$ ]]; then
-                FIRST_NPU="$2"; shift 2
-            else
-                echo "Error: -first_npu requires a non-negative integer value."; exit 1
-            fi
-            ;;
-        -ipport)
-            if [ -n "$2" ]; then
-                IPPORT="$2"; shift 2
-            else
-                echo "Error: -ipport requires a value."; exit 1
-            fi
-            ;;
-        *)
-            echo "Error: Unknown option $1."; exit 1
-            ;;
+        -pes) PES="$2" ;;
+        -first_pe) FIRST_PE="$2" ;;
+        -local_pes) LOCAL_PES="$2" ;;
+        -mode) MODE="$2" ;;
+        -qp_count) QP_COUNT="$2" ;;
+        -elems) ELEMS="$2" ;;
+        -heap_mb) HEAP_MB="$2" ;;
+        -first_npu) FIRST_NPU="$2" ;;
+        -ipport) IPPORT="$2" ;;
+        *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
+    shift 2
 done
 
+check_range() {
+    local option="$1" value="$2" min="$3" max="$4"
+    if [[ ! "$value" =~ ^[0-9]{1,10}$ ]] || (( 10#$value < min || 10#$value > max )); then
+        echo "$option requires a decimal integer in [$min, $max]." >&2
+        exit 1
+    fi
+}
+
+LOCAL_PES=${LOCAL_PES:-$PES}
+check_range -pes "$PES" 2 16384
+check_range -first_pe "$FIRST_PE" 0 "$(( 10#$PES - 1 ))"
+check_range -local_pes "$LOCAL_PES" 1 "$(( 10#$PES - 10#$FIRST_PE ))"
+check_range -first_npu "$FIRST_NPU" 0 "$(( 2147483647 - 10#$LOCAL_PES + 1 ))"
+check_range -qp_count "$QP_COUNT" 1 56
+check_range -elems "$ELEMS" "$(( 2 * 10#$QP_COUNT ))" 268435456
+check_range -heap_mb "$HEAP_MB" 1 4096
+case "$MODE" in
+    warp|block|all) ;;
+    *) echo "-mode requires warp, block, or all." >&2; exit 1 ;;
+esac
+
+if [[ -z "$IPPORT" ]] && (( 10#$LOCAL_PES < 10#$PES )); then
+    echo "Specify -ipport when launching a subset of PEs." >&2
+    exit 1
+fi
+IPPORT=${IPPORT:-tcp://127.0.0.1:8999}
+case "$IPPORT" in
+    tcp://*|tcp6://*) ;;
+    \[*\]:*) IPPORT="tcp6://$IPPORT" ;;
+    *) IPPORT="tcp://$IPPORT" ;;
+esac
+SESSION_ID=${IPPORT#*://}
+if (( ${#IPPORT} >= 64 )); then
+    echo "-ipport exceeds the bootstrap address length limit." >&2
+    exit 1
+fi
+if [[ "$IPPORT" =~ ^tcp://[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:([0-9]+)$ ||
+      "$IPPORT" =~ ^tcp6://\[[0-9a-fA-F:.]+\]:([0-9]+)$ ]]; then
+    check_range -ipport "${BASH_REMATCH[1]}" 1025 65535
+else
+    echo "-ipport requires an IPv4 or bracketed IPv6 address with a port." >&2
+    exit 1
+fi
+export SHMEM_UID_SESSION_ID="$SESSION_ID"
+export LD_LIBRARY_PATH="$PROJECT_ROOT/build/lib${ASCEND_HOME_PATH:+:${ASCEND_HOME_PATH}/lib64}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+BIN="$PROJECT_ROOT/build/bin/simt_udma_qp_demo"
+if [[ ! -x "$BIN" ]]; then
+    echo "Executable not found: $BIN" >&2
+    echo "Build with: bash scripts/build.sh -examples -enable_simt -soc_type Ascend950" >&2
+    exit 1
+fi
+
 pids=()
-for (( idx = 0; idx < ${GNPU_NUM}; idx = idx + 1 )); do
-    ${PROJECT_ROOT}/build/bin/${EXAMPLE} -pes ${GNPU_NUM} -pe ${idx} -mode ${MODE} -qp_count ${QP_COUNT} \
-        -elems ${ELEMS} -heap_mb ${HEAP_MB} -first_npu ${FIRST_NPU} -ipport ${IPPORT} &
-    pid=$!
-    pids+=("$pid")
-    echo "$pid background process recorded"
+cleanup() {
+    if (( ${#pids[@]} > 0 )); then
+        kill "${pids[@]}" 2>/dev/null
+        wait "${pids[@]}" 2>/dev/null
+    fi
+    exit 1
+}
+trap cleanup INT TERM
+
+for (( local_pe = 0; local_pe < 10#$LOCAL_PES; ++local_pe )); do
+    pe=$(( 10#$FIRST_PE + local_pe ))
+    device=$(( 10#$FIRST_NPU + local_pe ))
+    echo "Launching PE $pe/$PES on logical NPU $device (bootstrap: $IPPORT)"
+    "$BIN" -pes "$PES" -pe "$pe" -mode "$MODE" -qp_count "$QP_COUNT" \
+        -elems "$ELEMS" -heap_mb "$HEAP_MB" -first_pe "$FIRST_PE" -first_npu "$FIRST_NPU" -ipport "$IPPORT" &
+    pids+=("$!")
 done
 
 ret=0
-for pid in ${pids[@]}; do
-    wait $pid
-    cur_ret=$?
-    echo "wait process $pid done"
-    if [[ $cur_ret -ne 0 ]]; then
-        ret=$cur_ret
-    fi
+for index in "${!pids[@]}"; do
+    wait "${pids[index]}" || ret=$?
+    # Keep cleanup from signalling PEs that have already exited.
+    unset 'pids[index]'
 done
 
-cd ${CURRENT_DIR}
-exit $ret
+exit "$ret"

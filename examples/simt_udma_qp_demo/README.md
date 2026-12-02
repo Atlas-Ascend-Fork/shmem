@@ -63,10 +63,10 @@ bash scripts/build.sh -examples -enable_simt -soc_type Ascend950
 ### 运行示例
 
 ```bash
-# 默认运行：2 个 PE、2 个 QP、两模式（warp/block）依次运行、1MB 数据
+# 默认运行：2 个 PE、每个对端 2 个 QP，依次运行 warp 和 block，每次传输 1 MiB
 bash examples/simt_udma_qp_demo/run.sh
 
-# 指定参数：4 个 PE、4 个 QP、仅 warp 模式、1MB 数据
+# 4 个 PE、每个对端 4 个 QP，仅运行 warp，每次传输 1 MiB
 bash examples/simt_udma_qp_demo/run.sh -pes 4 -qp_count 4 -mode warp -elems 1048576
 
 # 8 个 QP 验证 block 模式
@@ -88,19 +88,41 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -qp_count 4 -mode warp -heap_mb 20
 
 数据校验失败时，程序打印首个错误位置、实际值和期望值。`run.sh` 会等待所有 PE 进程，并在任意进程失败时返回非 0。
 
+### 两机运行
+
+跨机运行要求节点间 UB 链路连通。本样例的 Put/Get 通过 UDMA 完成，运行前请按 [udma_demo](../udma_demo/README.md) 中的方法确认节点间 UB 链路连通。
+
+各主机使用相同版本的样例程序和 SHMEM 库，且 `-pes`、`-qp_count`、`-mode`、`-elems`、`-heap_mb` 和 `-ipport` 的取值一致。`-ipport` 指向 PE 0 所在主机，所有参与主机均须能访问该地址。并行运行的任务应使用不同的 bootstrap 端口。
+
+两台主机均须显式指定 `-local_pes` 和 `-ipport`。PE 0 所在主机若省略 `-local_pes`，会在本机拉起全部 PE，其余主机将等待至超时。
+
+以下示例在两台主机上各使用一张逻辑卡 0，PE 0 所在主机的 IP 为 `192.168.1.10`。
+
+```bash
+# node0
+bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 0 -local_pes 1 -first_npu 0 -ipport 192.168.1.10:8999
+
+# node1
+bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 1 -local_pes 1 -first_npu 0 -ipport 192.168.1.10:8999
+```
+
+在此配置下，两个 PE 的 Put/Get 都跨机。默认模式下，两端分别应通过 warp-put、warp-get、block-put 和 block-get 四项校验。
+
 ### 运行参数
 
 `run.sh` 支持如下参数：
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-pes` | `2` | PE 总数，必须至少为 2；脚本启动相同数量的进程。 |
+| `-pes` | `2` | 所有主机的全局 PE 总数，范围为 `[2, 16384]`。 |
+| `-first_pe` | `0` | 本机首个全局 PE 编号，范围为 `[0, pes - 1]`。 |
+| `-local_pes` | `-pes` 的值 | 本机启动的 PE 数，范围为 `[1, pes - first_pe]`。跨机时须显式指定。各主机的 PE 区间须互不重叠，并覆盖全部全局 PE。 |
 | `-qp_count` | `2` | 每个对端 PE 创建的 QP 数，范围为 `[1, 56]`，所有 PE 必须一致。 |
 | `-mode` | `all` | 执行模式，支持 `warp`、`block`、`all`（两模式依次运行）。 |
-| `-elems` | `1048576` | 每个 PE 搬运的字节数，至少为 QP 数的 2 倍（UDMA 引擎要求每个 QP 单次传输不低于 2 字节）；支持不均分。 |
-| `-heap_mb` | `1024` | 每个 PE 的 SHMEM 对称堆大小，单位为 MiB；非 2MB 对齐值将向上取整到 2MB；必须同时容纳三段对称缓冲区（origin + res_put + res_get）。 |
-| `-first_npu` | `0` | PE i 绑定的逻辑 NPU 编号为 `first_npu + i`。 |
-| `-ipport` | `tcp://127.0.0.1:8999` | 引导初始化地址。 |
+| `-elems` | `1048576` | 每个 PE 的 Put 和 Get 各传输的字节数，范围为 `[2 × qp_count, 268435456]`。数据可在各 QP 间不均分。 |
+| `-heap_mb` | `1024` | 每个 PE 的对称堆大小，单位为 MiB，范围为 `[1, 4096]`。须容纳 `origin`、`res_put`、`res_get` 三段缓冲区，即不小于 `-elems` 字节数的 3 倍。 |
+| `-first_npu` | `0` | 本机首张逻辑卡的编号。全局 PE `pe` 使用 `first_npu + (pe - first_pe)`，对应的卡须对进程可见。 |
+| `-ipport` | `tcp://127.0.0.1:8999` | PE 0 的 bootstrap 地址。启动部分 PE 时须显式指定。IPv4 格式为 `IP:PORT` 或 `tcp://IP:PORT`，IPv6 格式为 `[IP]:PORT` 或 `tcp6://[IP]:PORT`。端口范围为 `[1025, 65535]`。 |
 
 ## 使用约束（接口契约摘要）
 
@@ -108,5 +130,5 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -qp_count 4 -mode warp -heap_mb 20
 2. 同一 `(pe, qp_idx)` 同一时刻只允许一个驱动者（warp/block：一个线程组）；多线程并行请绑定不同 `qp_idx`。
 3. `_nbi` 返回仅代表 WQE 已提交；读/写相关内存前必须调用对应的 quiet。
 4. warp/block 变体为集合调用，VF 启动的全部线程必须都执行到接口。block quiet 变体内部使用 `asc_syncthreads` 同步，确保所有线程在完成确认后才返回；warp quiet 变体依赖 warp lockstep，无块级同步。put/get 的 warp/block 变体同样为集合调用，VF 全部线程必须参与。
-5. 单请求传输 2~256MB，且每个 QP 单次传输不低于 2 字节。
+5. 每个 QP 的单次请求传输 2 字节至 256 MiB。
 6. 本样例不支持 Multi-link 链路模式和 PutSignal 操作（这些是 SIMD 版 `udma_qp_demo` 的能力）。

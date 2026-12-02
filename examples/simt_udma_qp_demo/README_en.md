@@ -63,10 +63,10 @@ Build artifact: `build/bin/simt_udma_qp_demo`.
 ### Run Examples
 
 ```bash
-# Default: 2 PEs, 2 QPs, both modes (warp/block) run sequentially, 1 MB data
+# Default: 2 PEs, 2 QPs per peer, warp followed by block, 1 MiB per transfer
 bash examples/simt_udma_qp_demo/run.sh
 
-# Specify parameters: 4 PEs, 4 QPs, warp mode only, 1 MB data
+# 4 PEs, 4 QPs per peer, warp only, 1 MiB per transfer
 bash examples/simt_udma_qp_demo/run.sh -pes 4 -qp_count 4 -mode warp -elems 1048576
 
 # 8 QPs, block mode
@@ -88,19 +88,41 @@ On success, each PE outputs:
 
 On data validation failure, the program prints the first failing position, actual value, and expected value. `run.sh` waits for all PE processes and returns a non-zero status when any process fails.
 
+### Run on Two Hosts
+
+A cross-host run requires UB connectivity between nodes. This sample performs Put/Get through UDMA, so confirm the inter-node UB link connectivity as described in [udma_demo](../udma_demo/README_en.md) before running.
+
+Use the same sample and SHMEM build and identical values for `-pes`, `-qp_count`, `-mode`, `-elems`, `-heap_mb`, and `-ipport` on all hosts. Set `-ipport` to an address on the PE 0 host that all participating hosts can reach. Use distinct bootstrap ports for concurrent runs.
+
+Both hosts must specify `-local_pes` and `-ipport` explicitly. If the PE 0 host omits `-local_pes`, it launches every PE locally and the other host waits until it times out.
+
+This example uses logical NPU 0 on each host and assumes that the PE 0 host has IP address `192.168.1.10`.
+
+```bash
+# node0
+bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 0 -local_pes 1 -first_npu 0 -ipport 192.168.1.10:8999
+
+# node1
+bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 1 -local_pes 1 -first_npu 0 -ipport 192.168.1.10:8999
+```
+
+All Put and Get traffic crosses hosts in this configuration. In the default mode, both PEs should pass warp-put, warp-get, block-put, and block-get.
+
 ### Runtime Parameters
 
 `run.sh` supports the following parameters:
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `-pes` | `2` | Total number of PEs; must be at least 2. The script launches the same number of processes. |
+| `-pes` | `2` | Global PE count across all hosts, in `[2, 16384]`. |
+| `-first_pe` | `0` | First global PE ID on this host, in `[0, pes - 1]`. |
+| `-local_pes` | Value of `-pes` | Number of PEs to launch on this host, in `[1, pes - first_pe]`. Required for a multi-host run. The host ranges must cover all global PEs without overlaps. |
 | `-qp_count` | `2` | Number of QPs created for each remote PE. Range: `[1, 56]`. Must be identical on all PEs. |
 | `-mode` | `all` | Execution mode: `warp`, `block`, or `all` (both modes run sequentially). |
-| `-elems` | `1048576` | Number of bytes transferred by each PE. Must be at least 2 times the QP count (the UDMA engine requires each QP to transfer at least 2 bytes per request). Uneven partitioning is supported. |
-| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB; values not 2MB-aligned are rounded up to 2MB. Must accommodate three symmetric buffers (origin + res_put + res_get). |
-| `-first_npu` | `0` | PE i is bound to logical NPU `first_npu + i`. |
-| `-ipport` | `tcp://127.0.0.1:8999` | Bootstrap initialization address. |
+| `-elems` | `1048576` | Bytes transferred per PE in each Put and each Get, in `[2 × qp_count, 268435456]`. The data may be split unevenly across QPs. |
+| `-heap_mb` | `1024` | Symmetric heap size per PE, in MiB, within `[1, 4096]`. Must hold the `origin`, `res_put`, and `res_get` buffers, i.e. at least 3 times `-elems` in bytes. |
+| `-first_npu` | `0` | First local logical NPU ID. Global PE `pe` uses `first_npu + (pe - first_pe)`, which must be visible to its process. |
+| `-ipport` | `tcp://127.0.0.1:8999` | Bootstrap address on the PE 0 host. Required when launching a subset of PEs. IPv4 uses `IP:PORT` or `tcp://IP:PORT`, and IPv6 uses `[IP]:PORT` or `tcp6://[IP]:PORT`. The port range is `[1025, 65535]`. |
 
 ## Usage Constraints (Interface Contract Summary)
 
@@ -108,5 +130,5 @@ On data validation failure, the program prints the first failing position, actua
 2. At any given time, one `(pe, qp_idx)` may be driven by a single driver (warp/block: one thread group). Use distinct `qp_idx` values for multi-thread parallelism.
 3. A `_nbi` return only indicates that the WQE has been submitted. The matching quiet must be called before reading or writing the relevant memory.
 4. The warp/block variants are collective calls; every thread of the VF must invoke them. The block quiet variant internally uses `asc_syncthreads` to ensure all threads observe the completed state before returning; the warp quiet variant relies on warp lockstep with no block-level synchronization. The put/get warp/block variants are also collective calls; all threads of the VF must participate.
-5. A single request transfers 2 B to 256 MB, and each QP must transfer at least 2 bytes per request.
+5. A single request on a QP transfers 2 bytes to 256 MiB.
 6. This sample does not support Multi-link mode or PutSignal operations (these are capabilities of the SIMD version `udma_qp_demo`).
