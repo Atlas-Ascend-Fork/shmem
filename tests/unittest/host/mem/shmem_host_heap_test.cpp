@@ -9,6 +9,7 @@
  */
 #include <cstdint>
 #include <unordered_set>
+#include <vector>
 #include <gtest/gtest.h>
 
 #include "acl/acl.h"
@@ -508,6 +509,17 @@ TEST_F(ShareMemoryManagerTest, free_merge)
             auto ptr4 = aclshmem_malloc(size);
             ASSERT_NE(nullptr, ptr4);
 
+            std::vector<void*> tail_blocks;
+            // 占住堆尾剩余整块，保证后续失败来自碎片，而不受内部预留容量影响。
+            for (;;) {
+                void* block = aclshmem_malloc(size);
+                // 剩余空间不足一块后，停止填充并保留已经申请的尾块。
+                if (block == nullptr) {
+                    break;
+                }
+                tail_blocks.push_back(block);
+            }
+
             aclshmem_free(ptr2);
             aclshmem_free(ptr4);
 
@@ -518,6 +530,10 @@ TEST_F(ShareMemoryManagerTest, free_merge)
 
             auto ptr6 = aclshmem_malloc(size * 3UL);
             ASSERT_NE(nullptr, ptr6);
+            // 碎片合并验证结束后回收填充块。
+            for (void* block : tail_blocks) {
+                aclshmem_free(block);
+            }
             test_finalize(stream, device_id);
         },
         local_mem_size, process_count);

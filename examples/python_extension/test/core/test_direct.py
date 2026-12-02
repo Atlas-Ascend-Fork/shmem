@@ -66,7 +66,13 @@ def run_direct_test():
         raise ValueError('[ERROR] non-member PE did not receive ACLSHMEM_TEAM_INVALID')
 
     # 5. create team
-    team_id = ash.team_split_strided(0, pe, 1, 1)
+    team_id = core.ACLSHMEM_TEAM_INVALID
+    # WORLD 全员按相同顺序创建各 PE 的单成员 team，每个 PE 仅保留自己的句柄。
+    for start in range(world_size):
+        created = ash.team_split_strided(0, start, 1, 1)
+        # 非成员获得 INVALID，不覆盖前面已经取得的有效句柄。
+        if pe == start:
+            team_id = created
 
     # 6. team_my_pe, team_n_pes
     team_my_pe = core.direct.team_my_pe(team_id)

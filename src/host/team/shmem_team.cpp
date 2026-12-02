@@ -8,18 +8,18 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <bitset>
+#include <chrono>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <vector>
+#include <thread>
 #include <iostream>
 #include <cmath>
 #include <mutex>
 
 #include "acl/acl.h"
 #include "shmemi_host_common.h"
-#include "gm2gm/shmemi_device_cc_kernel.h"
 std::bitset<ACLSHMEM_MAX_TEAMS> g_team_mask;
 aclshmemx_team_t* g_aclshmem_team_pool = nullptr;
 std::recursive_mutex g_team_mutex;
@@ -48,8 +48,9 @@ void aclshmemi_team_restore_mask_for_test()
     g_team_mask = g_saved_team_mask;
 }
 #endif
-
 namespace {
+uint8_t* g_team_exchange_buffer = nullptr;
+uint64_t g_team_rounds[ACLSHMEM_MAX_TEAMS] = {};
 
 constexpr uint32_t core_sync_stride_for_aiv_count(uint32_t aiv_count)
 {
@@ -96,6 +97,174 @@ inline bool is_valid_team(aclshmem_team_t& team)
         is_allocated && g_state.team_pools[team] != nullptr);
 }
 
+// 每个父 team 保留独立的计数和通知槽，连续创建不同父 team 的子队列时沿用各自轮次。
+static uint8_t* team_exchange_slot(aclshmem_team_t team)
+{
+    return g_team_exchange_buffer + team * team_exchange_stride(g_state.npes);
+}
+
+static void merge_team_data(TeamMask& ids, const TeamMask& peer_ids)
+{
+    // 只有每个子成员都空闲的 ID 才能被选中。
+    for (size_t i = 0; i < ids.size(); ++i) {
+        ids[i] &= peer_ids[i];
+    }
+}
+
+static void merge_team_data(int32_t& status, int32_t peer_status)
+{
+    // 任一父成员创建失败，整个子 team 创建失败。
+    if (status == ACLSHMEM_SUCCESS) {
+        status = peer_status;
+    }
+}
+
+// 复用收发缓冲交换位图或状态，父成员全部读完后才能覆盖本轮数据。
+template <typename T>
+static int32_t exchange_team_data(aclshmem_team_t team, const T& send, T& result)
+{
+    const auto& parent = g_aclshmem_team_pool[team];
+    const auto stream = g_state_host.default_stream;
+    const int batch = std::min<uint32_t>(parent.size, TEAM_RECV_BATCH);
+    // 复用固定容量的 Host 收集区，避免创建途中分配失败；访问由现有 team 锁保护。
+    static std::array<T, TEAM_RECV_BATCH> peer_data;
+    const auto timeout =
+        std::chrono::seconds(g_boot_handle.timeControlOut ? g_boot_handle.timeControlOut : DEFAULT_TIMEOUT);
+    auto* slot = team_exchange_slot(team);
+    auto* counter = reinterpret_cast<uint64_t*>(slot);
+    auto* device_send = g_team_exchange_buffer + ACLSHMEM_MAX_TEAMS * team_exchange_stride(g_state.npes);
+    auto* device_recv = device_send + sizeof(TeamMask);
+    // Host 按调用推进轮次，拷贝失败也不回退，后续交换不能冒充本轮通知。
+    const uint64_t round_id = ++g_team_rounds[team];
+    ACLSHMEM_CHECK_RET(aclrtMemcpy(device_send, sizeof(T), &send, sizeof(T), ACL_MEMCPY_HOST_TO_DEVICE));
+    // 第一阶段等全员发布，第二阶段等全员读完，同一信号槽的前驱始终固定。
+    for (int phase = 0; phase < 2; ++phase) {
+        const uint64_t count = round_id * 2 + phase;
+        ACLSHMEM_CHECK_RET(aclrtMemcpy(counter, sizeof(count), &count, sizeof(count), ACL_MEMCPY_HOST_TO_DEVICE));
+        int round = 0;
+        for (int step = 1; step < parent.size; step <<= 1) {
+            const int peer = parent.pe_mapping[(parent.mype + step) % parent.size];
+            auto* signal = reinterpret_cast<uint64_t*>(slot + (++round) * ACLSHMEM_SYNCBIT_SIZE);
+            (void)aclrtGetLastError(ACL_RT_THREAD_LEVEL);
+            aclshmemx_putmem_on_stream(signal, counter, sizeof(count), peer, stream);
+            const auto launch_ret = aclrtGetLastError(ACL_RT_THREAD_LEVEL);
+            const auto sync_ret = aclrtSynchronizeStream(stream);
+            ACLSHMEM_CHECK_RET(launch_ret);
+            ACLSHMEM_CHECK_RET(sync_ret);
+            // 只读本轮已发布的数据；读完后的确认允许前驱先进入下一轮。
+            const auto deadline = std::chrono::steady_clock::now() + timeout;
+            uint64_t observed = 0;
+            while (observed < count) {
+                ACLSHMEM_CHECK_RET(
+                    aclrtMemcpy(&observed, sizeof(observed), signal, sizeof(observed), ACL_MEMCPY_DEVICE_TO_HOST));
+                if (phase == 0 && observed / 2 > round_id) {
+                    SHM_LOG_ERROR("parent team exchange was interrupted, team=" << team << ", round=" << round_id);
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                if (observed < count) {
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        SHM_LOG_ERROR("parent team notification timeout, team=" << team << ", round=" << round_id);
+                        return ACLSHMEM_TIMEOUT_ERROR;
+                    }
+                    std::this_thread::yield();
+                }
+            }
+        }
+        if (phase != 0) {
+            continue;
+        }
+        // 按父 rank 分批收集，每批统一同步并回读，最后一批只处理剩余成员。
+        for (int first = 0; first < parent.size; first += batch) {
+            const int n = std::min(batch, parent.size - first);
+            aclError launch_ret = ACL_SUCCESS;
+            for (int i = 0; i < n; ++i) {
+                const int pe = first + i;
+                if (pe != parent.mype) {
+                    (void)aclrtGetLastError(ACL_RT_THREAD_LEVEL);
+                    aclshmemx_getmem_on_stream(
+                        device_recv + i * sizeof(T), device_send, sizeof(T), parent.pe_mapping[pe], stream);
+                    launch_ret = aclrtGetLastError(ACL_RT_THREAD_LEVEL);
+                    // 提交失败即停止本批收集，不能把接收区旧数据当成本轮位图或状态。
+                    if (launch_ret != ACL_SUCCESS) {
+                        break;
+                    }
+                }
+            }
+            // 先等待本批已经提交的任务结束，再返回提交错误，避免后续交换复用仍在写入的缓冲。
+            const auto sync_ret = aclrtSynchronizeStream(stream);
+            ACLSHMEM_CHECK_RET(launch_ret);
+            ACLSHMEM_CHECK_RET(sync_ret);
+            ACLSHMEM_CHECK_RET(
+                aclrtMemcpy(peer_data.data(), n * sizeof(T), device_recv, n * sizeof(T), ACL_MEMCPY_DEVICE_TO_HOST));
+            // 自身数据直接取本地值，按父 rank 顺序合并所有批次的结果。
+            for (int i = 0; i < n; ++i) {
+                const T& value = first + i == parent.mype ? send : peer_data[i];
+                if (first + i == 0) {
+                    result = value;
+                } else {
+                    merge_team_data(result, value);
+                }
+            }
+        }
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+// 交换新成员的空闲位图，按 64 位块求交后选择最低空闲 ID；此处不占用槽位。
+static int32_t select_common_team_idx(aclshmem_team_t parent_team, bool is_member)
+{
+    TeamMask free_ids;
+    free_ids.fill(UINT64_MAX);
+    // 非子成员提供全一位图，选号只受子成员的空闲槽位约束。
+    if (is_member) {
+        for (int32_t i = 0; i < ACLSHMEM_MAX_TEAMS; ++i) {
+            if (g_team_mask.test(i)) {
+                free_ids[i / 64] &= ~(1ULL << (i % 64));
+            }
+        }
+    }
+    TeamMask common_ids;
+    if (exchange_team_data(parent_team, free_ids, common_ids) != ACLSHMEM_SUCCESS) {
+        return ACLSHMEM_TEAM_INVALID;
+    }
+    common_ids[0] &= ~1ULL;
+    // 跳过整块已占用的 ID。
+    for (size_t i = 0; i < common_ids.size(); ++i) {
+        if (common_ids[i] != 0) {
+            return static_cast<int32_t>(i * 64 + __builtin_ctzll(common_ids[i]));
+        }
+    }
+    return ACLSHMEM_TEAM_INVALID;
+}
+
+// 子 team 创建完成后由父成员汇合。读票失败也投失败票，最终决定在所有成员读完前保持不变。
+static int32_t subteam_creation_rendezvous(aclshmem_team_t parent_team, int32_t status, bool& rendezvous_done)
+{
+    rendezvous_done = false;
+    int32_t vote = ACLSHMEM_SUCCESS;
+    int32_t ret = exchange_team_data(parent_team, status, vote);
+    if (ret != ACLSHMEM_SUCCESS) {
+        vote = ACLSHMEM_INNER_ERROR;
+    }
+    int32_t decision = ACLSHMEM_SUCCESS;
+    ACLSHMEM_CHECK_RET(exchange_team_data(parent_team, vote, decision));
+    rendezvous_done = true;
+    return decision;
+}
+
+// ID 复用时同时清零信号和计数；随后必须完成成员就绪确认才能启动新 team 的 barrier。
+static int32_t reset_team_sync_state(aclshmem_team_t team)
+{
+    void* pool = reinterpret_cast<void*>(g_state.sync_pool + static_cast<uint64_t>(team) * SYNC_ARRAY_SIZE);
+    void* counter = reinterpret_cast<void*>(g_state.sync_counter + static_cast<uint64_t>(team) * SYNC_COUNTER_SIZE);
+    ACLSHMEM_CHECK_RET(aclrtMemset(
+        team_exchange_slot(team), team_exchange_stride(g_state.npes), 0, team_exchange_stride(g_state.npes)));
+    ACLSHMEM_CHECK_RET(aclrtMemset(pool, SYNC_ARRAY_SIZE, 0, SYNC_ARRAY_SIZE));
+    ACLSHMEM_CHECK_RET(aclrtMemset(counter, SYNC_COUNTER_SIZE, 0, SYNC_COUNTER_SIZE));
+    g_team_rounds[team] = 0;
+    return ACLSHMEM_SUCCESS;
+}
+
 inline void release_team_idx(aclshmem_team_t team)
 {
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
@@ -104,19 +273,6 @@ inline void release_team_idx(aclshmem_team_t team)
         if (g_aclshmem_team_pool != nullptr) {
             g_aclshmem_team_pool[team] = {};
         }
-    }
-}
-
-inline void device_team_destroy(int32_t team_idx)
-{
-    std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
-    // device_ptr Free
-    aclshmemx_team_t* device_team_ptr = g_state.team_pools[team_idx];
-    if (device_team_ptr != nullptr) {
-        if (aclrtFree((void*)device_team_ptr) != ACL_SUCCESS) {
-            SHM_LOG_ERROR("aclrtFree for device_team_ptr failed for team " << team_idx);
-        }
-        g_state.team_pools[team_idx] = nullptr;
     }
 }
 
@@ -147,7 +303,24 @@ inline int32_t device_team_update(int team_idx, aclshmemx_team_t* host_team_ptr)
 inline void rollback_team_creation(aclshmem_team_t team)
 {
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
-    device_team_destroy(team);
+    auto* device_team = g_state.team_pools[team];
+    // 设备表撤销成功前保留对象及槽位，避免已发布的设备引用指向释放后的内存。
+    if (device_team != nullptr) {
+        g_state.team_pools[team] = nullptr;
+        int32_t status = update_device_state();
+        // 撤销失败时恢复本地引用并保留槽位，后续显式清理仍能找到这个对象。
+        if (status != ACLSHMEM_SUCCESS) {
+            g_state.team_pools[team] = device_team;
+            SHM_LOG_ERROR("revoke device team failed, team=" << team << ", ret=" << status);
+            return;
+        }
+        status = aclrtFree(device_team);
+        if (status != ACL_SUCCESS) {
+            g_state.team_pools[team] = device_team;
+            SHM_LOG_ERROR("free revoked device team failed, team=" << team << ", ret=" << status);
+            return;
+        }
+    }
     release_team_idx(team);
 }
 
@@ -233,6 +406,7 @@ int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count)
     /* Initialize ACLSHMEM_TEAM_WORLD */
     if (g_instance_ctx->id == 0) {
         g_team_mask.reset();
+        std::fill_n(g_team_rounds, ACLSHMEM_MAX_TEAMS, 0);
     }
     int team_size = g_instance_ctx->id == 0 ? ACLSHMEM_MAX_TEAMS : 1;
     g_aclshmem_team_pool = (aclshmemx_team_t*)calloc(team_size, sizeof(aclshmemx_team_t));
@@ -273,19 +447,35 @@ int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count)
         return ret;
     }
 
-    return aclshmemi_team_init_core_sync_counter();
-}
-
-int32_t first_free_idx_fetch()
-{
-    std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
-    for (int32_t i = ACLSHMEM_TEAM_WORLD + 1; i < ACLSHMEM_MAX_TEAMS; i++) {
-        if (!g_team_mask.test(i)) {
-            g_team_mask.set(i);
-            return i;
+    ret = aclshmemi_team_init_core_sync_counter();
+    if (ret != ACLSHMEM_SUCCESS) {
+        return ret;
+    }
+    // team 创建仅支持实例 0，初始化时预留一份对称发送区和接收区，避免创建时再做全局分配。
+    if (g_instance_ctx->id == 0) {
+        const auto batch = std::min<uint32_t>(size, TEAM_RECV_BATCH);
+        size_t bytes = ACLSHMEM_MAX_TEAMS * team_exchange_stride(size) + (1ULL + batch) * sizeof(TeamMask);
+        g_team_exchange_buffer = static_cast<uint8_t*>(aclshmem_malloc(bytes));
+        int32_t local_status = g_team_exchange_buffer == nullptr ? ACLSHMEM_INNER_ERROR :
+                                                                   aclrtMemset(g_team_exchange_buffer, bytes, 0, bytes);
+        // 初始化本来就由全员参与，成功收尾或集合清理之前先汇总新增缓冲的准备结果。
+        std::array<int32_t, ACLSHMEM_MAX_PES> peer_status;
+        ret = g_boot_handle.allgather(&local_status, peer_status.data(), sizeof(local_status), &g_boot_handle);
+        // 任一 PE 准备失败，所有 PE 都进入相同的清理路径。
+        for (int i = 0; ret == ACLSHMEM_SUCCESS && i < size; ++i) {
+            ret = peer_status[i];
+        }
+        if (ret != ACLSHMEM_SUCCESS) {
+            // 局部分配失败时各端指针可能不同，先本地回收新增缓冲，避免 collective free 缺员。
+            if (g_team_exchange_buffer != nullptr) {
+                (void)aclshmemi_memory_manager->release(g_team_exchange_buffer);
+                g_team_exchange_buffer = nullptr;
+            }
+            aclshmemi_team_finalize();
+            return ACLSHMEM_INNER_ERROR;
         }
     }
-    return -1;
+    return ACLSHMEM_SUCCESS;
 }
 
 int32_t aclshmemi_team_finalize()
@@ -300,6 +490,11 @@ int32_t aclshmemi_team_finalize()
         }
     }
 
+    // 仅实例 0 持有创建协商暂存区，其生命周期与 team 模块一致。
+    if (g_instance_ctx->id == 0 && g_team_exchange_buffer != nullptr) {
+        aclshmem_free(g_team_exchange_buffer);
+        g_team_exchange_buffer = nullptr;
+    }
     if (g_state.sync_counter != 0) {
         aclshmem_free(reinterpret_cast<void*>(g_state.sync_counter));
         g_state.sync_counter = 0;
@@ -398,9 +593,17 @@ int32_t aclshmem_team_split_strided(
         return ACLSHMEM_INVALID_PARAM;
     }
 
-    int32_t global_pe = src_team->mype;
+    // 在父 team 内验证整个子序列，避免 WORLD 中合法、却不属于父 team 的尾成员。
+    const int64_t last_rank = pe_start + static_cast<int64_t>(pe_size - 1) * pe_stride;
+    if (last_rank >= src_team->size) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+
+    // 嵌套 team 的成员判断使用 WORLD rank，与下面的全局映射保持一致。
+    int32_t global_pe = aclshmem_my_pe();
     int32_t global_pe_start = src_team->pe_mapping[pe_start];
-    int32_t global_pe_stride = src_team->stride * pe_stride;
+    // 单成员 team 只需要一个位置，规范化步长可避免重复嵌套时累乘溢出。
+    int32_t global_pe_stride = pe_size == 1 ? 1 : src_team->stride * pe_stride;
     int32_t global_pe_end = global_pe_start + global_pe_stride * (pe_size - 1);
 
     if (global_pe_start >= aclshmem_n_pes() || global_pe_end >= aclshmem_n_pes()) {
@@ -413,49 +616,51 @@ int32_t aclshmem_team_split_strided(
 
     aclshmemx_team_t my_team{};
     my_team.mype = (global_pe - global_pe_start) / global_pe_stride;
-
-    if (global_pe < global_pe_start || (global_pe - global_pe_start) % global_pe_stride || my_team.mype >= pe_size) {
-        SHM_LOG_INFO("This PE is not a member of the new team.");
-        return ACLSHMEM_SUCCESS;
-    }
-
-    for (int i = 0; i < ACLSHMEM_MAX_PES; i++) {
-        my_team.pe_mapping[i + ACLSHMEM_MAX_PES] = -1;
-    }
-
-    my_team.start = global_pe_start;
-    my_team.stride = global_pe_stride;
-    my_team.size = pe_size;
-
-    for (int i = 0; i < pe_size; i++) {
-        int temp_global_pe = global_pe_start + i * global_pe_stride;
-        my_team.pe_mapping[i] = temp_global_pe;
-        my_team.pe_mapping[temp_global_pe + ACLSHMEM_MAX_PES] = i;
-    }
-
-    my_team.team_idx = first_free_idx_fetch();
-    if (my_team.team_idx == -1) {
-        SHM_LOG_ERROR("create team failed, team num is full!");
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    g_aclshmem_team_pool[my_team.team_idx] = my_team;
-    if (device_team_update(my_team.team_idx, &g_aclshmem_team_pool[my_team.team_idx]) != 0) {
-        rollback_team_creation(my_team.team_idx);
-        SHM_LOG_ERROR("create team failed, malloc device state failed!");
-        return ACLSHMEM_INNER_ERROR;
-    }
-    if (update_device_state() != 0) {
-        rollback_team_creation(my_team.team_idx);
-        if (update_device_state() != ACLSHMEM_SUCCESS) {
-            SHM_LOG_ERROR("restore device state failed after team creation rollback!");
+    bool is_member =
+        global_pe >= global_pe_start && (global_pe - global_pe_start) % global_pe_stride == 0 && my_team.mype < pe_size;
+    int32_t common_idx = select_common_team_idx(parent_team, is_member);
+    const bool reserved = is_member && common_idx != ACLSHMEM_TEAM_INVALID;
+    ret = common_idx == ACLSHMEM_TEAM_INVALID ? ACLSHMEM_INNER_ERROR : ACLSHMEM_SUCCESS;
+    // 仅子成员占用共同 ID，非成员也参加创建结果汇合。
+    if (reserved) {
+        g_team_mask.set(common_idx);
+        my_team.start = global_pe_start;
+        my_team.stride = global_pe_stride;
+        my_team.size = pe_size;
+        my_team.team_idx = common_idx;
+        // 非成员的 WORLD rank 无法翻译为子 team rank，保留 -1。
+        for (int i = 0; i < ACLSHMEM_MAX_PES; i++) {
+            my_team.pe_mapping[i + ACLSHMEM_MAX_PES] = -1;
         }
-        SHM_LOG_ERROR("create team failed, update state failed!");
+        // 填充新 team 与 WORLD 的双向 rank 映射。
+        for (int i = 0; i < pe_size; i++) {
+            int pe = global_pe_start + i * global_pe_stride;
+            my_team.pe_mapping[i] = pe;
+            my_team.pe_mapping[pe + ACLSHMEM_MAX_PES] = i;
+        }
+        g_aclshmem_team_pool[common_idx] = my_team;
+        ret = reset_team_sync_state(common_idx);
+        // 本地创建失败也参加完成确认，让所有成员统一回滚。
+        if (ret == ACLSHMEM_SUCCESS) {
+            ret = device_team_update(common_idx, &g_aclshmem_team_pool[common_idx]);
+        }
+        if (ret == ACLSHMEM_SUCCESS) {
+            ret = update_device_state();
+        }
+    }
+    bool rendezvous_done = false;
+    if (subteam_creation_rendezvous(parent_team, ret, rendezvous_done) != ACLSHMEM_SUCCESS) {
+        // 未读到最终决定时只报错，保留可能已被其他 PE 使用的对象及槽位。
+        if (reserved && rendezvous_done) {
+            rollback_team_creation(common_idx);
+        }
         return ACLSHMEM_INNER_ERROR;
     }
-    SHM_LOG_INFO("create team success:" << team_config2string(&my_team));
-    *new_team = my_team.team_idx;
-    return 0;
+    // 父成员确认创建成功后，子成员才向调用方返回有效句柄。
+    if (reserved) {
+        *new_team = common_idx;
+    }
+    return ACLSHMEM_SUCCESS;
 }
 
 int aclshmemi_team_split_2d_precheck(
@@ -549,135 +754,6 @@ int aclshmemi_team_split_2d_y(
     return first_error;
 }
 
-namespace {
-
-// signal_addr[0] is reserved by the signal APIs. One word per world PE and a
-// final summary word are available for the parent-team failure agreement.
-constexpr int32_t TEAM_SPLIT_STATUS_BASE = 1;
-int32_t* team_split_status_slot(int32_t global_pe)
-{
-    if (global_pe < 0 || global_pe >= g_state.npes) {
-        return nullptr;
-    }
-    return reinterpret_cast<int32_t*>(g_state.signal_addr) + TEAM_SPLIT_STATUS_BASE + global_pe;
-}
-
-int32_t* team_split_status_summary_slot()
-{
-    return reinterpret_cast<int32_t*>(g_state.signal_addr) + TEAM_SPLIT_STATUS_BASE + g_state.npes;
-}
-
-bool team_split_is_member(const aclshmemx_team_t& team) { return team.mype >= 0 && team.mype < team.size; }
-
-int32_t aclshmemi_team_split_status_prepare(aclshmem_team_t parent_team)
-{
-    const aclshmemx_team_t& team = g_aclshmem_team_pool[parent_team];
-    if (!team_split_is_member(team) || g_state.signal_addr == 0) {
-        return team_split_is_member(team) ? ACLSHMEM_INNER_ERROR : ACLSHMEM_SUCCESS;
-    }
-
-    int32_t ret = ACLSHMEM_SUCCESS;
-    if (team.mype == 0) {
-        // The root reads every member's slot from its own symmetric array.
-        // Clear those root-local slots here; clearing each PE's local copy
-        // leaves stale failures behind in the root's array.
-        for (int32_t i = 0; i < team.size; ++i) {
-            if (aclrtMemset(team_split_status_slot(team.pe_mapping[i]), sizeof(int32_t), 0, sizeof(int32_t)) !=
-                ACL_SUCCESS) {
-                SHM_LOG_ERROR("reset team split status failed for PE " << team.pe_mapping[i]);
-                ret = ACLSHMEM_INNER_ERROR;
-            }
-        }
-        if (aclrtMemset(team_split_status_summary_slot(), sizeof(int32_t), 0, sizeof(int32_t)) != ACL_SUCCESS) {
-            SHM_LOG_ERROR("reset team split status summary failed");
-            ret = ACLSHMEM_INNER_ERROR;
-        }
-    }
-
-    // The parent-team barrier makes the root's status resets visible before
-    // any member starts allocating X/Y teams.
-    aclshmem_barrier(parent_team);
-    return ret;
-}
-
-int32_t aclshmemi_team_split_status_gate(aclshmem_team_t parent_team, int32_t local_status)
-{
-    const aclshmemx_team_t& team = g_aclshmem_team_pool[parent_team];
-    if (!team_split_is_member(team) || g_state.signal_addr == 0) {
-        return team_split_is_member(team) ? ACLSHMEM_INNER_ERROR : local_status;
-    }
-
-    const int32_t root_pe = team.pe_mapping[0];
-    int32_t* local_status_slot = team_split_status_slot(g_state.mype);
-    if (local_status_slot == nullptr) {
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    // Report only failures. Each PE owns one slot in the root's symmetric
-    // status array, so SET is sufficient and works for all transports.
-    if (local_status != ACLSHMEM_SUCCESS) {
-        if (g_state.mype == root_pe) {
-            if (aclrtMemset(local_status_slot, sizeof(int32_t), 1, sizeof(int32_t)) != ACL_SUCCESS) {
-                SHM_LOG_ERROR("record local team split failure failed");
-            }
-        } else {
-            aclshmemx_signal_op_on_stream(
-                local_status_slot, 1, ACLSHMEM_SIGNAL_SET, root_pe, g_state_host.default_stream);
-        }
-    }
-    aclshmem_barrier(parent_team);
-
-    int32_t global_failure = local_status != ACLSHMEM_SUCCESS ? 1 : 0;
-    if (team.mype == 0) {
-        for (int32_t i = 0; i < team.size; ++i) {
-            const int32_t global_pe = team.pe_mapping[i];
-            if (team_split_status_slot(global_pe) == nullptr) {
-                SHM_LOG_ERROR("invalid team split PE " << global_pe);
-                global_failure = 1;
-                continue;
-            }
-            int32_t status = 0;
-            if (aclrtMemcpy(
-                    &status, sizeof(status), team_split_status_slot(global_pe), sizeof(status),
-                    ACL_MEMCPY_DEVICE_TO_HOST) != ACL_SUCCESS) {
-                SHM_LOG_ERROR("read team split status failed for PE " << global_pe);
-                global_failure = 1;
-                continue;
-            }
-            global_failure = global_failure || status != 0;
-        }
-
-        int32_t summary = global_failure ? 1 : 0;
-        if (aclrtMemset(team_split_status_summary_slot(), sizeof(summary), summary, sizeof(summary)) != ACL_SUCCESS) {
-            SHM_LOG_ERROR("write team split status summary failed");
-            global_failure = 1;
-            summary = 1;
-        }
-        for (int32_t i = 1; i < team.size; ++i) {
-            aclshmemx_signal_op_on_stream(
-                team_split_status_summary_slot(), summary, ACLSHMEM_SIGNAL_SET, team.pe_mapping[i],
-                g_state_host.default_stream);
-        }
-    }
-
-    // Ensure every member observes the root's summary before deciding whether
-    // to destroy locally-created child teams.
-    aclshmem_barrier(parent_team);
-    int32_t summary = 0;
-    if (aclrtMemcpy(
-            &summary, sizeof(summary), team_split_status_summary_slot(), sizeof(summary), ACL_MEMCPY_DEVICE_TO_HOST) !=
-        ACL_SUCCESS) {
-        SHM_LOG_ERROR("read team split status summary failed");
-        summary = 1;
-    }
-    if (summary != 0) {
-        return local_status == ACLSHMEM_SUCCESS ? ACLSHMEM_INNER_ERROR : local_status;
-    }
-    return local_status;
-}
-
-} // namespace
-
 int aclshmem_team_split_2d(aclshmem_team_t parent_team, int x_range, aclshmem_team_t* x_team, aclshmem_team_t* y_team)
 {
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
@@ -689,11 +765,7 @@ int aclshmem_team_split_2d(aclshmem_team_t parent_team, int x_range, aclshmem_te
         return ret;
     }
 
-    int32_t local_ret = aclshmemi_team_split_status_prepare(parent_team);
-
     aclshmemx_team_t* src_team = &g_aclshmem_team_pool[parent_team];
-    int32_t src_start = src_team->start;
-    int32_t src_stride = src_team->stride;
     int32_t src_size = src_team->size;
     if (x_range > src_size) {
         x_range = src_size;
@@ -701,24 +773,27 @@ int aclshmem_team_split_2d(aclshmem_team_t parent_team, int x_range, aclshmem_te
     int32_t x_team_counts = static_cast<int32_t>(std::ceil(src_size / static_cast<double>(x_range)));
     int32_t y_team_counts = x_range;
 
-    if (local_ret == ACLSHMEM_SUCCESS) {
-        local_ret = aclshmemi_team_split_2d_x(parent_team, x_team_counts, src_size, x_range, x_team);
-    }
-    if (local_ret == ACLSHMEM_SUCCESS) {
-        local_ret = aclshmemi_team_split_2d_y(parent_team, y_team_counts, src_size, x_range, y_team);
-    }
+    int32_t local_ret = aclshmemi_team_split_2d_x(parent_team, x_team_counts, src_size, x_range, x_team);
+    // 局部交换出错也完成相同数量的切分调用，保持后续父 team 轮次一致。
+    int32_t y_ret = aclshmemi_team_split_2d_y(parent_team, y_team_counts, src_size, x_range, y_team);
 
-    ret = aclshmemi_team_split_status_gate(parent_team, local_ret);
+    // 父成员确认二维操作的整体结果后，才能发布或销毁各轴 team。
+    ret = local_ret == ACLSHMEM_SUCCESS ? y_ret : local_ret;
+    bool rendezvous_done = false;
+    ret = subteam_creation_rendezvous(parent_team, ret, rendezvous_done);
     if (ret != ACLSHMEM_SUCCESS) {
-        if (*x_team != ACLSHMEM_TEAM_INVALID) {
-            aclshmem_team_destroy(*x_team);
-            *x_team = ACLSHMEM_TEAM_INVALID;
+        // 未读到最终决定时保留对象，避免销毁其他 PE 可能已成功取得的轴 team。
+        if (rendezvous_done) {
+            if (*x_team != ACLSHMEM_TEAM_INVALID) {
+                aclshmem_team_destroy(*x_team);
+            }
+            if (*y_team != ACLSHMEM_TEAM_INVALID) {
+                aclshmem_team_destroy(*y_team);
+            }
         }
-        if (*y_team != ACLSHMEM_TEAM_INVALID) {
-            aclshmem_team_destroy(*y_team);
-            *y_team = ACLSHMEM_TEAM_INVALID;
-        }
-        return ret;
+        *x_team = ACLSHMEM_TEAM_INVALID;
+        *y_team = ACLSHMEM_TEAM_INVALID;
+        return ACLSHMEM_INNER_ERROR;
     }
     return ACLSHMEM_SUCCESS;
 }
@@ -742,17 +817,27 @@ int32_t aclshmem_team_translate_pe(aclshmem_team_t src_team, int32_t src_pe, acl
 
 void aclshmem_team_destroy(aclshmem_team_t team)
 {
+    if (team < 0 || team >= ACLSHMEM_MAX_TEAMS) {
+        return;
+    }
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
     if (!is_valid_team(team)) {
         SHM_LOG_WARN("input team is invalid!, team: " << team);
         return;
     }
 
-    device_team_destroy(team);
-    release_team_idx(team);
-    if (update_device_state() != ACLSHMEM_SUCCESS) {
-        SHM_LOG_WARN("update state failed when destroy team!");
+    // WORLD 在实例退出时按原有顺序清理，子 team 仍须先撤销设备引用再释放槽位。
+    if (team == ACLSHMEM_TEAM_WORLD) {
+        if (aclrtFree(g_state.team_pools[team]) != ACL_SUCCESS) {
+            SHM_LOG_ERROR("aclrtFree failed for WORLD team");
+        }
+        g_state.team_pools[team] = nullptr;
+        if (update_device_state() != ACLSHMEM_SUCCESS) {
+            SHM_LOG_WARN("update state failed when destroy team!");
+        }
+        return;
     }
+    rollback_team_creation(team);
 }
 
 int32_t aclshmem_my_pe(void) { return g_state.mype; }

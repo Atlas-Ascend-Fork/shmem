@@ -16,6 +16,7 @@
 
 #include "acl/acl.h"
 #include "shmemi_host_common.h"
+#include "host/data_plane/shmem_host_cc.h"
 #include "unittest_main_test.h"
 #include "team_kernel.h"
 
@@ -149,6 +150,42 @@ TEST(TestTeamApi, TestShmemTeam)
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
     test_mutil_task(test_aclshmem_team, local_mem_size, process_count);
+}
+
+void test_aclshmem_overlapping_team_slots(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    aclrtStream stream;
+    test_init(rank_id, n_ranks, local_mem_size, &stream);
+    ASSERT_NE(stream, nullptr);
+
+    // 前半成员先占用槽 1，再让偶数成员创建重叠 team，覆盖成员空闲槽不一致的情况。
+    aclshmem_team_t team_a = ACLSHMEM_TEAM_INVALID;
+    aclshmem_team_t team_b = ACLSHMEM_TEAM_INVALID;
+    ASSERT_EQ(aclshmem_team_split_strided(ACLSHMEM_TEAM_WORLD, 0, 1, n_ranks / 2, &team_a), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(aclshmem_team_split_strided(ACLSHMEM_TEAM_WORLD, 0, 2, n_ranks / 2, &team_b), ACLSHMEM_SUCCESS);
+    if (rank_id % 2 == 0) {
+        EXPECT_EQ(team_b, 2);
+        aclshmem_barrier(team_b);
+    }
+    aclshmem_barrier_all();
+
+    if (team_b != ACLSHMEM_TEAM_INVALID) {
+        aclshmem_team_destroy(team_b);
+    }
+    if (team_a != ACLSHMEM_TEAM_INVALID) {
+        aclshmem_team_destroy(team_a);
+    }
+    test_finalize(stream, device_id);
+}
+
+TEST(TestTeamApi, TestShmemOverlappingTeamSlots)
+{
+    // 按 WORLD 规模统一决定是否执行，避免不同本地卡数让部分机器跳过集合调用。
+    if (test_global_ranks < 4 || test_global_ranks % 2 != 0) {
+        GTEST_SKIP() << "This case needs an even number of at least four PEs";
+    }
+    test_mutil_task(test_aclshmem_overlapping_team_slots, 1024UL * 1024UL * 1024, test_gnpu_num);
 }
 
 void test_aclshmem_team_config(int rank_id, int n_ranks, uint64_t local_mem_size)

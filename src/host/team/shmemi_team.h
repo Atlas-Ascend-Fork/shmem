@@ -10,8 +10,31 @@
 #ifndef SHMEMI_TEAM_H
 #define SHMEMI_TEAM_H
 
-#include "stdint.h"
+#include <array>
+#include <cstdint>
 #include "host_device/shmem_common_types.h"
+
+using TeamMask = std::array<uint64_t, (ACLSHMEM_MAX_TEAMS + 63) / 64>;
+
+// 单批最多收集 1024 个 PE，限制大 team 的临时缓冲容量。
+constexpr uint32_t TEAM_RECV_BATCH = 1024;
+
+// 每个父 team 保留独立的计数和通知槽。
+constexpr uint64_t team_exchange_stride(uint64_t npes)
+{
+    uint64_t rounds = 0;
+    for (uint64_t peers = npes > 0 ? npes - 1 : 0; peers != 0; peers >>= 1) {
+        ++rounds;
+    }
+    return (1 + rounds) * ACLSHMEM_SYNCBIT_SIZE;
+}
+
+// 固定预留覆盖最大规模的内部对象，避免挤占用户申请的堆容量。
+static_assert(
+    SYNC_POOL_SIZE + SYNC_COUNTERS_SIZE + ALIGN_TO((ACLSHMEM_MAX_PES + 2ULL) * sizeof(int32_t), 512ULL) +
+            ACLSHMEM_MAX_TEAMS * team_exchange_stride(ACLSHMEM_MAX_PES) + (1ULL + TEAM_RECV_BATCH) * sizeof(TeamMask) <=
+        ACLSHMEM_EXTRA_SIZE,
+    "ACLSHMEM_EXTRA_SIZE must cover internal control objects and team exchange buffers");
 
 int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count);
 

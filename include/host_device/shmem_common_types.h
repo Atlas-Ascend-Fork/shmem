@@ -265,7 +265,8 @@ typedef uint64_t aclshmemx_team_uniqueid_t;
 
 /// \def ACLSHMEM_EXTRA_SIZE
 /// \brief Aligned size of the ACLSHMEM extra memory, aligned to the memory page size
-#define ACLSHMEM_EXTRA_SIZE ALIGN_TO(ACLSHMEM_EXTRA_SIZE_UNALIGNED, ACLSHMEM_PAGE_SIZE)
+// 为 team 协商区增加一页内部预留，覆盖最大规模下的空间需求。
+#define ACLSHMEM_EXTRA_SIZE (ALIGN_TO(ACLSHMEM_EXTRA_SIZE_UNALIGNED, ACLSHMEM_PAGE_SIZE) + ACLSHMEM_PAGE_SIZE)
 
 /**@} */ // end of group_macros
 

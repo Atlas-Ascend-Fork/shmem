@@ -16,8 +16,8 @@ public:
     __aicore__ inline kernel_state_test() {}
     __aicore__ inline void Init(GM_ADDR gva, aclshmem_team_t team_id)
     {
-        gva_gm = (__gm__ int *)gva;
-        team_idx= team_id;
+        gva_gm = (__gm__ int*)gva;
+        team_idx = team_id;
 
         rank = aclshmem_my_pe();
         rank_size = aclshmem_n_pes();
@@ -28,12 +28,15 @@ public:
         aclshmem_int32_p(gva_gm, aclshmem_n_pes(), rank);
         aclshmem_int32_p(gva_gm + 1U, aclshmem_my_pe(), rank);
         aclshmem_int32_p(gva_gm + 2U, aclshmem_team_my_pe(team_idx), rank);
-        aclshmem_int32_p(gva_gm + 3U, aclshmem_team_n_pes(team_idx), rank);
-        aclshmem_int32_p(gva_gm + 4U, aclshmem_team_translate_pe(team_idx,
-            aclshmem_team_n_pes(team_idx) - 1, ACLSHMEM_TEAM_WORLD), rank);
+        int team_size = aclshmem_team_n_pes(team_idx);
+        aclshmem_int32_p(gva_gm + 3U, team_size, rank);
+        // 已回滚的槽位没有成员，也没有可翻译的最后一个 PE。
+        int last_pe = team_size > 0 ? aclshmem_team_translate_pe(team_idx, team_size - 1, ACLSHMEM_TEAM_WORLD) : -1;
+        aclshmem_int32_p(gva_gm + 4U, last_pe, rank);
     }
+
 private:
-    __gm__ int *gva_gm;
+    __gm__ int* gva_gm;
     aclshmem_team_t team_idx;
 
     int64_t rank;

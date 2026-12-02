@@ -264,7 +264,8 @@ void RunTwoPeMixedHeap(int rankId, int rankCount, uint64_t localMemSize, bool pr
             ACL_MEMCPY_HOST_TO_DEVICE),
         ACL_SUCCESS);
 
-    auto* tailAllocation = static_cast<int*>(aclshmem_malloc(sizeof(int)));
+    // 导入的前缀保持原映射，尾部仍能一次分配用户要求的完整容量。
+    auto* tailAllocation = static_cast<int*>(aclshmem_malloc(localMemSize));
     ASSERT_NE(tailAllocation, nullptr);
     const int localTailValue = 200 + rankId;
     ASSERT_EQ(
