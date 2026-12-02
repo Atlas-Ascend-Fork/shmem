@@ -64,4 +64,4 @@ jobs:
     if: "${{ default() }}"
     runs-on: ['self-hosted','npu=2','smoke=204']
     container:
-      image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.image_version }}
+      image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/ubuntu:24.04.CANN900.arm.260730
