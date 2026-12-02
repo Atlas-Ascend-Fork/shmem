@@ -323,7 +323,7 @@ def _import_bindings():
         aclshmem_team_get_config, OptionalAttr, aclshmem_global_exit, set_conf_store_tls,
         set_log_level, set_extern_logger, aclshmem_signal_wait_until,
         UniqueId, MemType, InstanceContext, Handle, ProfData,
-        RuntimeConfig, ConfigState, NetLayer,
+        RuntimeConfig, ConfigState, UdmaQpConfig, RdmaQpConfig, NetLayer,
         ACLSHMEM_TEAM_WORLD, ACLSHMEM_TEAM_INVALID,
     )
 
@@ -409,6 +409,8 @@ __all__ = [
     'InitStatus',
     'OpEngineType',
     'RuntimeConfig',
+    'UdmaQpConfig',
+    'RdmaQpConfig',
     'ConfigState',
     'NetLayer',
     'UniqueId',

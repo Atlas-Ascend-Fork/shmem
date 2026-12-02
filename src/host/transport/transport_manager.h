@@ -21,6 +21,8 @@ namespace transport {
 struct TransportDeviceInfo {
     uint64_t rdmaInfoAddress{0};
     uint64_t udmaInfoAddress{0};
+    uint64_t rdmaActiveQpOffsetsAddress{0};
+    uint64_t rdmaActiveQpIndicesAddress{0};
 };
 
 class TransportManager {

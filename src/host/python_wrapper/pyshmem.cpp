@@ -15,10 +15,13 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "shmem.h"
+#include "init/shmemi_qp_preset.h"
 #include "host_device/shmem_common_types.h"
 
 namespace py = pybind11;
@@ -41,8 +44,78 @@ struct ProfData {
     std::vector<std::vector<int64_t>> cycles;
 };
 
+struct QpBitmapOwner {
+    bool specified{false};
+    std::vector<std::vector<uint64_t>> rows;
+    py::object GetBitmap() const { return specified ? py::cast(rows) : py::none(); }
+    void SetBitmap(py::object input)
+    {
+        if (input.is_none()) {
+            specified = false;
+            rows.clear();
+            return;
+        }
+        std::vector<std::vector<uint64_t>> next;
+        try {
+            for (auto row : input.cast<py::sequence>()) {
+                std::vector<uint64_t> words;
+                for (auto value : py::reinterpret_borrow<py::object>(row).cast<py::sequence>()) {
+                    if (!PyLong_Check(value.ptr())) {
+                        throw py::value_error("Bitmap elements must be uint64 integers");
+                    }
+                    words.push_back(py::cast<uint64_t>(value));
+                }
+                if (!next.empty() && words.size() != next.front().size()) {
+                    throw py::value_error("Bitmap rows must have equal width");
+                }
+                next.push_back(std::move(words));
+            }
+        } catch (const py::cast_error&) {
+            throw py::value_error("Bitmap must be a rectangular sequence of uint64 integers");
+        }
+        rows = std::move(next);
+        specified = true;
+    }
+};
+
+struct RdmaQpConfigWrapper : QpBitmapOwner {};
+struct UdmaQpConfigWrapper : QpBitmapOwner {
+    bool layersSpecified{false};
+    std::vector<uint32_t> layers;
+    py::object GetLayers() const { return layersSpecified ? py::cast(layers) : py::none(); }
+    void SetLayers(py::object input)
+    {
+        if (input.is_none()) {
+            layersSpecified = false;
+            layers.clear();
+            return;
+        }
+        std::vector<uint32_t> next;
+        try {
+            for (auto value : input.cast<py::sequence>()) {
+                if (!PyLong_Check(value.ptr()) && !py::isinstance<aclshmemx_net_layer_t>(value)) {
+                    throw py::value_error("Layers must be uint32 integers or NetLayer values");
+                }
+                const py::object object = py::reinterpret_borrow<py::object>(value);
+                next.push_back(py::int_(object).cast<uint32_t>());
+            }
+        } catch (const py::cast_error&) {
+            throw py::value_error("Layers must fit uint32");
+        }
+        layers = std::move(next);
+        layersSpecified = true;
+    }
+};
+
+struct RuntimeConfigWrapper {
+    aclshmem_runtime_config_t fixed{};
+    std::shared_ptr<UdmaQpConfigWrapper> udma;
+    std::shared_ptr<RdmaQpConfigWrapper> rdma;
+};
+
 class InitAttrWrapper {
 public:
+    RuntimeConfigWrapper runtime;
     aclshmemx_init_attr_t& native() { return attr_; }
 
     const aclshmemx_init_attr_t& native() const { return attr_; }
@@ -79,6 +152,98 @@ struct BufferDescWrapper {
     uint64_t size = 0;
     std::shared_ptr<aclshmemx_buffer_optional_attr_t> optional_attr;
 };
+
+struct InitConfigFrame {
+    aclshmemx_init_attr_t attr{};
+    aclshmem_udma_qp_config_t udma{};
+    aclshmem_rdma_qp_config_t rdma{};
+    std::vector<uint64_t> udmaBitmap;
+    std::vector<uint64_t> rdmaBitmap;
+    std::vector<uint32_t> udmaNetLayer;
+};
+
+template <typename Block>
+static int32_t materialize_bitmap(
+    const QpBitmapOwner& input, uint32_t N, uint32_t Q, Block& block, std::vector<uint64_t>& words)
+{
+    if (!input.specified) {
+        return ACLSHMEM_SUCCESS;
+    }
+    const uint32_t W = static_cast<uint32_t>((uint64_t{Q} + 63) / 64);
+    if (input.rows.size() != N || N == 0 || input.rows.front().size() != W) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    for (const auto& row : input.rows) {
+        words.insert(words.end(), row.begin(), row.end());
+    }
+    block.peer_count = N;
+    block.words_per_peer = W;
+    block.qp_bitmap = words.data();
+    return ACLSHMEM_SUCCESS;
+}
+
+static int32_t materialize_init_config(const InitAttrWrapper& attributes, InitConfigFrame& frame)
+try {
+    frame.attr = attributes.native();
+
+    auto& attr = frame.attr;
+    // The native decoder handles all historical and unknown versions.
+    if (attr.option_attr.version != ACLSHMEM_INIT_ATTR_VERSION) {
+        return ACLSHMEM_SUCCESS;
+    }
+    attr.runtime_config = attributes.runtime.fixed;
+    auto& fixed = attr.runtime_config;
+    std::optional<UdmaQpConfigWrapper> udma;
+    std::optional<RdmaQpConfigWrapper> rdma;
+    if (attributes.runtime.udma != nullptr &&
+        (attributes.runtime.udma->specified || attributes.runtime.udma->layersSpecified)) {
+        udma.emplace(*attributes.runtime.udma);
+    }
+    if (attributes.runtime.rdma != nullptr && attributes.runtime.rdma->specified) {
+        rdma.emplace(*attributes.runtime.rdma);
+    }
+    // Snapshot both inputs before dropping the GIL. The native mutex may be held
+    // by a thread invoking a Python logger.
+    if ((udma && fixed.udma_qp_num == 0) || (rdma && fixed.rdma_qp_num == 0)) {
+        py::gil_scoped_release release;
+        if (udma && fixed.udma_qp_num == 0) {
+            const auto status = aclshmemi_get_qp_preset(ACLSHMEM_DATA_OP_UDMA, &fixed.udma_qp_num);
+            if (status != ACLSHMEM_SUCCESS) {
+                return status;
+            }
+        }
+        if (rdma && fixed.rdma_qp_num == 0) {
+            const auto status = aclshmemi_get_qp_preset(ACLSHMEM_DATA_OP_ROCE, &fixed.rdma_qp_num);
+            if (status != ACLSHMEM_SUCCESS) {
+                return status;
+            }
+        }
+    }
+    if (udma) {
+        const auto status = materialize_bitmap(*udma, attr.n_pes, fixed.udma_qp_num, frame.udma, frame.udmaBitmap);
+        if (status != ACLSHMEM_SUCCESS) {
+            return status;
+        }
+        if (udma->layersSpecified) {
+            if (udma->layers.size() != fixed.udma_qp_num) {
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            frame.udmaNetLayer = std::move(udma->layers);
+            frame.udma.qp_net_layer = frame.udmaNetLayer.data();
+        }
+        fixed.udma_qp_config = &frame.udma;
+    }
+    if (rdma) {
+        const auto status = materialize_bitmap(*rdma, attr.n_pes, fixed.rdma_qp_num, frame.rdma, frame.rdmaBitmap);
+        if (status != ACLSHMEM_SUCCESS) {
+            return status;
+        }
+        fixed.rdma_qp_config = &frame.rdma;
+    }
+    return ACLSHMEM_SUCCESS;
+} catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
+}
 
 namespace {
 
@@ -167,8 +332,10 @@ int InitWithAttributes(aclshmemx_bootstrap_t bootstrap_flags, const InitAttrWrap
     auto snapshot = attributes;
     aclshmemx_uniqueid_t uid{};
     snapshot.copy_uid_for_init(uid);
+    InitConfigFrame frame;
+    const auto status = materialize_init_config(snapshot, frame);
     py::gil_scoped_release release;
-    return aclshmemx_init_attr(bootstrap_flags, &snapshot.native());
+    return aclshmemi_init_attr_from_binding(bootstrap_flags, &frame.attr, status, false, nullptr, 0);
 }
 
 int aclshmem_initialize(const InitAttrWrapper& attributes)
@@ -296,21 +463,44 @@ void DefineShmemAttr(py::module_& m)
         .value("DISABLED", ACLSHMEM_CONFIG_DISABLED)
         .value("ENABLED", ACLSHMEM_CONFIG_ENABLED);
 
-    py::class_<aclshmem_runtime_config_t>(m, "RuntimeConfig", R"(
+    py::class_<shm::UdmaQpConfigWrapper, std::shared_ptr<shm::UdmaQpConfigWrapper>>(
+        m, "UdmaQpConfig",
+        "Owned configuration: layers are Q uint32/NetLayer entries. None inherits. "
+        "UDMA sparse connections are pending support. A non-None bitmap returns ACLSHMEM_NOT_SUPPORTED.")
+        .def(
+            py::init([](py::object bitmap, py::object layers) {
+                auto config = std::make_shared<shm::UdmaQpConfigWrapper>();
+                config->SetBitmap(bitmap);
+                config->SetLayers(layers);
+                return config;
+            }),
+            py::arg("qp_bitmap") = py::none(), py::arg("qp_net_layer") = py::none())
+        .def_property(
+            "qp_bitmap", &shm::UdmaQpConfigWrapper::GetBitmap, &shm::UdmaQpConfigWrapper::SetBitmap,
+            "None or rectangular uint64 rows. Assignment copies; reads return a list copy.")
+        .def_property(
+            "qp_net_layer", &shm::UdmaQpConfigWrapper::GetLayers, &shm::UdmaQpConfigWrapper::SetLayers,
+            "None inherits; Q DEFAULT entries clear the policy. Assignment and reads copy.");
+    py::class_<shm::RdmaQpConfigWrapper, std::shared_ptr<shm::RdmaQpConfigWrapper>>(
+        m, "RdmaQpConfig", "Owned RDMA bitmap: [N][ceil(Q/64)] uint64 values; None uses the default plan.")
+        .def(
+            py::init([](py::object bitmap) {
+                auto config = std::make_shared<shm::RdmaQpConfigWrapper>();
+                config->SetBitmap(bitmap);
+                return config;
+            }),
+            py::arg("qp_bitmap") = py::none())
+        .def_property(
+            "qp_bitmap", &shm::RdmaQpConfigWrapper::GetBitmap, &shm::RdmaQpConfigWrapper::SetBitmap,
+            "Assignment copies rows; reads return a list copy.");
+
+    py::class_<shm::RuntimeConfigWrapper>(m, "RuntimeConfig", R"(
 Runtime configuration carried by InitAttr.runtime_config.
-Keep the default InitAttr().option_attr.version to use this object. Recognized legacy versions,
-including zero, ignore the entire runtime_config and use process count presets. An unrecognized
-version makes initialization return ACLSHMEM_INVALID_PARAM.
 
 sdma_qp_num, udma_qp_num and rdma_qp_num request counts for this initialization.
 Zero inherits the process preset (initially 1); a positive value overrides it without changing it.
-SDMA requests local streams when transport resources are created (up to the device vector-core count or 72).
-Direct UDMA on Ascend950 and ROCE with RDMA v2 use logical QP indices per peer (up to 56).
-Nonzero ROCE input requires RDMA v2 even when ROCE is disabled. All count fields are validated;
-select engines separately in option_attr.data_op_engine_type. UDMA relay instances enabling UDMA require
-an effective UDMA count of 1. Counts are fixed for each instance until finalization.
-Count properties accept integers in [0, 2**32 - 1]; values outside this range raise TypeError
-on assignment. Representable values are checked against engine limits during initialization.
+SDMA counts local streams; UDMA/ROCE counts logical QP indices per peer (up to 56).
+Explicit ROCE input requires RDMA v2. Counts are fixed until finalization.
 
 udma_shared_jetty (ConfigState, Ascend950 only) controls whether peers resolving to the same
 (local EID, qp slot) share one underlying jetty; with a single QP this reduces to the same local
@@ -326,17 +516,27 @@ While shared jetty is enabled, all operations that mutate the queue state of one
 every UDMA submission (put/get/atomic), quiet, and the in-path capacity polling -- must be issued
 serially by the caller; only operations on different jetties may run in parallel. The data path adds
 no concurrency protection to the queue index advance.)")
-        .def(py::init([]() { return new aclshmem_runtime_config_t{}; }))
-        .def_readwrite("udma_shared_jetty", &aclshmem_runtime_config_t::udma_shared_jetty)
+        .def(py::init<>())
+        .def_property(
+            "udma_shared_jetty", [](const shm::RuntimeConfigWrapper& c) { return c.fixed.udma_shared_jetty; },
+            [](shm::RuntimeConfigWrapper& c, aclshmem_config_state_t value) { c.fixed.udma_shared_jetty = value; })
+        .def_property(
+            "sdma_qp_num", [](const shm::RuntimeConfigWrapper& c) { return c.fixed.sdma_qp_num; },
+            [](shm::RuntimeConfigWrapper& c, uint32_t v) { c.fixed.sdma_qp_num = v; },
+            "Local stream count; 0 inherits the preset.")
+        .def_property(
+            "udma_qp_num", [](const shm::RuntimeConfigWrapper& c) { return c.fixed.udma_qp_num; },
+            [](shm::RuntimeConfigWrapper& c, uint32_t v) { c.fixed.udma_qp_num = v; },
+            "Logical UDMA count; 0 inherits the preset.")
+        .def_property(
+            "rdma_qp_num", [](const shm::RuntimeConfigWrapper& c) { return c.fixed.rdma_qp_num; },
+            [](shm::RuntimeConfigWrapper& c, uint32_t v) { c.fixed.rdma_qp_num = v; },
+            "Logical ROCE count; explicit input requires RDMA v2.")
         .def_readwrite(
-            "sdma_qp_num", &aclshmem_runtime_config_t::sdma_qp_num,
-            "Local stream count; 0 inherits the process preset.")
+            "udma_qp_config", &shm::RuntimeConfigWrapper::udma, "UdmaQpConfig or None; object held until init returns.")
         .def_readwrite(
-            "udma_qp_num", &aclshmem_runtime_config_t::udma_qp_num,
-            "Logical UDMA QP count; 0 inherits the process preset.")
-        .def_readwrite(
-            "rdma_qp_num", &aclshmem_runtime_config_t::rdma_qp_num,
-            "Logical ROCE QP count; 0 inherits, nonzero input requires RDMA v2.");
+            "rdma_qp_config", &shm::RuntimeConfigWrapper::rdma,
+            "RdmaQpConfig or None; object held until init returns.");
 
     py::enum_<aclshmemx_net_layer_t>(m, "NetLayer")
         .value("LAYER_0", ACLSHMEM_NET_LAYER_0)
@@ -422,11 +622,8 @@ Assigning comm_args directly clears the retained owner. Zero requests a null arg
                 self.native().instance_id = shm::ValidateInstanceId(value);
             })
         .def_property(
-            "runtime_config",
-            [](shm::InitAttrWrapper& self) -> aclshmem_runtime_config_t& { return self.native().runtime_config; },
-            [](shm::InitAttrWrapper& self, const aclshmem_runtime_config_t& value) {
-                self.native().runtime_config = value;
-            },
+            "runtime_config", [](shm::InitAttrWrapper& self) -> shm::RuntimeConfigWrapper& { return self.runtime; },
+            [](shm::InitAttrWrapper& self, const shm::RuntimeConfigWrapper& value) { self.runtime = value; },
             py::return_value_policy::reference_internal);
 
     py::class_<aclshmemx_buffer_optional_attr_t, std::shared_ptr<aclshmemx_buffer_optional_attr_t>>(
@@ -797,9 +994,11 @@ Initialize ACLSHMEM from an InitAttr object using the selected bootstrap mode.
             auto snapshot = attributes;
             aclshmemx_uniqueid_t uid{};
             snapshot.copy_uid_for_init(uid);
+            shm::InitConfigFrame frame;
+            const auto status = shm::materialize_init_config(snapshot, frame);
             py::gil_scoped_release release;
-            return aclshmemx_init_attr_with_buffers(
-                bootstrap_flags, &snapshot.native(), descriptors.data(), descriptors.size());
+            return aclshmemi_init_attr_from_binding(
+                bootstrap_flags, &frame.attr, status, true, descriptors.data(), descriptors.size());
         },
         py::arg("bootstrap_flags"), py::arg("attributes"), py::arg("buffers"),
         R"(Collectively initialize with a sequence of BufferDesc objects; return the native status.

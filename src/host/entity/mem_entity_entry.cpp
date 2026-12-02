@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <new>
+#include "transport_manager.h"
 
 #include "shmemi_logger.h"
 #include "mem_entity_inter.h"
@@ -197,6 +198,16 @@ hybm_entity_t hybm_create_entity_with_transport_options(
     }
 
     return entity.get();
+}
+
+int32_t hybm_get_transport_device_info(hybm_entity_t e, shm::transport::TransportDeviceInfo& out)
+{
+    auto entity = shm::MemEntityFactory::Instance().FindEngineByPtr(e);
+    if (entity == nullptr) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    out = entity->GetTransportDeviceInfo();
+    return ACLSHMEM_SUCCESS;
 }
 
 HYBM_API void hybm_destroy_entity(hybm_entity_t e, uint32_t flags)

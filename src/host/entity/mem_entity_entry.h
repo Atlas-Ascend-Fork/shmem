@@ -13,7 +13,9 @@
 #include <cstddef>
 #include "host_device/shmem_common_types.h"
 #include "hybm_def.h"
-#include "transport_def.h"
+#include "transport_manager.h"
+
+int32_t hybm_get_transport_device_info(hybm_entity_t e, shm::transport::TransportDeviceInfo& out);
 
 /**
  * @brief Initialize hybrid big memory library

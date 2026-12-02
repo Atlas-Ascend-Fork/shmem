@@ -1608,6 +1608,8 @@
         raise RuntimeError(result)
     ```
 
+    稀疏建链的初始化参数和示例见第 68 项 `aclshmemx_init_attr`。
+
 67. **aclshmemx_set_attr_uniqueid_args** — 使用唯一 ID 参数填充 ``InitAttr``。
 
     ```python
@@ -1655,6 +1657,64 @@
     ```
 
     调用 ``set_comm_args()`` 可以保留通信器对象。调用者仍须等到初始化返回后再调用 ``comm.Free()``。
+
+    **稀疏建链配置**
+
+    `UdmaQpConfig`、`RdmaQpConfig` 接口分别赋给 `runtime_config.udma_qp_config`、`rdma_qp_config`。
+    RDMA v2 支持稀疏建链。UDMA 稀疏建链待支持，传入非空 `qp_bitmap` 时返回 `ACLSHMEM_NOT_SUPPORTED`。
+    UDMA 支持默认建链、QP 数量配置和网络层级配置。
+
+    稀疏配置按实例保存。`qp_bitmap` 是 `n_pes` 行、每行 `ceil(Q/64)` 个 uint64 的矩阵，
+    q 对应第 `q//64` 个 word 的第 `q%64` 位；自身行全零，其他行包含 QP0，尾位清零，
+    双端选集必须对称。`Q` 是逻辑编号空间上界；只有当前实例与该 peer 成功建立的 q 才能用于通信。
+    例如 RDMA v2 的 Q=8、位图 0x81 只建立 q=0/7，不能使用 q=1。
+    UDMA 层级 getter 维持默认全量建链下的行为，输出仅在成功时有效。
+
+    以下为 RDMA v2 的双 PE 最小示例，需要可用的 RoCE 环境。使用同版本安装包，绑定设备并由两个进程运行；
+    `rank` 为 0/1，两个进程使用相同的可达 bootstrap 地址。
+
+    ```python
+    import os
+    import torch_npu
+    import torch
+    import shmem as ash
+
+    rank = int(os.environ["RANK"])
+    torch.npu.set_device(int(os.environ["LOCAL_RANK"]))
+    assert ash.set_conf_store_tls(False, "") == 0  # 仅用于可信测试网络
+    attr = ash.InitAttr()
+    attr.my_rank, attr.n_ranks = rank, 2
+    attr.local_mem_size = 1024 * 1024 * 1024
+    attr.ip_port = "tcp://127.0.0.1:8669"  # 双进程位于同一主机
+    attr.option_attr.data_op_engine_type = ash.OpEngineType.ROCE
+    attr.runtime_config.rdma_qp_num = 8
+    attr.runtime_config.rdma_qp_config = ash.RdmaQpConfig(
+        qp_bitmap=[[0 if peer == rank else 0x81] for peer in range(2)])
+    assert ash.aclshmemx_init_attr(ash.InitMode.DEFAULT, attr) == 0
+    try:
+        status, q = ash.aclshmemx_get_qp_num(ash.OpEngineType.ROCE)
+        assert status == 0 and q == 8
+        # Device 通信只使用已建立的 q=0/7，并等待完成后再切换实例或释放资源。
+    finally:
+        assert ash.aclshmem_finalize() == 0
+    ```
+
+    `runtime_config.*_qp_config=None` 或空配置对象均不覆盖默认计划；配置对象的
+    `qp_bitmap=None` 继承 dense 计划。UDMA `qp_net_layer=None` 继承进程层级预设；
+    显式数组须恰有 Q 项，`NetLayer.DEFAULT` 清除该 q 的显式策略，层级数组仅支持 Ascend950 direct UDMA。
+    数组赋值/读取复制数值，runtime 持有配置对象；初始化在释放 GIL 前建立独立快照，init 返回后可修改或释放输入。
+    RDMA v2 支持显式位图。
+
+    两个存活的 RDMA v2 实例可使用不同 Q/选集，例如 A=4/{0,2}、B=8/{0,7}。初始化前设置进程预设为 8，
+    A 显式覆盖 4；B 的 Q=0 继承进程预设 8，不能用当前 A 的 getter 结果作为 B 的预设。
+    使用不同 `instance_id` 初始化；非零实例在默认端口选择模式下须将 `ip_port` 的端口设为 0，
+    并在所有 PE 设置相同的 `SHMEM_INSTANCE_PORT_RANGE=start:end`，由库分配各实例端点。Host 通过 `aclshmemx_instance_ctx_set(id)`
+    选择后查询对应 Q。Device kernel 使用该版本的实例上下文接口选择同一实例，且只能访问该实例的选集。
+    完成对应队列提交并等待设备工作完成后再切换；用 `aclshmemx_finalize(id)` 销毁指定实例，其他实例保持有效。
+    SDMA/MTE 继续使用各自接口，不使用这两个位图配置块。
+
+    Host 库、Python 扩展及 Device kernel 须使用同一版本的配套头文件与二进制。
+    本次 active-QP 私有状态布局发生变化，Device kernel 必须重新编译；不承诺中间版本交叉混用。
 
 69. **aclshmemx_get_uniqueid** — 生成唯一 ID 并填充已有的 ``UniqueId`` 对象。由一个 PE 生成，再将序列化后的 UID 分发给其他 PE。
 

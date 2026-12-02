@@ -38,7 +38,7 @@ int32_t MemEntityDefault::Initialize(const hybm_options* options) noexcept { ret
 
 int32_t MemEntityDefault::Initialize(
     const hybm_options* options, const transport::TransportOptions* transport_options) noexcept
-{
+try {
     std::lock_guard<std::mutex> lock(mutex_);
     if (initialized) {
         SHM_LOG_WARN("The MemEntity has already been initialized, no action needs.");
@@ -73,6 +73,10 @@ int32_t MemEntityDefault::Initialize(
 
     initialized = true;
     return ACLSHMEM_SUCCESS;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
 }
 
 int32_t MemEntityDefault::SetThreadAclDevice()
@@ -648,7 +652,8 @@ void MemEntityDefault::SetHybmDeviceInfo(HybmDeviceMeta& info)
     info.symmetricSize = options_.deviceVASpace;
     info.extraContextSize = 0;
     if (transportManager_ != nullptr) {
-        auto deviceInfo = transportManager_->GetDeviceInfo();
+        transportDeviceInfo_ = transportManager_->GetDeviceInfo();
+        const auto& deviceInfo = transportDeviceInfo_;
         info.qpInfoAddress = deviceInfo.rdmaInfoAddress;
         info.udmaInfoAddress = deviceInfo.udmaInfoAddress;
     } else {

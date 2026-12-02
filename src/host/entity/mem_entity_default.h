@@ -42,6 +42,7 @@ struct SliceExportTransportKey {
 
 class MemEntityDefault : public MemEntity {
 public:
+    transport::TransportDeviceInfo GetTransportDeviceInfo() const noexcept override { return transportDeviceInfo_; }
     explicit MemEntityDefault(int32_t id) noexcept;
     ~MemEntityDefault() override;
 
@@ -79,6 +80,7 @@ public:
         data_op_engine_type_t engine, uint32_t peer, uint32_t qpIdx, uint32_t& netLayer) const noexcept override;
 
 private:
+    transport::TransportDeviceInfo transportDeviceInfo_{};
     static int CheckOptions(const hybm_options* options) noexcept;
     int LoadExtendLibrary() noexcept;
     int UpdateHybmDeviceInfo(uint32_t extCtxSize) noexcept;

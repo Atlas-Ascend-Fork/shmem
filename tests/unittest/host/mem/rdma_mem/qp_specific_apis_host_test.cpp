@@ -20,6 +20,78 @@
 #include "shmemi_host_common.h"
 #include "unittest_main_test.h"
 
+static void run_sparse_rdma_qp(int rank, int ranks, uint64_t heap_size)
+{
+    constexpr uint32_t Q = 8;
+    constexpr size_t words_per_qp = 16;
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    test_set_attr(rank, ranks, heap_size, test_global_ipport, &attr);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_ROCE;
+    attr.runtime_config.rdma_qp_num = Q;
+    std::vector<uint64_t> bitmap(ranks, 0);
+    for (int p = 0; p < ranks; ++p) {
+        if (p != rank) {
+            bitmap[p] = 1 | (uint64_t{1} << (Q - 1)) | ((p + rank) % 2 == 0 ? uint64_t{4} : 0);
+        }
+    }
+    aclshmem_rdma_qp_config_t config{};
+    config.peer_count = ranks;
+    config.words_per_peer = 1;
+    config.qp_bitmap = bitmap.data();
+    attr.runtime_config.rdma_qp_config = &config;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    aclrtStream stream = nullptr;
+    ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+    const size_t words = static_cast<size_t>(ranks) * Q * words_per_qp;
+    const size_t bytes = words * sizeof(uint32_t);
+    auto* data = static_cast<uint8_t*>(aclshmem_malloc(bytes));
+    ASSERT_NE(data, nullptr);
+    std::vector<uint32_t> input(words, 0), output(words);
+    for (size_t i = static_cast<size_t>(rank) * Q * words_per_qp; i < static_cast<size_t>(rank + 1) * Q * words_per_qp;
+         ++i) {
+        input[i] = static_cast<uint32_t>(100 + i);
+    }
+    for (uint32_t operation = 0; operation < 3; ++operation) {
+        ASSERT_EQ(aclrtMemcpy(data, bytes, input.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE), ACL_SUCCESS);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), ACLSHMEM_SUCCESS);
+        test_sparse_rdma_qp(1, stream, data, Q, operation, util_get_ffts_config());
+        if (operation == 2) {
+            aclshmem_handle_t handle{};
+            handle.team_id = ACLSHMEM_TEAM_WORLD;
+            aclshmemx_handle_wait(handle, stream);
+        }
+        ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), ACLSHMEM_SUCCESS);
+        ASSERT_EQ(aclrtMemcpy(output.data(), bytes, data, bytes, ACL_MEMCPY_DEVICE_TO_HOST), ACL_SUCCESS);
+        for (size_t i = 0; i < words; ++i) {
+            const uint32_t peer = static_cast<uint32_t>(i / (Q * words_per_qp));
+            const uint32_t q = static_cast<uint32_t>((i / words_per_qp) % Q);
+            const uint32_t expected = peer == static_cast<uint32_t>(rank) || (bitmap[peer] & (uint64_t{1} << q)) ?
+                                          static_cast<uint32_t>(100 + i) :
+                                          0;
+            ASSERT_EQ(output[i], expected) << "op=" << operation << ", peer=" << peer << ", q=" << q;
+        }
+    }
+    aclshmem_free(data);
+    test_finalize(stream, device);
+}
+
+TEST(TestMemApi, TestSparseQpConfigRdmaDataAndCompletion)
+{
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+    if (test_global_ranks < 2 || test_gnpu_num < 1) {
+        GTEST_SKIP() << "At least two participating PEs required";
+    }
+    test_mutil_task(run_sparse_rdma_qp, 64UL * 1024 * 1024, test_gnpu_num);
+#else
+    GTEST_SKIP() << "RDMA v2 required";
+#endif
+}
+
 namespace {
 constexpr size_t MESSAGE_SIZE = 64;
 constexpr size_t AGGREGATE_MESSAGE_SIZE = 256 * sizeof(uint32_t);

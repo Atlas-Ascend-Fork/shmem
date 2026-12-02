@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <chrono>
 #include <gtest/gtest.h>
+#include <type_traits>
 #include "shmemi_host_common.h"
 #include "utils/exception/shmem_exception_report.h"
 #include "utils/under_api/dl_hcomm_api.h"
@@ -35,6 +36,7 @@
 #include "init/shmemi_init.h"
 #include "unittest_main_test.h"
 #include "unittest/utils/scope_env.h"
+#include "transport/transport_def.h"
 namespace shm {
 constexpr uint32_t timeout = 50;
 void logger_test_example(int level, const char* msg)
@@ -49,11 +51,11 @@ static_assert(sizeof(aclshmem_init_optional_attr_t) == 24, "Unexpected init opti
 static_assert(sizeof(aclshmem_runtime_config_t) == 64, "Unexpected runtime config ABI change");
 static_assert(sizeof(aclshmemx_init_attr_t) == 184, "Unexpected init attr ABI change");
 static_assert(sizeof(aclshmemx_net_layer_t) == sizeof(uint32_t), "Unexpected netLayer ABI width");
-static_assert(alignof(aclshmem_runtime_config_t) == 4, "Unexpected runtime alignment");
+static_assert(alignof(aclshmem_runtime_config_t) == 8, "Unexpected runtime alignment");
 static_assert(offsetof(aclshmem_runtime_config_t, sdma_qp_num) == 4, "Unexpected SDMA count offset");
 static_assert(offsetof(aclshmem_runtime_config_t, udma_qp_num) == 8, "Unexpected UDMA count offset");
 static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_num) == 12, "Unexpected RDMA count offset");
-static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 16, "Unexpected reserved offset");
+static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 32, "Unexpected reserved offset");
 static_assert(offsetof(aclshmemx_init_attr_t, runtime_config) == 120, "Unexpected runtime offset");
 
 void test_aclshmem_init(int rank_id, int n_ranks, uint64_t local_mem_size)
@@ -670,7 +672,7 @@ TEST(TestInitAPI, TestRuntimeConfigAttrVersionDefault)
     EXPECT_EQ(attr.runtime_config.rdma_qp_num, 0U);
     EXPECT_EQ(attr.runtime_config.udma_shared_jetty, ACLSHMEM_CONFIG_DEFAULT);
     EXPECT_TRUE(std::all_of(
-        attr.runtime_config.reserved, attr.runtime_config.reserved + 12, [](uint32_t value) { return value == 0; }));
+        attr.runtime_config.reserved, attr.runtime_config.reserved + 8, [](uint32_t value) { return value == 0; }));
 }
 
 void test_runtime_qp_count_overrides(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
@@ -745,6 +747,172 @@ void test_runtime_qp_finalize_error(int rank, int, uint64_t bytes)
 TEST(TestInitAPI, TestRuntimeQpCountFinalizePropagatesBootstrapError)
 {
     test_mutil_task(test_runtime_qp_finalize_error, 64UL * 1024 * 1024, 1);
+}
+
+template <typename Block>
+void test_sparse_qp_config_invalid(int rank_id, int ranks, uint64_t local_mem_size, data_op_engine_type_t engine)
+{
+    const uint32_t device = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    const std::string original(test_global_ipport);
+    const auto separator = original.rfind(':');
+    ASSERT_NE(separator, std::string::npos);
+    const auto base_port = std::stoul(original.substr(separator + 1));
+    for (int scenario = 0; scenario < 10; ++scenario) {
+        const auto endpoint = original.substr(0, separator + 1) + std::to_string(base_port + 100 + scenario);
+        aclshmemx_init_attr_t attr{};
+        ASSERT_EQ(test_set_attr(rank_id, ranks, local_mem_size, endpoint.c_str(), &attr), ACLSHMEM_SUCCESS);
+        attr.comm_args = nullptr;
+        attr.option_attr.data_op_engine_type = engine;
+        if (engine == ACLSHMEM_DATA_OP_UDMA) {
+            attr.runtime_config.udma_qp_num = 4;
+        } else {
+            attr.runtime_config.rdma_qp_num = 4;
+        }
+        std::vector<uint64_t> bitmap(ranks, 1);
+        bitmap[rank_id] = 0;
+        Block config{};
+        config.peer_count = ranks;
+        config.words_per_peer = 1;
+        config.qp_bitmap = bitmap.data();
+        const int expected = scenario == 0 || scenario == 6                  ? ACLSHMEM_NOT_SUPPORTED :
+                             scenario == 1 || scenario == 2 || scenario == 5 ? ACLSHMEM_INVALID_PARAM :
+                                                                               ACLSHMEM_INVALID_VALUE;
+        // Only rank 0 is invalid: every other PE must still return the same error.
+        if (rank_id == 0) {
+            if (scenario == 0)
+                config.version = 2;
+            if (scenario == 1)
+                config.struct_size = 63;
+            if (scenario == 2)
+                config.reserved[7] = 1;
+            if (scenario == 3)
+                config.peer_count = ranks + 1;
+            if (scenario == 4)
+                bitmap[rank_id] = 1;
+            if (scenario == 5)
+                config.qp_bitmap = nullptr;
+            if (scenario == 6)
+                attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_MTE;
+            if (scenario == 7)
+                bitmap[1] = 0x11;
+            if (scenario == 8)
+                bitmap[1] = 8;
+            if (scenario == 9)
+                config.words_per_peer = 0;
+        }
+        if constexpr (std::is_same_v<Block, aclshmem_udma_qp_config_t>) {
+            attr.runtime_config.udma_qp_config = &config;
+        } else {
+            attr.runtime_config.rdma_qp_config = &config;
+        }
+        EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), expected) << scenario;
+        EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    }
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestSparseRdmaConfigRejectsSinglePeInvalidBlocks)
+{
+#ifdef ACLSHMEM_RDMA_V2_SUPPORT
+    if (test_gnpu_num < 2)
+        GTEST_SKIP() << "Two NPUs required";
+    test_mutil_task(
+        [](int rank, int ranks, uint64_t size) {
+            test_sparse_qp_config_invalid<aclshmem_rdma_qp_config_t>(rank, ranks, size, ACLSHMEM_DATA_OP_ROCE);
+        },
+        16UL * 1024 * 1024, 2);
+#else
+    GTEST_SKIP() << "RDMA v2 required";
+#endif
+}
+
+void test_udma_sparse_config_not_supported(int rank, int ranks, uint64_t heap_size)
+{
+    const uint32_t device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(test_set_attr(rank, ranks, heap_size, test_global_ipport, &attr), ACLSHMEM_SUCCESS);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    attr.runtime_config.udma_qp_num = 4;
+    std::vector<uint64_t> words(ranks, 5);
+    words[rank] = 0;
+    aclshmem_udma_qp_config_t config{};
+    config.peer_count = ranks;
+    config.words_per_peer = 1;
+    config.qp_bitmap = words.data();
+    // A single PE supplies a plan; all participants must reject it consistently.
+    if (rank == 0) {
+        attr.runtime_config.udma_qp_config = &config;
+    }
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_NOT_SUPPORTED);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+TEST(TestInitAPI, TestUdmaSparseConfigNotSupported)
+{
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    if (test_gnpu_num < 2) {
+        GTEST_SKIP() << "Two NPUs required";
+    }
+    test_mutil_task(test_udma_sparse_config_not_supported, 16UL * 1024 * 1024, 2);
+#else
+    GTEST_SKIP() << "Direct UDMA required";
+#endif
+}
+
+TEST(TestInitAPI, TestSparseQpConfigPreservesMultiwordIndices)
+{
+    shm::transport::QpBitmapConfig bitmap;
+    bitmap.specified = true;
+    bitmap.peerCount = 2;
+    bitmap.wordsPerPeer = 17;
+    bitmap.words.resize(34, 0);
+    bitmap.words[17] = 1 | (uint64_t{1} << 63);
+    bitmap.words[18] = 1 | (uint64_t{1} << 36);
+    bitmap.words[32] = uint64_t{1} << 63;
+    bitmap.words[33] = 1;
+    EXPECT_EQ(
+        shm::transport::BuildSelectedQpIndices(bitmap, 1, 1025), (std::vector<uint32_t>{0, 63, 64, 100, 1023, 1024}));
+    EXPECT_TRUE(shm::transport::BuildSelectedQpIndices(bitmap, 0, 1025).empty());
+}
+
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+void test_sparse_qp_count_mismatch(int rank_id, int ranks, uint64_t heap_size)
+{
+    const uint32_t device = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attr{};
+    test_set_attr(rank_id, ranks, heap_size, test_global_ipport, &attr);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    attr.runtime_config.udma_qp_num = rank_id == 0 ? 4 : 8;
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_INVALID_VALUE);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+}
+
+#endif
+
+TEST(TestInitAPI, TestSparseQpConfigRejectsMismatchedLogicalQ)
+{
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    if (test_gnpu_num < 2) {
+        GTEST_SKIP() << "Two NPUs required";
+    }
+    test_mutil_task(test_sparse_qp_count_mismatch, 16UL * 1024 * 1024, test_gnpu_num);
+#else
+    GTEST_SKIP() << "Direct UDMA on Ascend950 required";
+#endif
 }
 
 void test_runtime_qp_count_single_pe(int rank_id, uint64_t local_mem_size, data_op_engine_type_t engine)
@@ -1075,7 +1243,7 @@ void test_runtime_config_rejects_non_zero_reserved(int rank_id, int /*n_ranks*/,
     EXPECT_EQ(aclrtSetDevice(device_id), 0);
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
 
-    for (int slot : {0, 11}) {
+    for (int slot : {0, 7}) {
         aclshmemx_init_attr_t attr{};
         test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr);
         attr.runtime_config.reserved[slot] = 1;

@@ -38,7 +38,88 @@ def has_rdma_v2_backend():
     )
 
 
+def run_sparse_qp_config_value_tests():
+    """Ownership and integer validation do not require an initialized engine."""
+    source = [[0], [9]]
+    config = ash.UdmaQpConfig(qp_bitmap=source,
+                              qp_net_layer=[ash.NetLayer.DEFAULT] * 4)
+    source[1][0] = 1
+    assert config.qp_bitmap == [[0], [9]]
+    copied = config.qp_bitmap
+    copied[1][0] = 3
+    assert config.qp_bitmap == [[0], [9]]
+    config.qp_bitmap = copied
+    assert config.qp_bitmap == [[0], [3]]
+    runtime = ash.RuntimeConfig()
+    runtime.udma_qp_num = 4
+    runtime.udma_qp_config = config
+    attr = ash.InitAttr()
+    attr.runtime_config = runtime
+    config.qp_bitmap = [[0], [1]]
+    assert attr.runtime_config.udma_qp_config.qp_bitmap == [[0], [1]]
+    assert attr.runtime_config.udma_qp_num == 4
+    for invalid in ([[0], [-1]], [[0], [1 << 64]], [[0], [1, 2]]):
+        try:
+            config.qp_bitmap = invalid
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid bitmap was accepted")
+    for invalid in ([-1], [1 << 32], [1.5]):
+        try:
+            config.qp_net_layer = invalid
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid layer element was accepted")
+    config.qp_bitmap = None
+    config.qp_net_layer = None
+    assert config.qp_bitmap is None and config.qp_net_layer is None
+    runtime.rdma_qp_config = ash.RdmaQpConfig(qp_bitmap=[[0], [1]])
+    assert runtime.rdma_qp_config.qp_bitmap == [[0], [1]]
+
+
+def run_sparse_instance_tests(engine, field, config_class):
+    """Optional real-backend regression: A remains selected while B inherits preset 8."""
+    rank, ranks = dist.get_rank(), dist.get_world_size()
+    os.environ.setdefault("SHMEM_INSTANCE_PORT_RANGE", "27000:28023")
+    assert ash.aclshmemx_set_qp_num(engine, 8) == 0
+    live = []
+
+    def make_attr(instance, count, mask, empty=False):
+        attr = ash.InitAttr()
+        attr.instance_id = instance
+        attr.my_rank, attr.n_ranks = rank, ranks
+        attr.local_mem_size = LOCAL_MEM_SIZE
+        attr.ip_port = "tcp://127.0.0.1:0"
+        attr.option_attr.data_op_engine_type = engine
+        setattr(attr.runtime_config, f"{field}_qp_num", count)
+        config = config_class() if empty else config_class(
+            qp_bitmap=[[0 if peer == rank else mask] for peer in range(ranks)])
+        setattr(attr.runtime_config, f"{field}_qp_config", config)
+        return attr
+
+    try:
+        assert ash.aclshmem_init(make_attr(1, 4, 5)) == 0
+        live.append(1)
+        for empty in (True, False):
+            assert ash.aclshmemx_instance_ctx_set(1) == 0
+            assert ash.aclshmem_init(make_attr(2, 0, 0x81, empty)) == 0
+            live.append(2)
+            for instance, expected in ((2, 8), (1, 4), (2, 8)):
+                assert ash.aclshmemx_instance_ctx_set(instance) == 0
+                assert ash.aclshmemx_get_qp_num(engine) == (0, expected)
+            assert ash.aclshmemx_finalize(2) == 0
+            live.remove(2)
+            assert ash.aclshmemx_instance_ctx_set(1) == 0
+            assert ash.aclshmemx_get_qp_num(engine) == (0, 4)
+    finally:
+        for instance in reversed(live):
+            ash.aclshmemx_finalize(instance)
+
+
 def run_qp_num_tests():
+    run_sparse_qp_config_value_tests()
     pe = dist.get_rank()
 
     config = ash.RuntimeConfig()
@@ -156,6 +237,10 @@ def run_qp_num_tests():
         if result != (0, 1):
             raise ValueError(f"[ERROR] SDMA preset reset failed: {result}")
 
+    status, preset = ash.aclshmemx_get_qp_num(ash.OpEngineType.SDMA)
+    if status != 0 or preset != 1:
+        raise ValueError(f"[ERROR] preset reset failed: {(status, preset)}")
+
     print(f"pe[{pe}]: qp_num_test passed")
 
 
@@ -164,4 +249,10 @@ if __name__ == "__main__":
     torch.npu.set_device(local_pe)
     dist.init_process_group(backend="hccl", rank=local_pe)
     run_qp_num_tests()
+    # Explicitly opt in only on a backend supported by the environment.
+    sparse_backend = os.environ.get("SHMEM_TEST_SPARSE_BACKEND", "")
+    if sparse_backend == "udma":
+        raise ValueError("Explicit UDMA bitmaps are not supported")
+    elif sparse_backend == "rdma":
+        run_sparse_instance_tests(ash.OpEngineType.ROCE, "rdma", ash.RdmaQpConfig)
     print("qp_num_test.py running success!")

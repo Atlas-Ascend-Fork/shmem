@@ -20,6 +20,7 @@
 namespace shm {
 class MemEntity {
 public:
+    virtual transport::TransportDeviceInfo GetTransportDeviceInfo() const noexcept = 0;
     virtual int32_t Initialize(const hybm_options* options) noexcept = 0;
     virtual void UnInitialize() noexcept = 0;
 

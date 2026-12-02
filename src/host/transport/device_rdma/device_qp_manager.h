@@ -24,33 +24,40 @@ namespace device {
 
 class DeviceQpManager {
 public:
-    DeviceQpManager(uint32_t deviceId, uint32_t rankId, uint32_t rankCount, mf_sockaddr devNet,
-                    hybm_role_type role) noexcept;
+    DeviceQpManager(
+        uint32_t deviceId, uint32_t rankId, uint32_t rankCount, mf_sockaddr devNet, hybm_role_type role) noexcept;
     virtual ~DeviceQpManager() = default;
 
-    virtual int SetRemoteRankInfo(const std::unordered_map<uint32_t, ConnectRankInfo> &ranks) noexcept = 0;
-    virtual int SetLocalMemories(const MemoryRegionMap &mrs) noexcept = 0;
-    virtual int Startup(void *rdma) noexcept = 0;
+    virtual int SetRemoteRankInfo(const std::unordered_map<uint32_t, ConnectRankInfo>& ranks) noexcept = 0;
+    virtual int SetLocalMemories(const MemoryRegionMap& mrs) noexcept = 0;
+    virtual int Startup(void* rdma) noexcept = 0;
     virtual void Shutdown() noexcept = 0;
     virtual int WaitingConnectionReady() noexcept;
-    virtual const void *GetQpInfoAddress() const noexcept;
-    virtual void *GetQpHandleWithRankId(uint32_t rankId) const noexcept = 0;
+    virtual const void* GetQpInfoAddress() const noexcept;
+    void GetActiveQpListAddresses(uint64_t& offsets, uint64_t& indices) const noexcept
+    {
+        offsets = activeQpOffsetsAddress_;
+        indices = activeQpIndicesAddress_;
+    }
+    virtual void* GetQpHandleWithRankId(uint32_t rankId) const noexcept = 0;
 
 protected:
-    void *CreateLocalSocket() noexcept;
+    void* CreateLocalSocket() noexcept;
     int CreateServerSocket() noexcept;
     void DestroyServerSocket() noexcept;
 
 protected:
+    uint64_t activeQpOffsetsAddress_{0};
+    uint64_t activeQpIndicesAddress_{0};
     const uint32_t deviceId_;
     const uint32_t rankId_;
     const uint32_t rankCount_;
     const hybm_role_type rankRole_;
     mf_sockaddr deviceAddress_;
-    void *serverSocketHandle_{nullptr};
+    void* serverSocketHandle_{nullptr};
 };
-}
-}
-}
+} // namespace device
+} // namespace transport
+} // namespace shm
 
-#endif  // MF_HYBRID_DEVICE_QP_MANAGER_H
+#endif // MF_HYBRID_DEVICE_QP_MANAGER_H

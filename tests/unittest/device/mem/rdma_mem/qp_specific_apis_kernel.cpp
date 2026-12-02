@@ -11,6 +11,47 @@
 #include "kernel_operator.h"
 #include "shmem.h"
 
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void SparseRdmaQpTest(
+    GM_ADDR address, uint32_t Q, uint32_t operation, uint64_t config)
+{
+    util_set_ffts_config(config);
+#if defined(ACLSHMEMI_RDMA_K_BACKEND_XSCALE) || defined(ACLSHMEMI_RDMA_K_BACKEND_HNS_1825)
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> scratch;
+    pipe.InitBuffer(scratch, 256);
+    auto* ub = reinterpret_cast<__ubuf__ uint32_t*>(scratch.Get<uint32_t>().GetPhyAddr());
+    const uint32_t sync_id = aclshmemi_get_state()->rdma_config.sync_id;
+    const int me = aclshmem_my_pe();
+    auto* data = reinterpret_cast<__gm__ uint32_t*>(address);
+    for (int peer = 0; peer < aclshmem_n_pes(); ++peer) {
+        if (peer == me) {
+            continue;
+        }
+        const uint64_t mask = 1 | (uint64_t{1} << (Q - 1)) | ((peer + me) % 2 == 0 ? uint64_t{4} : 0);
+        for (uint32_t q = 0; q < Q; ++q) {
+            if ((mask & (uint64_t{1} << q)) == 0) {
+                continue;
+            }
+            const uint64_t offset = (static_cast<uint64_t>(operation == 1 ? peer : me) * Q + q) * 16;
+            if (operation == 1) {
+                aclshmemx_roce_qp_get_nbi(data + offset, data + offset, ub, 16, peer, q, sync_id);
+            } else {
+                aclshmemx_roce_qp_put_nbi(data + offset, data + offset, ub, 16, peer, q, sync_id);
+            }
+        }
+    }
+    // Mode 2 intentionally delegates completion to the Host handle-wait path.
+    if (operation != 2) {
+        aclshmemx_roce_barrier_all(reinterpret_cast<__ubuf__ uint8_t*>(ub), sync_id);
+    }
+#endif
+}
+
+void test_sparse_rdma_qp(uint32_t, void* stream, uint8_t* address, uint32_t Q, uint32_t operation, uint64_t config)
+{
+    SparseRdmaQpTest<<<1, nullptr, stream>>>(address, Q, operation, config);
+}
+
 constexpr uint64_t MESSAGE_SIZE = 64;
 constexpr uint32_t MIN_QP_NUM = 2;
 constexpr uint32_t AGGREGATE_OP_COUNT = 256;

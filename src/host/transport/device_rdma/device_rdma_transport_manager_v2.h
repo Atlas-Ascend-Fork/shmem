@@ -56,6 +56,7 @@ public:
     Result UpdateRankOptions(const HybmTransPrepareOptions& options) override;
     const std::string& GetNic() const override;
     const void* GetQpInfo() const override;
+    TransportDeviceInfo GetDeviceInfo() const override;
 
 private:
     Result CreateEndpoint();
@@ -80,6 +81,16 @@ private:
     uint32_t rankId_{0};
     uint32_t rankCount_{1};
     uint32_t qpNum_{1};
+    QpBitmapConfig qpBitmap_{};
+    bool planConfirmed_{false};
+    struct ChannelRecord {
+        uint32_t peer;
+        uint32_t qpIdx;
+        ChannelHandle handle;
+    };
+    std::vector<ChannelRecord> channelRecords_;
+    uint64_t activeQpOffsetsAddress_{0};
+    uint64_t activeQpIndicesAddress_{0};
     uint32_t phyId_{0};
     hybm_role_type role_{hybm_role_type::HYBM_ROLE_PEER};
     net_addr_t deviceIp_{};

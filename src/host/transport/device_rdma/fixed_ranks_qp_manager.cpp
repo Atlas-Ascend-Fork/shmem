@@ -14,6 +14,7 @@
 #include "dl_acl_api.h"
 #include "dl_hccp_api.h"
 #include "device_rdma_helper.h"
+#include "transport_def.h"
 #include "fixed_ranks_qp_manager.h"
 
 namespace shm {
@@ -111,6 +112,7 @@ int FixedRanksQpManager::Startup(void* rdma) noexcept
 
 void FixedRanksQpManager::Shutdown() noexcept
 {
+    ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
     CloseServices();
     if (qpInfo_ != nullptr) {
         auto ret = DlAclApi::AclrtFree(qpInfo_);
@@ -122,7 +124,7 @@ void FixedRanksQpManager::Shutdown() noexcept
 }
 
 int FixedRanksQpManager::WaitingConnectionReady() noexcept
-{
+try {
     if (serverConnectThread_ != nullptr) {
         serverConnectThread_->join();
         serverConnectThread_ = nullptr;
@@ -134,12 +136,21 @@ int FixedRanksQpManager::WaitingConnectionReady() noexcept
     }
 
     if (serverConnectResult == ACLSHMEM_SUCCESS && clientConnectResult == ACLSHMEM_SUCCESS) {
-        SHM_LOG_INFO(rankId_ << " client & server connections ready.");
-        return ACLSHMEM_SUCCESS;
+        std::vector<std::vector<uint32_t>> active(rankCount_);
+        for (const auto& rank : currentRanksInfo_) {
+            if (rank.first != rankId_ && !rank.second.memoryMap.empty()) {
+                active[rank.first].push_back(0);
+            }
+        }
+        return PublishActiveQpList(active, activeQpOffsetsAddress_, activeQpIndicesAddress_);
     }
 
     SHM_LOG_ERROR(rankId_ << " background connection thread not started.");
     return ACLSHMEM_INNER_ERROR;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
 }
 
 const void* FixedRanksQpManager::GetQpInfoAddress() const noexcept { return qpInfo_; }

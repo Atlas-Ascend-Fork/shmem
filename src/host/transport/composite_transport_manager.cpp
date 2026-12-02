@@ -266,7 +266,7 @@ TransportDeviceInfo CompositeTransportManager::GetDeviceInfo() const
     TransportDeviceInfo info;
     auto rdma = GetManager(TT_HCCP);
     if (rdma != nullptr) {
-        info.rdmaInfoAddress = reinterpret_cast<uint64_t>(rdma->GetQpInfo());
+        info = rdma->GetDeviceInfo();
     }
     auto udma = GetManager(TT_UDMA);
     if (udma != nullptr) {

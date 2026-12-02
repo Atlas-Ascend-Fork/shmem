@@ -200,6 +200,12 @@ ACLSHMEM_HOST_API int aclshmemx_set_qp_net_layer(
  * @param net_layer           [out] Effective network layer of the route selected during initialization.
  * @return ACLSHMEM_SUCCESS on success, otherwise an ACLSHMEM error code.
  */
+/** For an initialized direct UDMA instance, an unestablished peer/QP slot returns
+ * ACLSHMEM_INVALID_VALUE, even when qp_idx < logical Q. The output is modified
+ * only on success. NOT_INITED indicates no initialized instance; unsupported
+ * engines/backends return NOT_SUPPORTED. Python tuple values are meaningful
+ * only when status is SUCCESS.
+ */
 ACLSHMEM_HOST_API int aclshmemx_get_qp_net_layer(
     data_op_engine_type_t engine, int peer, uint32_t qp_idx, aclshmemx_net_layer_t* net_layer);
 

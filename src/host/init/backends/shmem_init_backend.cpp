@@ -10,13 +10,16 @@
 #include <random>
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <new>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include "shmemi_init_backend.h"
+#include "init/shmemi_init_attr_snapshot.h"
 #include "../../../host_device/shmemi_common_types.h"
 #include "transport_def.h"
+#include "transport_manager.h"
 #include "shmemi_host_common.h"
 #include "host/shmem_host_def.h"
 #include "utils/shmemi_logger.h"
@@ -79,39 +82,50 @@ aclshmemi_init_backend::~aclshmemi_init_backend()
 int aclshmemi_init_backend::bind_aclshmem_entity(
     aclshmemx_init_attr_t* attr, aclshmem_device_host_state_t* state, aclshmemi_bootstrap_handle_t* handle,
     std::unique_ptr<shm::UserBufferHeapInput> user_buffer_heap_input,
-    const shm::transport::UdmaQpConfig& udma_qp_config, uint32_t rdma_qp_num, uint32_t sdma_qp_num)
-{
+    const shm::transport::UdmaQpConfig& udma_qp_config,
+    const shm::transport::TransportOptions::RdmaQpConfig& rdma_qp_config, uint32_t sdma_qp_num)
+try {
     std::lock_guard<std::mutex> lock(entity_map_mutex_);
     // fetch entity resources
     int instance_id = attr->instance_id;
-    entity_member* elem = new entity_member;
-    elem->entity_attr = attr;
+    auto owner = std::make_unique<entity_member>();
+    auto* elem = owner.get();
+    ACLSHMEM_CHECK_RET(shm::SnapshotInitAttr(*attr, elem->entity_attr_storage));
+    // Sparse inputs have already been copied into the effective transport configurations.
+    elem->entity_attr_storage.runtime_config.udma_qp_config = nullptr;
+    elem->entity_attr_storage.runtime_config.rdma_qp_config = nullptr;
     elem->enabled_engine_mask = static_cast<uint32_t>(attr->option_attr.data_op_engine_type);
     elem->entity_host_state = state;
-    elem->entity_device_state = static_cast<aclshmem_device_host_state_t*>(
-        std::calloc(1, sizeof(aclshmem_device_host_state_t) + sizeof(aclshmemi_device_quiet_state_t)));
-    if (elem->entity_device_state == nullptr) {
+    std::unique_ptr<aclshmem_device_host_state_t, decltype(&std::free)> device_state(
+        static_cast<aclshmem_device_host_state_t*>(
+            std::calloc(1, sizeof(aclshmem_device_host_state_t) + sizeof(aclshmemi_device_quiet_state_t))),
+        &std::free);
+    if (device_state == nullptr) {
         SHM_LOG_ERROR("Failed to allocate memory for entity_device_state.");
-        delete elem;
         return ACLSHMEM_INNER_ERROR;
     }
+    elem->entity_device_state = device_state.get();
     elem->entity_boot_handle = handle;
     elem->user_buffer_heap_input = std::move(user_buffer_heap_input);
     elem->udma_qp_config = udma_qp_config;
-    elem->rdma_qp_num = rdma_qp_num;
+    elem->rdma_qp_config = rdma_qp_config;
     elem->sdma_qp_num = sdma_qp_num;
     if (elem->user_buffer_heap_input != nullptr) {
         const auto ret = setup_trusted_pids(elem, attr->n_pes, handle);
         if (ret != ACLSHMEM_SUCCESS) {
-            std::free(elem->entity_device_state);
-            delete elem;
             return ret;
         }
     }
 
     entity_map_[instance_id] = elem;
+    device_state.release();
+    owner.release();
 
     return ACLSHMEM_SUCCESS;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
 }
 
 void* aclshmemi_init_backend::get_buffer_ptr(const void* local_ptr)
@@ -168,7 +182,7 @@ int aclshmemi_init_backend::get_qp_num(uint64_t instance_id, data_op_engine_type
             *out = entity->udma_qp_config.qpNum;
             break;
         case ACLSHMEM_DATA_OP_ROCE:
-            *out = entity->rdma_qp_num;
+            *out = entity->rdma_qp_config.qpNum;
             break;
         default:
             return ACLSHMEM_NOT_SUPPORTED;
@@ -257,7 +271,7 @@ int aclshmemi_init_backend::init_device_state()
 }
 
 int aclshmemi_init_backend::create_entity(aclshmem_mem_type_t mem_type)
-{
+try {
     uint64_t instance_id = g_instance_ctx->id;
     // fetch entity_member
     entity_member* elem = nullptr;
@@ -304,7 +318,7 @@ int aclshmemi_init_backend::create_entity(aclshmem_mem_type_t mem_type)
     transport_options.protocol = options.bmDataOpType;
     transport_options.role = hybm_role_type::HYBM_ROLE_PEER;
     transport_options.udmaQpConfig = elem->udma_qp_config;
-    transport_options.rdmaQpConfig.qpNum = elem->rdma_qp_num;
+    transport_options.rdmaQpConfig = elem->rdma_qp_config;
     transport_options.sdmaQpNum = elem->sdma_qp_num;
     if (mem_type == HOST_SIDE) {
         options.memType = hybm_mem_type::HYBM_MEM_TYPE_HOST;
@@ -341,6 +355,10 @@ int aclshmemi_init_backend::create_entity(aclshmem_mem_type_t mem_type)
         return ACLSHMEM_SMEM_ERROR;
     }
     return ACLSHMEM_SUCCESS;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
 }
 
 int aclshmemi_init_backend::update_device_state(void* host_ptr, size_t size)
@@ -515,6 +533,12 @@ int aclshmemi_init_backend::reach_info_init(void*& gva)
     auto quiet_state = reinterpret_cast<aclshmemi_device_quiet_state_t*>(
         reinterpret_cast<uint8_t*>(elem->entity_device_state) + sizeof(aclshmem_device_host_state_t));
     quiet_state->quiet_transport_mask = 0;
+    static_assert(sizeof(aclshmem_device_host_state_t) % 8 == 0, "Private state must be aligned");
+    shm::transport::TransportDeviceInfo transport_info;
+    ACLSHMEM_CHECK_RET(hybm_get_transport_device_info(elem->hbm_entity, transport_info));
+    quiet_state->rdma_active_qp_offsets = transport_info.rdmaActiveQpOffsetsAddress;
+    quiet_state->rdma_active_qp_indices = transport_info.rdmaActiveQpIndicesAddress;
+
     constexpr uint32_t remoteTransportMask =
         HYBM_DOP_TYPE_MTE | HYBM_DOP_TYPE_DEVICE_RDMA | HYBM_DOP_TYPE_DEVICE_SDMA | HYBM_DOP_TYPE_DEVICE_UDMA;
 

@@ -346,6 +346,9 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
     uint32_t device_id = 0;
     const auto local_status = [&]() -> Result {
         try {
+            if (options.udmaQpConfig.qpBitmap.specified) {
+                return ACLSHMEM_NOT_SUPPORTED;
+            }
             const uint32_t qp_num = options.udmaQpConfig.qpNum;
             if (qp_num == 0 || qp_num > ACLSHMEM_MAX_QP_NUM) {
                 SHM_LOG_ERROR("Invalid UDMA QP count: " << qp_num);

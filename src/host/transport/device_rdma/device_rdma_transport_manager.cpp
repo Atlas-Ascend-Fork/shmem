@@ -306,6 +306,16 @@ Result RdmaTransportManager::UpdateRankOptions(const HybmTransPrepareOptions& op
 
 const std::string& RdmaTransportManager::GetNic() const { return nicInfo_; }
 
+TransportDeviceInfo RdmaTransportManager::GetDeviceInfo() const
+{
+    TransportDeviceInfo info;
+    info.rdmaInfoAddress = reinterpret_cast<uint64_t>(GetQpInfo());
+    if (qpManager_ != nullptr) {
+        qpManager_->GetActiveQpListAddresses(info.rdmaActiveQpOffsetsAddress, info.rdmaActiveQpIndicesAddress);
+    }
+    return info;
+}
+
 const void* RdmaTransportManager::GetQpInfo() const
 {
     if (qpManager_ == nullptr) {

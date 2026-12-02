@@ -41,12 +41,13 @@ typedef struct entity_member {
     std::unique_ptr<shm::UserBufferHeapInput> user_buffer_heap_input;
     std::vector<int32_t> trusted_pids;
 
-    aclshmemx_init_attr_t* entity_attr;
+    aclshmemx_init_attr_t entity_attr_storage{};
+    aclshmemx_init_attr_t* entity_attr = &entity_attr_storage;
     aclshmemi_bootstrap_handle_t* entity_boot_handle;
     aclshmem_device_host_state_t* entity_host_state;
     aclshmem_device_host_state_t* entity_device_state;
     uint32_t enabled_engine_mask{0};
-    uint32_t rdma_qp_num{1};
+    shm::transport::TransportOptions::RdmaQpConfig rdma_qp_config{};
     uint32_t sdma_qp_num{1};
     shm::transport::UdmaQpConfig udma_qp_config{};
 } entity_member;
@@ -71,7 +72,8 @@ public:
     int bind_aclshmem_entity(
         aclshmemx_init_attr_t* attr, aclshmem_device_host_state_t* state, aclshmemi_bootstrap_handle_t* handle,
         std::unique_ptr<shm::UserBufferHeapInput> user_buffer_heap_input,
-        const shm::transport::UdmaQpConfig& udma_qp_config, uint32_t rdma_qp_num, uint32_t sdma_qp_num);
+        const shm::transport::UdmaQpConfig& udma_qp_config,
+        const shm::transport::TransportOptions::RdmaQpConfig& rdma_qp_config, uint32_t sdma_qp_num);
     void* get_buffer_ptr(const void* local_ptr);
     int release_aclshmem_entity(uint64_t instance_id);
     int get_qp_num(uint64_t instance_id, data_op_engine_type_t engine, uint32_t* out);

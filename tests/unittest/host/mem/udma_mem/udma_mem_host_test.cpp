@@ -981,6 +981,12 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
     ASSERT_EQ(test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes), ACLSHMEM_SUCCESS);
     attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
     attributes.runtime_config.udma_qp_num = qp_num;
+    aclshmem_udma_qp_config_t config{};
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    std::vector<uint32_t> layers(qp_num, ACLSHMEM_NET_LAYER_DEFAULT);
+    config.qp_net_layer = layers.data();
+#endif
+    attributes.runtime_config.udma_qp_config = &config;
     ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
     uint32_t effective_q = 0;
     ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &effective_q), ACLSHMEM_SUCCESS);

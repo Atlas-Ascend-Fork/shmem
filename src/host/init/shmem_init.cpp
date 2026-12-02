@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include "securec.h"
 
 #include "acl/acl.h"
 #include "acl/acl_rt.h"
@@ -28,6 +29,9 @@
 #include "gm2gm/shmemi_device_rma.h"
 #include "entity/mem_entity_def.h"
 #include "shmemi_user_buffer_heap.h"
+#include "shmemi_device_capabilities.h"
+#include "shmemi_qp_plan.h"
+#include "shmemi_qp_preset.h"
 #include "transport_def.h"
 #include "host/shmem_host_def.h"
 #include "prof/prof_util.h"
@@ -172,7 +176,7 @@ static int32_t decode_runtime_config(const aclshmemx_init_attr_t* attributes, ac
                 << static_cast<uint32_t>(config.udma_shared_jetty));
             return ACLSHMEM_INVALID_PARAM;
         }
-        if (!std::all_of(config.reserved, config.reserved + 12, [](uint32_t value) { return value == 0; })) {
+        if (!std::all_of(config.reserved, config.reserved + 8, [](uint32_t value) { return value == 0; })) {
             SHM_LOG_ERROR("runtime_config.reserved must be all zero for unknown slots.");
             return ACLSHMEM_INVALID_PARAM;
         }
@@ -816,6 +820,126 @@ static int32_t resolve_runtime_qp_counts(
 #endif
 }
 
+static int32_t validate_qp_net_layer_value(uint32_t layer)
+{
+    if (layer == ACLSHMEM_NET_LAYER_DEFAULT || layer <= ACLSHMEM_NET_LAYER_1) {
+        return ACLSHMEM_SUCCESS;
+    }
+    return layer <= ACLSHMEM_NET_LAYER_3 ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_INVALID_VALUE;
+}
+
+template <typename Block>
+static int32_t read_qp_config_block(const Block* ref, Block& block)
+{
+    const auto address = reinterpret_cast<uintptr_t>(ref);
+    if (address % alignof(Block) != 0) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    uint32_t header[2]{};
+    if (memcpy_s(header, sizeof(header), reinterpret_cast<const void*>(address), sizeof(header)) != EOK) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    if (header[1] != 1) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    if (header[0] != sizeof(Block)) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    if (memcpy_s(&block, sizeof(block), reinterpret_cast<const void*>(address), sizeof(block)) != EOK) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    return std::all_of(std::begin(block.reserved), std::end(block.reserved), [](uint32_t v) { return v == 0; }) ?
+               ACLSHMEM_SUCCESS :
+               ACLSHMEM_INVALID_PARAM;
+}
+
+static int32_t decode_qp_bitmap(
+    const uint64_t* words, uint32_t peers, uint32_t width, uint32_t N, uint32_t me, uint32_t Q,
+    shm::transport::QpBitmapConfig& out)
+try {
+    if (words == nullptr) {
+        return peers == 0 && width == 0 ? ACLSHMEM_SUCCESS : ACLSHMEM_INVALID_PARAM;
+    }
+    const uint32_t W = static_cast<uint32_t>((uint64_t{Q} + 63) / 64);
+    if (peers != N || width != W) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    shm::transport::QpBitmapConfig decoded;
+    decoded.specified = true;
+    decoded.peerCount = N;
+    decoded.wordsPerPeer = W;
+    decoded.words.assign(words, words + static_cast<size_t>(N) * W);
+    for (uint32_t p = 0; p < N; ++p) {
+        const auto* row = decoded.words.data() + static_cast<size_t>(p) * W;
+        if (p == me) {
+            if (std::any_of(row, row + W, [](uint64_t v) { return v != 0; })) {
+                return ACLSHMEM_INVALID_VALUE;
+            }
+        } else if ((row[0] & 1) == 0) {
+            return ACLSHMEM_INVALID_VALUE;
+        }
+        if (Q % 64 != 0 && (row[W - 1] >> (Q % 64)) != 0) {
+            return ACLSHMEM_INVALID_VALUE;
+        }
+    }
+    out = std::move(decoded);
+    return ACLSHMEM_SUCCESS;
+} catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
+}
+
+static int32_t decode_udma_qp_config(
+    const aclshmem_udma_qp_config_t* ref, uint32_t N, uint32_t me, shm::transport::UdmaQpConfig& effective)
+try {
+    if (ref == nullptr) {
+        return ACLSHMEM_SUCCESS;
+    }
+    aclshmem_udma_qp_config_t block{};
+    ACLSHMEM_CHECK_RET(read_qp_config_block(ref, block));
+    if (block.qp_bitmap != nullptr) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    ACLSHMEM_CHECK_RET(decode_qp_bitmap(
+        block.qp_bitmap, block.peer_count, block.words_per_peer, N, me, effective.qpNum, effective.qpBitmap));
+    if (block.qp_net_layer != nullptr) {
+#if !defined(ACLSHMEM_SOC_950) || defined(ACLSHMEM_RELAY_SUPPORT)
+        return ACLSHMEM_NOT_SUPPORTED;
+#endif
+        effective.netLayerPolicy.clear();
+        for (uint32_t q = 0; q < effective.qpNum; ++q) {
+            const uint32_t layer = block.qp_net_layer[q];
+            ACLSHMEM_CHECK_RET(validate_qp_net_layer_value(layer));
+            if (layer != ACLSHMEM_NET_LAYER_DEFAULT) {
+                effective.netLayerPolicy[q] = layer;
+            }
+        }
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
+}
+
+static int32_t decode_rdma_qp_config(
+    const aclshmem_rdma_qp_config_t* ref, uint32_t N, uint32_t me,
+    shm::transport::TransportOptions::RdmaQpConfig& effective)
+{
+    if (ref == nullptr) {
+        return ACLSHMEM_SUCCESS;
+    }
+    aclshmem_rdma_qp_config_t block{};
+    ACLSHMEM_CHECK_RET(read_qp_config_block(ref, block));
+#ifndef ACLSHMEM_RDMA_V2_SUPPORT
+    if (block.qp_bitmap != nullptr) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+#endif
+    ACLSHMEM_CHECK_RET(decode_qp_bitmap(
+        block.qp_bitmap, block.peer_count, block.words_per_peer, N, me, effective.qpNum, effective.qpBitmap));
+    return ACLSHMEM_SUCCESS;
+}
+
 int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
 {
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
@@ -849,6 +973,28 @@ int aclshmemx_set_qp_num(data_op_engine_type_t engine, uint32_t qp_num)
     }
     SHM_LOG_INFO("set qp num success, engine=" << engine << ", qp_num=" << qp_num);
     return ACLSHMEM_SUCCESS;
+}
+
+int32_t aclshmemi_get_qp_preset(data_op_engine_type_t engine, uint32_t* qp_num)
+{
+    if (qp_num == nullptr) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
+    switch (engine) {
+        case ACLSHMEM_DATA_OP_UDMA:
+            *qp_num = g_udma_qp_config.qpNum;
+            return ACLSHMEM_SUCCESS;
+        case ACLSHMEM_DATA_OP_ROCE:
+#ifdef ACLSHMEM_RDMA_V2_SUPPORT
+            *qp_num = g_rdma_qp_config.qpNum;
+            return ACLSHMEM_SUCCESS;
+#else
+            return ACLSHMEM_NOT_SUPPORTED;
+#endif
+        default:
+            return ACLSHMEM_NOT_SUPPORTED;
+    }
 }
 
 int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_t* qp_num)
@@ -909,14 +1055,7 @@ int aclshmemx_set_qp_net_layer(data_op_engine_type_t engine, uint32_t qp_idx, ac
         g_udma_qp_config.netLayerPolicy.erase(qp_idx);
         return ACLSHMEM_SUCCESS;
     }
-    if (layer > static_cast<uint32_t>(ACLSHMEM_NET_LAYER_3)) {
-        SHM_LOG_ERROR("Invalid UDMA netLayer value " << layer << " for QP index " << qp_idx);
-        return ACLSHMEM_INVALID_VALUE;
-    }
-    if (layer > static_cast<uint32_t>(ACLSHMEM_NET_LAYER_1)) {
-        SHM_LOG_ERROR("UDMA QP netLayer " << layer << " is defined but not supported in this release.");
-        return ACLSHMEM_NOT_SUPPORTED;
-    }
+    ACLSHMEM_CHECK_RET(validate_qp_net_layer_value(layer));
     g_udma_qp_config.netLayerPolicy[qp_idx] = layer;
     return ACLSHMEM_SUCCESS;
 }
@@ -1244,49 +1383,6 @@ int aclshmemx_instance_ctx_set_impl(uint64_t instance_id)
     return ACLSHMEM_INNER_ERROR;
 }
 
-static int32_t query_vector_core_count(uint32_t& aiv_count)
-{
-    aiv_count = 0;
-    int32_t device_id = -1;
-    auto ret = aclrtGetDevice(&device_id);
-    if (ret != ACL_SUCCESS) {
-        SHM_LOG_ERROR("aclrtGetDevice failed when initializing the core sync pool, ret=" << ret);
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    int64_t vector_core_num = 0;
-    const auto device_info_ret = aclrtGetDeviceInfo(device_id, ACL_DEV_ATTR_VECTOR_CORE_NUM, &vector_core_num);
-    if (device_info_ret != ACL_SUCCESS || vector_core_num <= 0) {
-        const int64_t device_info_value = vector_core_num;
-        int64_t capability_value = 0;
-        const auto capability_ret =
-            aclGetDeviceCapability(device_id, ACL_DEVICE_INFO_VECTOR_CORE_NUM, &capability_value);
-        if (capability_ret != ACL_SUCCESS || capability_value <= 0) {
-            SHM_LOG_ERROR(
-                "failed to query vector core count for core sync pool, device_id="
-                << device_id << ", aclrtGetDeviceInfo_ret=" << device_info_ret << ", aclrtGetDeviceInfo_value="
-                << device_info_value << ", aclGetDeviceCapability_ret=" << capability_ret
-                << ", aclGetDeviceCapability_value=" << capability_value);
-            return ACLSHMEM_INNER_ERROR;
-        }
-        SHM_LOG_WARN(
-            "aclrtGetDeviceInfo did not return a valid vector core count, device_id="
-            << device_id << ", ret=" << device_info_ret << ", value=" << device_info_value
-            << "; aclGetDeviceCapability succeeded, value=" << capability_value);
-        vector_core_num = capability_value;
-    }
-    if (vector_core_num > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
-        SHM_LOG_ERROR(
-            "invalid vector core count for core sync pool, device_id=" << device_id
-                                                                       << ", vector_core_num=" << vector_core_num);
-        return ACLSHMEM_INNER_ERROR;
-    }
-
-    aiv_count = static_cast<uint32_t>(vector_core_num);
-    SHM_LOG_INFO("initialize core sync pool for " << aiv_count << " AIVs");
-    return ACLSHMEM_SUCCESS;
-}
-
 enum class InitHeapMode : uint8_t {
     DEFAULT_HEAP,
     USER_BUFFER_HEAP,
@@ -1294,7 +1390,7 @@ enum class InitHeapMode : uint8_t {
 
 static int32_t aclshmemi_init_attr_impl(
     aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes, InitHeapMode heap_mode,
-    const void* buffer_descs, size_t buffer_count)
+    const void* buffer_descs, size_t buffer_count, int32_t preparation_status)
 {
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
     SHM_ASSERT_RETURN(attributes != nullptr, ACLSHMEM_INVALID_PARAM);
@@ -1387,7 +1483,10 @@ static int32_t aclshmemi_init_attr_impl(
     RuntimeQpCounts counts;
     const RuntimeQpCounts presets{g_sdma_qp_config.qpNum, g_udma_qp_config.qpNum, g_rdma_qp_config.qpNum};
     uint32_t aiv_count = 0;
-    int32_t local_config_status = query_vector_core_count(aiv_count);
+    int32_t local_config_status = preparation_status;
+    if (local_config_status == ACLSHMEM_SUCCESS) {
+        local_config_status = shm::QueryVectorCoreCount(aiv_count);
+    }
     if (local_config_status == ACLSHMEM_SUCCESS) {
         local_config_status = resolve_runtime_qp_counts(runtime_config_request, presets, counts, aiv_count);
     }
@@ -1408,8 +1507,33 @@ static int32_t aclshmemi_init_attr_impl(
     }
     ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(local_config_status, g_boot_handle.npes, &g_boot_handle));
 
-    auto udma_qp_config_for_entity =
-        aclshmemi_make_udma_qp_config(g_udma_qp_config, counts.udma, shared_jetty_effective);
+    shm::transport::UdmaQpConfig udma_qp_config_for_entity;
+    shm::transport::TransportOptions::RdmaQpConfig rdma_qp_config_for_entity;
+    const auto engines = static_cast<uint32_t>(attributes->option_attr.data_op_engine_type);
+    local_config_status = [&]() -> int32_t {
+        try {
+            udma_qp_config_for_entity =
+                aclshmemi_make_udma_qp_config(g_udma_qp_config, counts.udma, shared_jetty_effective);
+            rdma_qp_config_for_entity = g_rdma_qp_config;
+            rdma_qp_config_for_entity.qpNum = counts.rdma;
+            if ((runtime_config_request.udma_qp_config != nullptr && (engines & ACLSHMEM_DATA_OP_UDMA) == 0) ||
+                (runtime_config_request.rdma_qp_config != nullptr && (engines & ACLSHMEM_DATA_OP_ROCE) == 0)) {
+                return ACLSHMEM_NOT_SUPPORTED;
+            }
+            ACLSHMEM_CHECK_RET(decode_udma_qp_config(
+                runtime_config_request.udma_qp_config, attributes->n_pes, attributes->my_pe,
+                udma_qp_config_for_entity));
+            return decode_rdma_qp_config(
+                runtime_config_request.rdma_qp_config, attributes->n_pes, attributes->my_pe, rdma_qp_config_for_entity);
+        } catch (const std::bad_alloc&) {
+            return ACLSHMEM_MALLOC_FAILED;
+        }
+    }();
+    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(local_config_status, g_boot_handle.npes, &g_boot_handle));
+    ACLSHMEM_CHECK_RET(shm::ConfirmRuntimeQpPlan(
+        attributes->n_pes, attributes->my_pe, counts.sdma, udma_qp_config_for_entity, rdma_qp_config_for_entity,
+        engines, g_boot_handle));
+    rdma_qp_config_for_entity.planConfirmed = true;
 
     uint64_t heap_size = attributes->local_mem_size + ACLSHMEM_EXTRA_SIZE;
     uint64_t external_bytes = 0;
@@ -1453,8 +1577,8 @@ static int32_t aclshmemi_init_attr_impl(
     // aclshmem_entity init. The entity snapshot carries this attempt's effective mode, not the
     // still-unpublished process default.
     ACLSHMEM_CHECK_RET(init_manager->bind_aclshmem_entity(
-        attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity, counts.rdma,
-        counts.sdma));
+        attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity,
+        rdma_qp_config_for_entity, counts.sdma));
     entity_bound = true;
     ACLSHMEM_CHECK_RET(init_manager->init_device_state());
     device_state_initialized = true;
@@ -1509,25 +1633,29 @@ static int32_t aclshmemi_init_attr_impl(
     return ACLSHMEM_SUCCESS;
 }
 
+int32_t aclshmemi_init_attr_from_binding(
+    aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes, int32_t preparation_status,
+    bool with_buffers, const aclshmemx_buffer_desc_t* buffers, size_t buffer_count)
+{
+#ifndef HAS_ACLRT_MEM_FABRIC_HANDLE
+    if (with_buffers) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+#endif
+    const auto mode = with_buffers ? InitHeapMode::USER_BUFFER_HEAP : InitHeapMode::DEFAULT_HEAP;
+    return aclshmemi_init_attr_impl(bootstrap_flags, attributes, mode, buffers, buffer_count, preparation_status);
+}
+
 int32_t aclshmemx_init_attr(aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes)
 {
-    return aclshmemi_init_attr_impl(bootstrap_flags, attributes, InitHeapMode::DEFAULT_HEAP, nullptr, 0);
+    return aclshmemi_init_attr_from_binding(bootstrap_flags, attributes, ACLSHMEM_SUCCESS, false, nullptr, 0);
 }
 
 int32_t aclshmemx_init_attr_with_buffers(
     aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes, const aclshmemx_buffer_desc_t* buffers,
     size_t buffer_count)
 {
-#ifndef HAS_ACLRT_MEM_FABRIC_HANDLE
-    (void)bootstrap_flags;
-    (void)attributes;
-    (void)buffers;
-    (void)buffer_count;
-    return ACLSHMEM_NOT_SUPPORTED;
-#else
-    SHM_ASSERT_RETURN(attributes != nullptr, ACLSHMEM_INVALID_PARAM);
-    return aclshmemi_init_attr_impl(bootstrap_flags, attributes, InitHeapMode::USER_BUFFER_HEAP, buffers, buffer_count);
-#endif
+    return aclshmemi_init_attr_from_binding(bootstrap_flags, attributes, ACLSHMEM_SUCCESS, true, buffers, buffer_count);
 }
 
 static int32_t aclshmemi_finalize_impl(uint64_t instance_id)

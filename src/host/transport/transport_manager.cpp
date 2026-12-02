@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include "transport_manager.h"
+#include "dl_acl_api.h"
 
 #include "shmemi_logger.h"
 #include "composite_transport_manager.h"
@@ -23,6 +24,59 @@
 
 namespace shm {
 namespace transport {
+
+void ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept
+{
+    if (indices != 0) {
+        (void)DlAclApi::AclrtFree(reinterpret_cast<void*>(indices));
+    }
+    if (offsets != 0) {
+        (void)DlAclApi::AclrtFree(reinterpret_cast<void*>(offsets));
+    }
+    offsets = indices = 0;
+}
+
+Result PublishActiveQpList(const std::vector<std::vector<uint32_t>>& peers, uint64_t& offsets, uint64_t& indices)
+try {
+    std::vector<uint64_t> prefix(peers.size() + 1, 0);
+    std::vector<uint32_t> active;
+    for (size_t p = 0; p < peers.size(); ++p) {
+        active.insert(active.end(), peers[p].begin(), peers[p].end());
+        prefix[p + 1] = active.size();
+    }
+    void* new_offsets = nullptr;
+    void* new_indices = nullptr;
+    const size_t prefix_bytes = prefix.size() * sizeof(uint64_t);
+    const size_t active_bytes = active.size() * sizeof(uint32_t);
+    auto ret = DlAclApi::AclrtMalloc(&new_offsets, prefix_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
+    if (ret == 0) {
+        ret = DlAclApi::AclrtMemcpy(new_offsets, prefix_bytes, prefix.data(), prefix_bytes, ACL_MEMCPY_HOST_TO_DEVICE);
+    }
+    if (ret == 0 && active_bytes != 0) {
+        ret = DlAclApi::AclrtMalloc(&new_indices, active_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
+        if (ret == 0) {
+            ret = DlAclApi::AclrtMemcpy(
+                new_indices, active_bytes, active.data(), active_bytes, ACL_MEMCPY_HOST_TO_DEVICE);
+        }
+    }
+    if (ret != 0) {
+        if (new_indices != nullptr) {
+            (void)DlAclApi::AclrtFree(new_indices);
+        }
+        if (new_offsets != nullptr) {
+            (void)DlAclApi::AclrtFree(new_offsets);
+        }
+        return ACLSHMEM_DL_FUNC_FAILED;
+    }
+    ReleaseActiveQpList(offsets, indices);
+    offsets = reinterpret_cast<uint64_t>(new_offsets);
+    indices = reinterpret_cast<uint64_t>(new_indices);
+    return ACLSHMEM_SUCCESS;
+}
+
+catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
+}
 
 std::shared_ptr<TransportManager> TransportManager::Create(TransportType type)
 {

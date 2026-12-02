@@ -13,6 +13,9 @@
 
 #include <cstdint>
 
+void test_sparse_rdma_qp(
+    uint32_t block_dim, void* stream, uint8_t* address, uint32_t qp_num, uint32_t operation, uint64_t config);
+
 void test_rdma_roce_qp_put_nbi_raw_do(uint32_t block_dim, void* stream, uint8_t* gva, uint64_t config);
 void test_rdma_roce_qp_get_nbi_raw_do(uint32_t block_dim, void* stream, uint8_t* gva, uint64_t config);
 void test_rdma_roce_qp_put_nbi_tensor_do(uint32_t block_dim, void* stream, uint8_t* gva, uint64_t config);

@@ -24,6 +24,7 @@
 #include <cstring>
 #include <algorithm>
 #include <limits>
+#include <new>
 #include <string>
 #include <thread>
 
@@ -232,6 +233,7 @@ DecodedRoceCqContext DecodeRoceCqContext(const CqContext& context) noexcept
 
 RdmaTransportManagerV2::~RdmaTransportManagerV2()
 {
+    ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
     ClearAllRegisterMRs();
     DestroyEndpoint();
 }
@@ -266,6 +268,12 @@ Result RdmaTransportManagerV2::OpenDevice(const TransportOptions& options)
     rankCount_ = options.rankCount;
     role_ = options.role;
     qpNum_ = options.rdmaQpConfig.qpNum;
+    try {
+        qpBitmap_ = options.rdmaQpConfig.qpBitmap;
+    } catch (const std::bad_alloc&) {
+        return ACLSHMEM_MALLOC_FAILED;
+    }
+    planConfirmed_ = options.rdmaQpConfig.planConfirmed;
     if (qpNum_ == 0 || qpNum_ > ACLSHMEM_MAX_QP_NUM) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] invalid rdma qp num: " << qpNum_);
         return ACLSHMEM_INVALID_PARAM;
@@ -407,8 +415,19 @@ void RdmaTransportManagerV2::DestroyEndpoint()
     }
 }
 
+TransportDeviceInfo RdmaTransportManagerV2::GetDeviceInfo() const
+{
+    TransportDeviceInfo info;
+    info.rdmaInfoAddress = reinterpret_cast<uint64_t>(GetQpInfo());
+    info.rdmaActiveQpOffsetsAddress = activeQpOffsetsAddress_;
+    info.rdmaActiveQpIndicesAddress = activeQpIndicesAddress_;
+    return info;
+}
+
 Result RdmaTransportManagerV2::CloseDevice()
 {
+    ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
+    channelRecords_.clear();
     DlHcommApi::HcommChannelDestroy(reinterpret_cast<const ChannelHandle*>(channelPtrs_.data()), channelPtrs_.size());
     channelPtrs_.clear();
 
@@ -542,13 +561,20 @@ Result RdmaTransportManagerV2::Connect()
         return ACLSHMEM_INNER_ERROR;
     }
 
-    auto consistencyRet = CheckQpNumConsistency();
+    auto consistencyRet = planConfirmed_ ? ACLSHMEM_SUCCESS : CheckQpNumConsistency();
     if (consistencyRet != ACLSHMEM_SUCCESS) {
         return consistencyRet;
     }
 
     const uint64_t peerCount = static_cast<uint64_t>(rankCount_ - 1);
-    const uint64_t channelNum64 = peerCount * static_cast<uint64_t>(qpNum_);
+    uint64_t channelNum64 = 0;
+    for (uint32_t peer = 0; peer < rankCount_; ++peer) {
+        if (peer != rankId_) {
+            channelNum64 += BuildSelectedQpIndices(qpBitmap_, peer, qpNum_).size();
+        }
+    }
+    channelRecords_.clear();
+    channelRecords_.reserve(channelNum64);
     if (channelNum64 > std::numeric_limits<uint32_t>::max()) {
         SHM_LOG_ERROR(
             "rank[" << rankId_ << "] channel count overflow, peerCount=" << peerCount << ", qpNum=" << qpNum_);
@@ -598,7 +624,8 @@ Result RdmaTransportManagerV2::Connect()
             return portRet;
         }
         const bool isServer = (rankId_ < remoteRank);
-        for (uint32_t qpIdx = 0; qpIdx < qpNum_; ++qpIdx) {
+        for (uint32_t qpIdx : BuildSelectedQpIndices(qpBitmap_, remoteRank, qpNum_)) {
+            channelRecords_.push_back({remoteRank, qpIdx, 0});
             auto& desc = channelDescs[chIdx];
             desc.remoteEndpoint.protocol = COMM_PROTOCOL_ROCE;
             if (rankIt->second.network.type == IpV4) {
@@ -707,12 +734,20 @@ Result RdmaTransportManagerV2::Connect()
     }
     SHM_LOG_DEBUG("rank[" << rankId_ << "] all channels connected, elapsedMs=" << elapsedMs);
 
+    for (size_t i = 0; i < channelRecords_.size(); ++i) {
+        channelRecords_[i].handle = channelPtrs_[i];
+    }
     auto fillRet = FillRdmaInfo();
     if (fillRet != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] FillRdmaInfo failed: " << fillRet);
         return fillRet;
     }
 
+    std::vector<std::vector<uint32_t>> active(rankCount_);
+    for (const auto& record : channelRecords_) {
+        active[record.peer].push_back(record.qpIdx);
+    }
+    ACLSHMEM_CHECK_RET(PublishActiveQpList(active, activeQpOffsetsAddress_, activeQpIndicesAddress_));
     channelGuard.release();
     SHM_LOG_INFO("rank[" << rankId_ << "] Connect success, created " << channelNum << " channels");
     return ACLSHMEM_SUCCESS;
@@ -961,17 +996,13 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
         }
 
         const uint32_t remoteRank = it->first;
-        const uint32_t remoteOrdinal = remoteRank - (remoteRank > rankId_ ? 1U : 0U);
-        for (uint32_t qpIdx = 0; qpIdx < qpNum_; ++qpIdx) {
-            const uint64_t channelIdx64 = static_cast<uint64_t>(remoteOrdinal) * qpNum_ + qpIdx;
-            if (channelIdx64 >= channelPtrs.size()) {
-                SHM_LOG_ERROR(
-                    "rank[" << rankId_ << "] channel index overflow for rank " << remoteRank << ", qp=" << qpIdx
-                            << ", idx=" << channelIdx64);
-                return ACLSHMEM_INNER_ERROR;
-            }
-
-            ChannelHandle channelPtr = channelPtrs[static_cast<size_t>(channelIdx64)];
+        auto record_it = std::lower_bound(
+            channelRecords_.begin(), channelRecords_.end(), remoteRank,
+            [](const auto& record, uint32_t peer) { return record.peer < peer; });
+        for (; record_it != channelRecords_.end() && record_it->peer == remoteRank; ++record_it) {
+            const auto& record = *record_it;
+            const uint32_t qpIdx = record.qpIdx;
+            const ChannelHandle channelPtr = record.handle;
             if (channelPtr == 0) {
                 SHM_LOG_ERROR(
                     "rank[" << rankId_ << "] channel ptr is null for rank " << remoteRank << ", qp=" << qpIdx);
@@ -1065,7 +1096,7 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
         const size_t atomicSizePerRank = ATOMIC_MAX_NUM * sizeof(uint64_t);
         const uint64_t atomicAddr =
             reinterpret_cast<uint64_t>(static_cast<char*>(atomicSharedMemory_) + it->first * atomicSizePerRank);
-        for (uint32_t qpIdx = 0; qpIdx < qpNum_; ++qpIdx) {
+        for (uint32_t qpIdx : BuildSelectedQpIndices(qpBitmap_, it->first, qpNum_)) {
             const uint64_t qpOffset = static_cast<uint64_t>(it->first) * qpNum_ + qpIdx;
             copyInfo->sq[qpOffset].atomicAddr = atomicAddr;
             copyInfo->sq[qpOffset].atomicLkey = atomicLkey_;

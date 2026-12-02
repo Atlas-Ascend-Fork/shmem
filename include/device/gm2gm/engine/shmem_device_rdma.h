@@ -12,6 +12,13 @@
 #ifndef SHMEM_DEVICE_RDMA_H
 #define SHMEM_DEVICE_RDMA_H
 
+/** Sparse QP precondition for every QP-specific operation in this header:
+ * (pe, qp_idx) must have been successfully established by the current instance.
+ * qp_idx < logical Q is necessary but does not imply membership. With Q=8 and
+ * only {0,7} selected, q=1 is unavailable. Calling an unbound slot is unsupported.
+ * Use the matching Host library and rebuild Device kernels with the same release
+ * headers; mixed Host/Device versions are not supported for sparse QP operations.
+ */
 #include <type_traits>
 
 #include "kernel_operator.h"
@@ -104,7 +111,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_get_nbi(
  * @param buf               [in] Pointer on local UB. Must be at least 128 bytes.
  * @param elem_size         [in] Number of elements in the destination and source arrays.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Hardware event ID for MTE3 pipeline synchronization.
  * @note Both operands are local symmetric addresses; the RDMA engine derives the target network address internally.
  *       Both operands must point to symmetric memory, and each complete transfer range must remain within its
@@ -125,7 +132,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_get_nbi(
  * @param buf               [in] LocalTensor on local UB. Must be at least 128 bytes.
  * @param elem_size         [in] Number of elements in the destination and source arrays.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Hardware event ID for MTE3 pipeline synchronization.
  * @note Both operands are local symmetric addresses; the RDMA engine derives the target network address internally.
  *       Both operands must point to symmetric memory, and each complete transfer range must remain within its
@@ -147,7 +154,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_get_nbi(
  * @param buf               [in] Local UB workspace for this batch. See @ref roce_qp_aggregate_contract.
  * @param elem_size         [in] Number of T elements transferred by this operation.
  * @param pe                [in] Target PE that owns @p src.
- * @param qp_idx            [in] QP index for @p pe. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for @p pe. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Synchronization ID for this batch.
  * @param action             [in] Defer action referencing the batch's initialized submit state.
  *
@@ -172,7 +179,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_get_nbi(
  * @param buf               [in] Local UB workspace for this batch. See @ref roce_qp_aggregate_contract.
  * @param elem_size         [in] Number of T elements transferred by this operation.
  * @param pe                [in] Target PE that owns @p src.
- * @param qp_idx            [in] QP index for @p pe. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for @p pe. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Synchronization ID for this batch.
  * @param action             [in] Submit action referencing the same submit state used by the staged operations.
  *
@@ -637,7 +644,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_put_nbi(
  * @param buf               [in] Pointer on local UB. Must be at least 128 bytes.
  * @param elem_size         [in] Number of elements in the destination and source arrays.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Hardware event ID used for MTE3 pipeline synchronization.
  * @note Address requirements: dst is translated to the corresponding address on pe; src is the local RDMA operand.
  *       Both operands must point to symmetric memory, and each complete transfer range must remain within its
@@ -658,7 +665,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_put_nbi(
  * @param buf               [in] LocalTensor on local UB. Must be at least 128 bytes.
  * @param elem_size         [in] Number of elements in the destination and source arrays.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Hardware event ID used for MTE3 pipeline synchronization.
  * @note Address requirements: dst is translated to the corresponding address on pe; src is the local RDMA operand.
  *       Both operands must point to symmetric memory, and each complete transfer range must remain within its
@@ -680,7 +687,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_put_nbi(
  * @param buf               [in] Local UB workspace for this batch. See @ref roce_qp_aggregate_contract.
  * @param elem_size         [in] Number of T elements transferred by this operation.
  * @param pe                [in] Target PE that owns @p dst.
- * @param qp_idx            [in] QP index for @p pe. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for @p pe. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Synchronization ID for this batch.
  * @param action             [in] Defer action referencing the batch submit state.
  *
@@ -704,7 +711,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_put_nbi(
  * @param buf               [in] Local UB workspace for this batch. See @ref roce_qp_aggregate_contract.
  * @param elem_size         [in] Number of T elements transferred by this operation.
  * @param pe                [in] Target PE that owns @p dst.
- * @param qp_idx            [in] QP index for @p pe. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for @p pe. Must be less than logical Q and established for this PE.
  * @param sync_id           [in] Synchronization ID for this batch.
  * @param action             [in] Submit action referencing the same submit state as the staged operations.
  *
@@ -935,7 +942,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_quiet(uint32_t pe, __ubuf__ T* buf, uint32_t
  *
  * @tparam T                  Element type used for the UB pointer.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param buf               [in] Pointer on local UB, available space larger than 64 Bytes.
  * @param sync_id           [in] ID used to Sync S\\MTE3 Event.
  */
@@ -949,7 +956,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_quiet(uint32_t pe, uint32_t qp_idx, __ubu
  *
  * @tparam T                  Element type used for the UB tensor.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index for the target PE. Must be less than the configured RDMA QP count.
+ * @param qp_idx            [in] QP index for the target PE. Must be less than logical Q and established for this PE.
  * @param buf               [in] LocalTensor on local UB, available space larger than 64 Bytes.
  * @param sync_id           [in] ID used to Sync S\\MTE3 Event.
  */

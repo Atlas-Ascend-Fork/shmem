@@ -44,6 +44,7 @@ public:
     Result UpdateRankOptions(const HybmTransPrepareOptions& options) override;
     const std::string& GetNic() const override;
     const void* GetQpInfo() const override;
+    TransportDeviceInfo GetDeviceInfo() const override;
 
 private:
     struct RaResourceState {

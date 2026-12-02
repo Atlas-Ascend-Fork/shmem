@@ -179,43 +179,102 @@ typedef enum : uint32_t {
 } aclshmem_config_state_t;
 #define shmem_config_state_t aclshmem_config_state_t
 
+/** Per-instance UDMA plan. The block and arrays are borrowed until init returns;
+ * initialization copies their values, so callers may then release or modify them.
+ * qp_bitmap is row-major: n_pes rows, ceil(Q/64) uint64 words per row;
+ * q is bit (q % 64) of word (q / 64). peer_count/words_per_peer must match.
+ * The self row is zero; every other row includes QP0; bits >= Q are zero;
+ * both ends must select the same q. A null bitmap requires both dimensions zero
+ * and inherits the dense plan. UDMA sparse connections are pending support;
+ * this version returns NOT_SUPPORTED for every non-null UDMA bitmap.
+ * qp_net_layer is null to inherit, or Q readable values indexed by original q;
+ * DEFAULT clears that entry. Explicit layers require direct UDMA on Ascend950.
+ * Only established (peer,q) slots may be used by Device QP APIs. q < Q alone
+ * does not imply a connection: Q=8 with bits 0/7 leaves q=1 unavailable.
+ * Bad versions/backends return NOT_SUPPORTED; malformed dimensions/bitmaps return
+ * INVALID_VALUE; bad size/reserved fields return INVALID_PARAM.
+ */
+typedef struct aclshmem_udma_qp_config {
+    uint32_t struct_size = sizeof(aclshmem_udma_qp_config);
+    uint32_t version = 1;
+    uint32_t peer_count = 0;
+    uint32_t words_per_peer = 0;
+    const uint64_t* qp_bitmap = nullptr;
+    const uint32_t* qp_net_layer = nullptr;
+    uint32_t reserved[8] = {};
+} aclshmem_udma_qp_config_t;
+
+/** Per-instance RDMA plan, available for explicit bitmaps on RDMA v2 only.
+ * Layout, row-major bit numbering, dimensions, null rules, QP0, tail-bit,
+ * symmetry and borrowing/copying follow the bitmap format above.
+ * Unsupported versions/backends return NOT_SUPPORTED; malformed dimensions/bitmaps
+ * return INVALID_VALUE; bad size/reserved fields return INVALID_PARAM.
+ * Q is the logical index-space bound, not the number of selected connections.
+ * Only successfully established (peer,q) slots may be used by Device QP APIs.
+ */
+typedef struct aclshmem_rdma_qp_config {
+    uint32_t struct_size = sizeof(aclshmem_rdma_qp_config);
+    uint32_t version = 1;
+    uint32_t peer_count = 0;
+    uint32_t words_per_peer = 0;
+    const uint64_t* qp_bitmap = nullptr;
+    uint32_t reserved[10] = {};
+} aclshmem_rdma_qp_config_t;
+
+static_assert(sizeof(aclshmem_udma_qp_config_t) == 64 && alignof(aclshmem_udma_qp_config_t) == 8, "UDMA block ABI");
+static_assert(sizeof(aclshmem_rdma_qp_config_t) == 64 && alignof(aclshmem_rdma_qp_config_t) == 8, "RDMA block ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, qp_bitmap) == 16, "UDMA bitmap ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, qp_net_layer) == 24, "UDMA layer ABI");
+static_assert(offsetof(aclshmem_rdma_qp_config_t, qp_bitmap) == 16, "RDMA bitmap ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, version) == 4, "UDMA version ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, peer_count) == 8, "UDMA peer count ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, words_per_peer) == 12, "UDMA word count ABI");
+static_assert(offsetof(aclshmem_udma_qp_config_t, reserved) == 32, "UDMA reserved ABI");
+static_assert(offsetof(aclshmem_rdma_qp_config_t, version) == 4, "RDMA version ABI");
+static_assert(offsetof(aclshmem_rdma_qp_config_t, peer_count) == 8, "RDMA peer count ABI");
+static_assert(offsetof(aclshmem_rdma_qp_config_t, words_per_peer) == 12, "RDMA word count ABI");
+static_assert(offsetof(aclshmem_rdma_qp_config_t, reserved) == 24, "RDMA reserved ABI");
+
 /**
  * @struct aclshmem_runtime_config_t
- * @brief Runtime options for aclshmemx_init_attr_t.
+ * @brief Runtime configuration appended to aclshmemx_init_attr_t.
  *
- * udma_shared_jetty selects the Ascend950 UDMA shared-jetty mode. DEFAULT uses
- * the process default (initially disabled). The first successful initialization
- * freezes the mode until the last instance is finalized. ENABLED requires channel
- * configuration support in the loaded HCOMM runtime.
- *
- * The following fields request counts for this initialization. Zero inherits the
- * corresponding process preset (initially 1). A nonzero value must be valid even
- * when the corresponding engine is disabled. Select engines separately with
- * option_attr.data_op_engine_type. Count overrides leave the process presets unchanged.
- *
- * - sdma_qp_num requests local streams when an SDMA transport is created. Valid
- *   nonzero values are 1 through min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU).
- * - udma_qp_num sets the number of logical QP indices per peer, from 1 through
- *   ACLSHMEM_MAX_QP_NUM. An instance using UDMA relay requires an effective count of 1.
- * - rdma_qp_num sets the number of logical ROCE QP indices per peer, from 1 through
- *   ACLSHMEM_MAX_QP_NUM. A nonzero request requires an RDMA v2 build.
- * - reserved is reserved for future extensions. Set every element to zero.
+ * - aclshmem_config_state_t udma_shared_jetty: shared-jetty mode of the UDMA engine (Ascend950
+ *   only). DEFAULT means "not specified" (library default until the first successful
+ *   initialization, the frozen value afterwards); ENABLED requires the channel config APIs of the
+ *   running libhcomm.so (otherwise initialization fails with ACLSHMEM_NOT_SUPPORTED).
+ * - uint32_t sdma_qp_num: local stream count; 0 inherits the process preset, otherwise
+ *   1..min(device vector-core count, ACLSHMEM_MAX_AIV_PER_NPU).
+ * - uint32_t udma_qp_num: logical per-peer QP count; 0 inherits, otherwise 1..ACLSHMEM_MAX_QP_NUM.
+ * - uint32_t rdma_qp_num: logical per-peer QP count; explicit input requires RDMA v2.
+ *   The supported range is 1..ACLSHMEM_MAX_QP_NUM; 0 inherits the process preset.
+ * Counts are fixed for the initialized instance and do not change process presets.
+ * - udma_qp_config/rdma_qp_config: optional typed Host pointers to complete, 8-byte-aligned configuration blocks;
+ *   blocks and arrays must remain readable and unchanged until init returns. nullptr inherits defaults.
+ *   For example, set config.qp_bitmap = bitmap and runtime_config.rdma_qp_config = &config.
+ *   These are Host pointers, not Device addresses; initialization copies the configuration values.
+ * - uint32_t reserved[8]: reserved for future ABI-compatible extensions. New consumers take slots
+ *   in order, an all-zero word means "not specified", and unknown non-zero words are rejected.
  */
 typedef struct aclshmem_runtime_config {
     aclshmem_config_state_t udma_shared_jetty = ACLSHMEM_CONFIG_DEFAULT;
     uint32_t sdma_qp_num = 0;
     uint32_t udma_qp_num = 0;
     uint32_t rdma_qp_num = 0;
-    uint32_t reserved[12] = {};
+    const aclshmem_udma_qp_config_t* udma_qp_config = nullptr;
+    const aclshmem_rdma_qp_config_t* rdma_qp_config = nullptr;
+    uint32_t reserved[8] = {};
 } aclshmem_runtime_config_t;
 #define shmem_runtime_config_t aclshmem_runtime_config_t
 
 static_assert(sizeof(aclshmem_runtime_config_t) == 64, "Runtime config size must remain 64 bytes");
-static_assert(alignof(aclshmem_runtime_config_t) == 4, "Runtime config alignment must remain 4 bytes");
+static_assert(alignof(aclshmem_runtime_config_t) == 8, "Runtime config alignment must remain 8 bytes");
 static_assert(offsetof(aclshmem_runtime_config_t, sdma_qp_num) == 4, "SDMA count ABI offset");
 static_assert(offsetof(aclshmem_runtime_config_t, udma_qp_num) == 8, "UDMA count ABI offset");
 static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_num) == 12, "RDMA count ABI offset");
-static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 16, "Runtime reserved ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, udma_qp_config) == 16, "UDMA reference ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_config) == 24, "RDMA reference ABI offset");
+static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 32, "Runtime reserved ABI offset");
 
 /**
  * @struct aclshmemx_init_attr_t

@@ -1536,6 +1536,8 @@ The following APIs expose the same operations as their Host counterparts. Addres
         raise RuntimeError(result)
     ```
 
+    See item 68, `aclshmemx_init_attr`, for sparse connection settings and examples.
+
 67. **aclshmemx_set_attr_uniqueid_args** — Populate an `InitAttr` object from unique-ID initialization arguments.
 
     ```python
@@ -1583,6 +1585,43 @@ The following APIs expose the same operations as their Host counterparts. Addres
     ```
 
     `set_comm_args()` keeps the communicator object alive. Wait until initialization returns before calling `comm.Free()`.
+
+    **Sparse connection configuration**
+
+    Assign `UdmaQpConfig` or `RdmaQpConfig` to `runtime_config.udma_qp_config` or `rdma_qp_config` to configure UDMA or RDMA for this instance. Their `qp_bitmap` property accepts a rectangular list with `n_pes` rows and `ceil(Q/64)` uint64 words per row. The self row must be zero, every other row must include QP0, tail bits beyond Q must be zero, and peer selections must be symmetric. `None` inherits the default dense plan. RDMA v2 supports sparse connections. UDMA sparse connections are pending support, and a non-null UDMA bitmap returns `ACLSHMEM_NOT_SUPPORTED`. `UdmaQpConfig.qp_net_layer` accepts Q layer values on direct UDMA on Ascend950; `None` inherits the preset and `NetLayer.DEFAULT` clears an entry. Array assignment and reads copy values; the runtime configuration holds the configuration object. Initialization takes an independent snapshot before releasing the GIL.
+
+    Sparse plans belong to an instance. A QP-specific operation requires an established
+    (peer,q) slot, not merely q<Q: Q=8 with bitmap 0x81 permits q=0/7, never q=1.
+    The UDMA layer getter retains its default dense-plan behavior; its output (including
+    the second Python tuple item) is meaningful only on success.
+
+    Set `runtime_config.udma_qp_config` or `runtime_config.rdma_qp_config` to `None`,
+    or assign an empty QP configuration object, to keep the default plan. A None bitmap inherits the dense plan. A None UDMA
+    layer array inherits the process policy; an explicit array has Q entries, and
+    NetLayer.DEFAULT clears the explicit policy for that q. Explicit layers require direct UDMA on Ascend950.
+    Runtime configuration owns the configuration object; array properties copy values.
+    Initialization snapshots the inputs before releasing the GIL. Inputs may be released or
+    modified after initialization returns.
+
+    For a two-PE RDMA v2 example, initialize the device, construct InitAttr with
+    my_rank=rank, n_ranks=2, a shared reachable ip_port and ROCE enabled; assign
+    rdma_qp_num=8 and RdmaQpConfig(qp_bitmap=[[0 if p == rank else 0x81] for p in range(2)]).
+    Call `aclshmemx_init_attr(InitMode.DEFAULT, attr)` and check that it succeeds.
+    Verify that `aclshmemx_get_qp_num(OpEngineType.ROCE)` returns `(0, 8)`,
+    communicate only on established q=0/7, wait for completion, then finalize.
+    A working RoCE environment is required. UDMA default QP counts and layer-only configuration remain available.
+
+    Two live RDMA v2 instances can use A=4/{0,2} and B=8/{0,7}. Set process preset 8 before
+    initialization and explicitly override A to 4. B with count 0 inherits preset 8,
+    regardless of the current A getter returning 4. Use distinct instance_id values. For nonzero IDs in default port-selection mode,
+    set the ip_port port to 0 and set the same SHMEM_INSTANCE_PORT_RANGE=start:end on all PEs;
+    the library selects instance endpoints. Select the Host context with aclshmemx_instance_ctx_set(id), and use the
+    matching Device instance context. Complete queued work before switching contexts;
+    aclshmemx_finalize(id) destroys only that instance. SDMA/MTE retain their own interfaces.
+
+    Host libraries, Python bindings and Device kernels must use matching release headers
+    and binaries. Recompile kernels for the changed private active-QP state layout;
+    cross-version combinations of intermediate builds are unsupported.
 
 69. **aclshmemx_get_uniqueid** — Generate a unique ID and fill an existing `UniqueId` object. One PE generates the ID and distributes its serialized form to the other PEs.
 

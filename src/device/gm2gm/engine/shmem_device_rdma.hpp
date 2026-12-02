@@ -15,6 +15,7 @@
 #include "kernel_operator.h"
 #include "device/shmem_def.h"
 #include "shmemi_device_rdma.h"
+#include "host_device/shmemi_common_types.h"
 #include "rdma_backends/rdma_device_backend_base.h"
 #include "rdma_backends/rdma_device_backend_base.hpp"
 
@@ -218,23 +219,12 @@ ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
 ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
     uint32_t pe, AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32, uint32_t sync_id)
 {
-    __gm__ aclshmemi_rdma_info* rdma_info = aclshmemi_qp_info_fetch();
-    uint32_t qp_num = rdma_info->qp_num;
-    for (uint32_t qp_idx = 0; qp_idx < qp_num; qp_idx++) {
-        __gm__ aclshmemi_rdma_sq_ctx* sq_context =
-            (__gm__ aclshmemi_rdma_sq_ctx*)(rdma_info->sq_ptr + (pe * qp_num + qp_idx) * sizeof(aclshmemi_rdma_sq_ctx));
-        auto sq_pi_addr = sq_context->head_addr;
-        AscendC::GlobalTensor<uint32_t> sq_head;
-        sq_head.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(sq_pi_addr));
-        dcci_cachelines((__gm__ uint8_t*)sq_pi_addr, 8);
-        uint32_t cur_head = sq_head.GetValue(0);
-        uint32_t status =
-            aclshmemi_roce_poll_cq<ACLSHMEMI_K_RDMA_BACKEND>(pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id);
-        if (status != 0U) {
-            ACLSHMEM_DEBUG_FUNC(
-                aclshmemi_kernel_printf, "RDMA quiet failed: pe=%u, qp_idx=%u, status=%u, backend=%u\n", pe, qp_idx,
-                status, static_cast<uint32_t>(ACLSHMEMI_K_RDMA_BACKEND));
-        }
+    const auto* state = reinterpret_cast<__gm__ aclshmemi_device_quiet_state_t*>(
+        reinterpret_cast<__gm__ uint8_t*>(aclshmemi_get_state()) + sizeof(aclshmem_device_host_state_t));
+    const auto* offsets = reinterpret_cast<__gm__ uint64_t*>(state->rdma_active_qp_offsets);
+    const auto* indices = reinterpret_cast<__gm__ uint32_t*>(state->rdma_active_qp_indices);
+    for (uint64_t pos = offsets[pe]; pos < offsets[pe + 1]; ++pos) {
+        aclshmemi_roce_quiet(pe, indices[pos], ub_local64, ub_local32, sync_id);
     }
 }
 

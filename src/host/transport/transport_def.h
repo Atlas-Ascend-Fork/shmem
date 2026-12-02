@@ -44,8 +44,32 @@ enum TransportType {
     TT_BUTT,
 };
 
+struct QpBitmapConfig {
+    bool specified{false};
+    uint32_t peerCount{0};
+    uint32_t wordsPerPeer{0};
+    std::vector<uint64_t> words;
+};
+
+Result PublishActiveQpList(const std::vector<std::vector<uint32_t>>& peers, uint64_t& offsets, uint64_t& indices);
+void ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept;
+
+// Input is validated during initialization. Return original logical indices, never compact ordinals.
+inline std::vector<uint32_t> BuildSelectedQpIndices(const QpBitmapConfig& bitmap, uint32_t peer, uint32_t Q)
+{
+    std::vector<uint32_t> selected;
+    for (uint32_t q = 0; q < Q; ++q) {
+        if (!bitmap.specified ||
+            (bitmap.words[static_cast<size_t>(peer) * bitmap.wordsPerPeer + q / 64] & (uint64_t{1} << (q % 64)))) {
+            selected.push_back(q);
+        }
+    }
+    return selected;
+}
+
 struct UdmaQpConfig {
     uint32_t qpNum{1};
+    QpBitmapConfig qpBitmap{};
     bool sharedJettyEnabled{false};
     std::map<uint32_t, uint32_t> netLayerPolicy{};
     // Controls only the automatic policy for QPs without an explicit layer request.
@@ -65,6 +89,8 @@ struct TransportOptions {
     uint32_t protocol;
     struct RdmaQpConfig {
         uint32_t qpNum{1};
+        QpBitmapConfig qpBitmap{};
+        bool planConfirmed{false}; // Internal WORLD confirmation; standalone transport callers leave false.
     } rdmaQpConfig{};
     hybm_role_type role;
     std::string nic;

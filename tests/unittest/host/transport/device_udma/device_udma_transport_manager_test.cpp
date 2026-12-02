@@ -17,6 +17,18 @@ namespace shm {
 namespace transport {
 namespace device {
 
+TEST(UdmaTransportManagerTest, RejectsExplicitBitmapBeforeOpeningDevice)
+{
+    UdmaTransportManager manager;
+    TransportOptions options{};
+    options.udmaQpConfig.qpNum = 4;
+    options.udmaQpConfig.qpBitmap.specified = true;
+    options.udmaQpConfig.qpBitmap.peerCount = 2;
+    options.udmaQpConfig.qpBitmap.wordsPerPeer = 1;
+    options.udmaQpConfig.qpBitmap.words = {0, 5};
+    EXPECT_EQ(manager.OpenDevice(options), ACLSHMEM_NOT_SUPPORTED);
+}
+
 TEST(UdmaTransportManagerTest, RejectsInvalidQpCountBeforeOpeningDevice)
 {
     UdmaTransportManager manager;
