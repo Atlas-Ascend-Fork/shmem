@@ -36,10 +36,10 @@
 环境配置请参考[快速上手](../../docs/quickstart.md)。完成环境配置后，执行如下命令可进行功能验证。
 
 ```bash
-# A3 平台：执行编译
+# Atlas A3系列产品平台：执行编译
 bash scripts/build.sh -examples -cann
 
-# Ascend950 平台：执行编译
+# Ascend 950PR&950DT系列产品平台：执行编译
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 
 cd examples/rma_d2h_demo
@@ -51,11 +51,11 @@ bash run.sh
 
 ## 约束限制
 
-### Ascend950 运行环境要求
+### Ascend 950PR&950DT系列产品运行环境要求
 
 若初始化阶段出现 `aclrtMemSetAccess failed`，请检查驱动、固件、CANN Toolkit 和 ops 包是否为相互兼容的配套版本。
 
-### 查询A3超节点可用内存大小
+### 查询 Atlas A3系列产品超节点可用内存大小
 
 运行[check_support.py](./check_support.py)脚本扫描可用的物理内存：
 
@@ -67,9 +67,9 @@ python3 check_support.py
 
 样例当前默认配置 1GB Host 内存大小，查询的总的可用内存需要大于 1GB。
 
-### A3 超节点 Server ID 配置要求
+### Atlas A3系列产品超节点 Server ID 配置要求
 
-本样例在 A3 超节点环境下运行时，需要确保各服务器的 Server ID 配置正确。特别是在更换故障硬件后，可能出现 Server ID 未正确配置的情况，会导致样例运行失败。
+本样例在 Atlas A3系列产品超节点环境下运行时，需要确保各服务器的 Server ID 配置正确。特别是在更换故障硬件后，可能出现 Server ID 未正确配置的情况，会导致样例运行失败。
 
 #### 查询 Server ID 方法
 

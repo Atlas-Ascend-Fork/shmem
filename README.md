@@ -16,7 +16,7 @@
 🚀 [2026/11] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) 正式发布。
 
    - 完善 Host 和 Device 侧的 Team 与全局同步，Host 侧可在指定流上发起同步。
-   - Ascend 950PR/950DT 的 UDMA 补齐 put-with-signal 接口，SIMT 在 direct 模式下支持 warp 或 block 在指定 QP 上执行 put/get 和 quiet。
+   - Ascend 950PR&950DT系列产品的 UDMA 补齐 put-with-signal 接口，SIMT 在 direct 模式下支持 warp 或 block 在指定 QP 上执行 put/get 和 quiet。
    - HNS_1825 RDMA 支持多 QP 聚合提交和硬件原子操作。
 
 > 升级前请阅读 [v1.8.0 Release Notes](https://gitcode.com/cann/shmem/releases/v1.8.0)，确认通信完成条件、Device 侧 barrier 返回类型和 HNS_1825 驱动配套要求。
@@ -68,8 +68,8 @@ source /usr/local/Ascend/shmem/latest/set_env.sh
 ```bash
 git clone https://gitcode.com/cann/shmem.git
 cd shmem
-bash scripts/build.sh             # A2/A3 平台
-# bash scripts/build.sh -soc_type Ascend950  # 950 平台
+bash scripts/build.sh             # Atlas A2系列产品/Atlas A3系列产品平台
+# bash scripts/build.sh -soc_type Ascend950  # Ascend 950PR&950DT系列产品平台
 # 可选：通过 CMake 标准环境变量限制构建并行度
 # CMAKE_BUILD_PARALLEL_LEVEL=16 bash scripts/build.sh
 source install/set_env.sh
@@ -221,7 +221,7 @@ A：需在 `aclshmemx_init_attr` 前调用 `aclshmemx_set_conf_store_tls`，初�
 
 **Q5：googletest、nlohmann/json 这些依赖执行 `build.sh` 时提示 git 失败？**
 
-A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend950 平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/quickstart.md#47-第三方源码依赖).
+A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend 950PR&950DT系列产品平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/quickstart.md#47-第三方源码依赖).
 
 **Q6：CANN 包安装失败怎么办？**
 
@@ -237,7 +237,7 @@ A：可以做依赖检查和编译验证，但 `scripts/run.sh`、`scripts/run_e
 
 **Q9：RDMA 场景还需要准备 /etc/hccl_rootinfo.json 吗？**
 
-A：在 Ascend950 上，HNS_1825 优先使用驱动亲和关系和 sysfs 发现选取 RoCE 地址，选址不可用时尝试 topologyd XML。XSCALE card 使用 `host_rdma` 进行 PCIe 匹配。两条运行时路径都可以在取得可用拓扑和所需 RoCE 地址时省略 `/etc/hccl_rootinfo.json`。生成结果不可用时，运行时尝试该文件，文件需可解析并包含当前设备和所需地址族的可用地址。命令行工具 `root_info_generate` 只生成并输出拓扑信息。详见 [RoCE 网卡匹配机制](docs/zh/tools/root_info_generate_user_guide.md#roce-网卡匹配机制)。
+A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关系和 sysfs 发现选取 RoCE 地址，选址不可用时尝试 topologyd XML。XSCALE card 使用 `host_rdma` 进行 PCIe 匹配。两条运行时路径都可以在取得可用拓扑和所需 RoCE 地址时省略 `/etc/hccl_rootinfo.json`。生成结果不可用时，运行时尝试该文件，文件需可解析并包含当前设备和所需地址族的可用地址。命令行工具 `root_info_generate` 只生成并输出拓扑信息。详见 [RoCE 网卡匹配机制](docs/zh/tools/root_info_generate_user_guide.md#roce-网卡匹配机制)。
 
 > 更多故障排查见：[Troubleshooting](docs/zh/debug/Troubleshooting_FAQs.md)
 

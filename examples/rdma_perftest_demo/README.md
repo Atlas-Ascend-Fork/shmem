@@ -7,16 +7,16 @@
 ## 使用方式
 
 1. 在shmem/目录编译。
-    RDMA 编译参数（A2/A3，以及 Ascend950 的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)。
+    RDMA 编译参数（Atlas A2系列产品/Atlas A3系列产品，以及 Ascend 950PR系列产品的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)。
 
 2. 直接在`examples/rdma_perftest_demo`目录下执行`bash run.sh`；或者在shmem/目录运行。
-    > 注：Ascend950 平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
+    > 注：Ascend 950PR系列产品平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
 
     - 单机2卡执行命令
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 0 tcp://127.0.0.1:8899 2 0 0 highlevel_put_pingpong_latency 64 # PE 0
     ./build/bin/rdma_perftest_demo 2 1 tcp://127.0.0.1:8899 2 0 0 highlevel_put_pingpong_latency 64 # PE 1
@@ -30,7 +30,7 @@
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 0 tcp://ip1:8765 1 0 0 highlevel_put_pingpong_latency 64 # PE 0
     ```
@@ -39,7 +39,7 @@
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 1 tcp://ip1:8765 1 1 0 highlevel_put_pingpong_latency 64 # PE 1
     ```

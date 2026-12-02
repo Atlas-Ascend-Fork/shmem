@@ -10,8 +10,8 @@ It provides three functional validation modes:
 
 ## Version and Platform Support
 
-- The UDMA multi-QP sample supports Ascend 950 only.
-- CANN 9.1.0 provides the required HCOMM resource APIs, including `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Install the Ascend 950 toolkit and ops packages from [CANN 9.1.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). Earlier CANN versions are not supported by this sample.
+- The UDMA multi-QP sample supports Ascend 950PR&950DT products only.
+- CANN 9.1.0 provides the required HCOMM resource APIs, including `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Install the Ascend 950PR&950DT products toolkit and ops packages from [CANN 9.1.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). Earlier CANN versions are not supported by this sample.
 - Multi-QP operation also requires the current HCOMM `HcommChannelDesc` to support `channelName`.
 - Initialization loads and verifies the required HCOMM symbols. Before building, run `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (or the corresponding `set_env.sh` for a custom installation) and build with `-soc_type Ascend950`. Initialization fails when the HCOMM runtime library or symbols are incomplete.
 
@@ -40,7 +40,7 @@ For environment setup, see [Quick Start](../../docs/quickstart_en.md). Run the f
 
 ### Default Link Mode
 
-Without `-multi_link` and without `-qp_net_layers`, existing default behavior is preserved: prefer MESH, otherwise rotate among available CLOS routes. Direct Ascend950 UDMA supports explicit policies by default. Use `-qp_net_layers`, which calls `aclshmemx_set_qp_net_layer`, without rebuilding the package with a special flag.
+Without `-multi_link` and without `-qp_net_layers`, existing default behavior is preserved: prefer MESH, otherwise rotate among available CLOS routes. Direct Ascend 950PR&950DT products UDMA supports explicit policies by default. Use `-qp_net_layers`, which calls `aclshmemx_set_qp_net_layer`, without rebuilding the package with a special flag.
 
 ```bash
 # Recommended normal build: explicit runtime policies are supported; unspecified QPs retain default routing.

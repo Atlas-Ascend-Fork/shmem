@@ -2,15 +2,15 @@
 
 shmem_perftest是用于测试AscendC::DataCopy、shmem MTE/UDMA/RDMA引擎以及SIMT RMA接口性能的参数化测试示例集合，包含以下子示例：
 
-- **ascendc_perftest**：测试AscendC::DataCopy性能（不支持Ascend950）
+- **ascendc_perftest**：测试AscendC::DataCopy性能（不支持 Ascend 950PR&950DT系列产品）
 - **mte_perftest**：测试shmem MTE引擎性能
-- **sdma_perftest**：测试shmem SDMA put/get性能（支持`put`、`bi_put`、`get`和`bi_get`；Ascend950仅支持get）
-- **udma_perftest**：测试shmem UDMA低阶接口性能（仅Ascend950）
+- **sdma_perftest**：测试shmem SDMA put/get性能（支持`put`、`bi_put`、`get`和`bi_get`；Ascend 950PR&950DT系列产品仅支持get）
+- **udma_perftest**：测试shmem UDMA低阶接口性能（仅 Ascend 950PR&950DT系列产品）
 - **rdma_perftest**：测试shmem RDMA低阶接口性能（需开启RDMA支持编译）
 - **rdma_atomic_perftest**：测试单 QP RoCE atomic 的批量完成时间、操作速率与单次完成时延（固定 2 PE，当前启用云脉 XSCALE 用例）
-- **simt_rma_perftest**：测试SIMT RMA gm2gm接口性能（仅Ascend950，需开启SIMT支持编译）
-- **simt_rma_ub2gm_perftest**：测试SIMT RMA ub2gm接口性能（仅Ascend950，需开启SIMT支持编译）
-- **simt_udma_perftest**：测试SIMT UDMA QP-specific接口性能（仅Ascend950，需开启SIMT支持编译）
+- **simt_rma_perftest**：测试SIMT RMA gm2gm接口性能（仅 Ascend 950PR&950DT系列产品，需开启SIMT支持编译）
+- **simt_rma_ub2gm_perftest**：测试SIMT RMA ub2gm接口性能（仅 Ascend 950PR&950DT系列产品，需开启SIMT支持编译）
+- **simt_udma_perftest**：测试SIMT UDMA QP-specific接口性能（仅 Ascend 950PR&950DT系列产品，需开启SIMT支持编译）
 
 该示例可以帮助用户对比多种数据传输方式的性能表现。**该脚本测试结果仅做参考，性能以实际场景为准**
 
@@ -31,24 +31,24 @@ pip install pandas matplotlib seaborn numpy tabulate
 ```bash
 # 编译示例
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples
 
-# 如需运行 simt_rma_perftest / simt_rma_ub2gm_perftest，需启用SIMT支持并指定Ascend950
+# 如需运行 simt_rma_perftest / simt_rma_ub2gm_perftest，需启用SIMT支持并指定 Ascend 950PR&950DT系列产品
 bash scripts/build.sh -examples -enable_simt -soc_type Ascend950
 
 # 如需运行 rdma_perftest，需启用RDMA支持（RDMA参数详见docs/compilation_build_guide.md）
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples -enable_rdma
-# Ascend950 平台（需指定RDMA后端：XSCALE 或 HNS_1825）
+# Ascend 950PR&950DT系列产品平台（需指定RDMA后端：XSCALE 或 HNS_1825）
 bash scripts/build.sh -soc_type Ascend950 -examples -enable_rdma -rdma_backend HNS_1825
 
 # 如需运行 --memory-type dram，需启用CANN模式编译
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples -cann
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 
 # 运行已编译示例（默认模式 all，仅生成CSV）
@@ -95,7 +95,7 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 >
 > - **ascendc_perftest**：`put` / `get` / `ub2gm_local` / `ub2gm_remote` / `gm2ub_local` / `gm2ub_remote` / `all`
 > - **mte_perftest / rdma_perftest**：`put` / `bi_put` / `get` / `bi_get` / `all`
-> - **sdma_perftest**：`put` / `bi_put` / `get` / `bi_get`（Ascend950仅支持get）
+> - **sdma_perftest**：`put` / `bi_put` / `get` / `bi_get`（Ascend 950PR&950DT系列产品仅支持get）
 > - **udma_perftest**：`put` / `bi_put` / `get` / `bi_get` / `put_signal` / `all`
 > - **simt_rma_perftest**：`put` / `get`（由编译期常量 `OP_TYPE` 决定，`-t` 仅做一致性校验）
 > - **simt_rma_ub2gm_perftest**：`put` / `get`（同上，由编译期常量 `OP_TYPE` 决定；不支持 `none`）
@@ -105,7 +105,7 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 ### 运行模式
 
 - **all（默认）**：按测试类型运行支持该类型的ascendc、mte、sdma、udma和simt性能用例；不支持该测试类型的引擎会跳过。
-- **ascendc**：只运行ascendc_perftest（不支持Ascend950，950上运行会报错）
+- **ascendc**：只运行ascendc_perftest（不支持 Ascend 950PR&950DT系列产品，该系列产品上运行会报错）
 - **mte**：只运行mte_perftest
 - **sdma**：只运行sdma_perftest
 - **udma**：只运行udma_perftest
@@ -135,9 +135,9 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 `--memory-type dram` 仅作用于 mte_perftest，会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该功能依赖CANN模式，编译时必须使用：
 
 ```bash
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples -cann
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 

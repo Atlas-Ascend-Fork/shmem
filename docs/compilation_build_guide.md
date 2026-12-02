@@ -16,9 +16,9 @@ git clone https://gitcode.com/cann/shmem.git
 
 ```shell
 cd shmem
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
 ```
 
@@ -34,8 +34,8 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 - `-uttests`：构建`tests/unittest`目录下所有ut用例
 - `-examples`：构建examples目录下所有用例
 - `-python_example`：对部分examples目录下用例提供torch接入能力
-- `-enable_rdma`：构建并启用RDMA相关能力。A2/A3 默认配置 RDMA 后端类型，Ascend950 需要配合 `-rdma_backend` 来指定后端类型。
-- `-rdma_backend`：指定RDMA后端类型（A2/A3 不支持该选项），可选值为 `XSCALE`（使用云脉网卡）或 `HNS_1825`（使用 1825 网卡）。**必须配合 `-enable_rdma` 使用**，否则会报错。参数顺序不限。
+- `-enable_rdma`：构建并启用RDMA相关能力。Atlas A2系列产品/Atlas A3系列产品默认配置 RDMA 后端类型，Ascend 950PR&950DT系列产品需要配合 `-rdma_backend` 来指定后端类型。
+- `-rdma_backend`：指定RDMA后端类型（Atlas A2系列产品/Atlas A3系列产品不支持该选项），可选值为 `XSCALE`（使用云脉网卡）或 `HNS_1825`（使用 1825 网卡）。**必须配合 `-enable_rdma` 使用**，否则会报错。参数顺序不限。
 - `-enable_ascendc_dump`：启用`AscendC_Dump`模式，用于对算子内核代码进行调测
 - `-package`：构建交付安装包，同时生成 run 包和 Python wheel（包含 `-python_extension` 行为）
     * 生成 run 包 `SHMEM_{version}_linux-{arch}.run`，路径为 `{project_root}/package/{arch}/`
@@ -48,7 +48,7 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 - `-soc_type`：如果SOC是Ascend950类别，需要增加`-soc_type Ascend950`参数，可以通过`npu-smi info`命令查看，其他SOC可不加该参数。
 - `-enable_simt`：使能simt编程模式接口。
 - `-enable_relay`：构建并启用 UDMA relay（绕路/detour）能力。relay 构建在 UDMA 之上，仅 Ascend950 提供 UDMA，因此该选项**必须配合 `-soc_type Ascend950`** 使用；在多 SOC 的 wheel/包构建（`-python_extension` / `-package` / `-full`）中也可使用，此时 relay 仅应用于 950 后端。详见下文[Relay参数使用说明](#relay参数使用说明)。
-- `-multi_link`：为 Ascend950 直连 UDMA 提供自动多链路默认配置。不建议依赖此构建参数，推荐使用 `aclshmemx_set_qp_net_layer` 配置；A2/A3 带此参数时仅警告并忽略。详见下文[Multi-link参数使用说明](#multi-link参数使用说明)。
+- `-multi_link`：为 Ascend950 直连 UDMA 提供自动多链路默认配置。不建议依赖此构建参数，推荐使用 `aclshmemx_set_qp_net_layer` 配置；Atlas A2系列产品/Atlas A3系列产品带此参数时仅警告并忽略。详见下文[Multi-link参数使用说明](#multi-link参数使用说明)。
 - `-clean`：构建前删除已有 `build` 目录，用于避免 CMake 缓存和历史构建产物影响本次配置。
 - `-full`：编译 package + python_extension + uttests + examples。SHMEM自动编译脚本，会自动完成依赖库的下载，工程编译，UT用例编译，库打包。
 
@@ -56,9 +56,9 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 
 若需要使用 RDMA 功能，需要在编译时开启 `-enable_rdma` 参数。之后用户需要根据服务器类型与使用的网卡种类进行参数配置来配置后端
 
-- A2/A3 平台
+- Atlas A2系列产品/Atlas A3系列产品平台
   - 仅需要使用 `-enable_rdma` 参数，不需要额外参数，后端使用默认配置
-- Ascend950 平台
+- Ascend 950PR&950DT系列产品平台
   - 使用 `-enable_rdma` 参数
   - 显式指定 `-soc_type Ascend950`
   - 指定 `-rdma_backend` 参数，否则构建脚本将会报错
@@ -73,19 +73,19 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 **有效命令示例：**
 
 ```shell
-# Ascend950 平台启用RDMA并指定后端为 XSCALE（参数顺序示例1）
+# Ascend 950PR&950DT系列产品平台启用RDMA并指定后端为 XSCALE（参数顺序示例1）
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend XSCALE
 
-# Ascend950 平台启用RDMA并指定后端为 HNS_1825
+# Ascend 950PR&950DT系列产品平台启用RDMA并指定后端为 HNS_1825
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825
 
-# Ascend950 平台启用RDMA并指定后端为 XSCALE（参数顺序示例2）
+# Ascend 950PR&950DT系列产品平台启用RDMA并指定后端为 XSCALE（参数顺序示例2）
 bash scripts/build.sh -enable_rdma -soc_type Ascend950 -rdma_backend XSCALE
 
-# Ascend950 平台启用RDMA并指定后端为 XSCALE（参数顺序示例3）
+# Ascend 950PR&950DT系列产品平台启用RDMA并指定后端为 XSCALE（参数顺序示例3）
 bash scripts/build.sh -rdma_backend XSCALE -enable_rdma -soc_type Ascend950
 
-# A2/A3 启用RDMA（不需要指定backend）
+# Atlas A2系列产品/Atlas A3系列产品平台启用RDMA（不需要指定backend）
 bash scripts/build.sh -enable_rdma
 ```
 
@@ -96,7 +96,7 @@ bash scripts/build.sh -enable_rdma
 bash scripts/build.sh -soc_type Ascend950 -rdma_backend XSCALE
 # 将报错：Error: -rdma_backend requires -enable_rdma to be specified.
 
-# 错误：在非Ascend950平台使用-rdma_backend
+# 错误：在非 Ascend 950PR&950DT系列产品平台使用-rdma_backend
 bash scripts/build.sh -enable_rdma -rdma_backend XSCALE
 # 将报错：Error: -rdma_backend can only be specified when SOC_TYPE is Ascend950.
 ```
@@ -105,8 +105,8 @@ bash scripts/build.sh -enable_rdma -rdma_backend XSCALE
 
 `-rdma_backend` 参数支持以下后端类型：
 
-- `XSCALE`：云脉网卡后端（仅 Ascend950 支持）
-- `HNS_1825`：1825 网卡后端（仅 Ascend950 支持）
+- `XSCALE`：云脉网卡后端（仅 Ascend 950PR&950DT系列产品支持）
+- `HNS_1825`：1825 网卡后端（仅 Ascend 950PR&950DT系列产品支持）
 
 **⚠️ 重要提示：**
 
@@ -124,20 +124,20 @@ bash scripts/build.sh -enable_rdma -rdma_backend XSCALE
 
 ### Relay参数使用说明
 
-relay（绕路/detour）能力允许将通信流量在直发路径之外，经由其他 PE 绕路转发，用于提升特定拓扑下的带宽利用率（例如 `tp_allreduce_udma` 样例的 tailcut 模式）。relay 构建在 UDMA 传输之上，而 UDMA 仅在 Ascend950 上提供，因此使用 `-enable_relay` 时需满足对应的平台依赖。
+relay（绕路/detour）能力允许将通信流量在直发路径之外，经由其他 PE 绕路转发，用于提升特定拓扑下的带宽利用率（例如 `tp_allreduce_udma` 样例的 tailcut 模式）。relay 构建在 UDMA 传输之上，而 UDMA 仅在 Ascend 950PR&950DT系列产品上提供，因此使用 `-enable_relay` 时需满足对应的平台依赖。
 
 启用 `-enable_relay` 后，CMake 会自动添加 `ACLSHMEM_RELAY_SUPPORT` 编译宏，用户无需手动定义。
 
 **参数依赖规则：**
 
 - 单 SOC 构建时，`-enable_relay` **必须**同时指定 `-soc_type Ascend950`，否则构建脚本会报错。
-- 在多 SOC 的 wheel/包构建（`-python_extension` / `-package` / `-full`）中允许使用 `-enable_relay`，此时脚本会自动只对 950 后端启用 relay，910 后端不启用。
+- 在多 SOC 的 wheel/包构建（`-python_extension` / `-package` / `-full`）中允许使用 `-enable_relay`，此时脚本会自动只对 950 后端启用 relay，910后端不启用。
 - `-enable_relay` 与 `-soc_type Ascend950` 参数顺序不限。
 
 **有效命令示例：**
 
 ```shell
-# Ascend950 平台构建 examples 并启用 relay
+# Ascend 950PR&950DT系列产品平台构建 examples 并启用 relay
 bash scripts/build.sh -examples -soc_type Ascend950 -enable_relay
 
 # 参数顺序调换同样有效
@@ -150,7 +150,7 @@ bash scripts/build.sh -python_extension -enable_relay
 **无效命令示例：**
 
 ```shell
-# 错误：在非 Ascend950 平台（未指定 -soc_type Ascend950）使用 -enable_relay
+# 错误：在非 Ascend 950PR&950DT系列产品平台（未指定 -soc_type Ascend950）使用 -enable_relay
 bash scripts/build.sh -examples -enable_relay
 # 将报错：Error: -enable_relay requires UDMA support, which is only enabled for Ascend950.
 ```
@@ -159,7 +159,7 @@ bash scripts/build.sh -examples -enable_relay
 
 ### Multi-link参数使用说明
 
-Ascend950 直连 UDMA 支持为不同 QP 指定网络层路由。推荐在初始化前调用 `aclshmemx_set_qp_num`
+Ascend 950PR&950DT系列产品直连 UDMA 支持为不同 QP 指定网络层路由。推荐在初始化前调用 `aclshmemx_set_qp_num`
 设置 QP 数量，再通过 `aclshmemx_set_qp_net_layer` 按业务需要配置各 QP 的选层策略。
 当前支持 layer 0（MESH）和 layer 1（CLOS），实际可用链路由运行时 rootinfo 和拓扑决定。
 显式策略对同一 layer-0 网络实例内的对端生效；跨实例对端使用可达的 CLOS 路由。
@@ -172,7 +172,7 @@ Ascend950 直连 UDMA 支持为不同 QP 指定网络层路由。推荐在初始
 
 **参数依赖与限制：**
 
-- `-multi_link` 仅对 Ascend950 后端生效。构建 A2/A3 共用的 910 后端时，会输出 warning 并忽略该参数，继续构建。
+- `-multi_link` 仅对 Ascend950 后端生效。构建 Atlas A2系列产品/Atlas A3系列产品共用的 910 后端时，会输出 warning 并忽略该参数，继续构建。
   多 SoC wheel 的 910 后端同样忽略此参数，950 后端按参数启用自动默认配置。
 - Ascend950 的显式选层和自动多链路默认配置只支持直连 UDMA；`-multi_link` **不能**与 `-enable_relay` 同时使用。
 - multi-link 不依赖 `-enable_rdma` 或 `-rdma_backend`；后两者用于 RoCE/RDMA 后端配置。

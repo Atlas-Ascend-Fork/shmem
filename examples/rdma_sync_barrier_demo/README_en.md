@@ -21,11 +21,11 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 
 ### Build
 
-Build in the shmem/ directory. For details about the RDMA build parameters (A2/A3, and the `XSCALE` / `HNS_1825` backends of Ascend950), see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
+Build in the shmem/ directory. For details about the RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
 
 ### Run
 
-> Note: On the Ascend950 platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
+> Note: On the Ascend 950PR products platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
 
 #### Method 1: Run `bash run.sh` in the `examples/rdma_sync_barrier_demo` directory
 
@@ -48,7 +48,7 @@ bash run.sh barrier_team_buf   # Run the barrier_team(buf, sync_id) demo
 
 ```bash
 export PROJECT_ROOT=<shmem-root-directory>
-export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
 export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
 ./build/bin/rdma_sync_barrier_demo 2 0 tcp://127.0.0.1:8899 2 0 0 sync_all & # PE 0
 ./build/bin/rdma_sync_barrier_demo 2 1 tcp://127.0.0.1:8899 2 0 0 sync_all & # PE 1
@@ -63,7 +63,7 @@ Run the following command on server A:
 
 ```bash
 export PROJECT_ROOT=<shmem-root-directory>
-export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
 export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
 ./build/bin/rdma_sync_barrier_demo 2 0 tcp://ip1:8765 1 0 0 sync_all # PE 0
 ```
@@ -72,7 +72,7 @@ At the same time, run the following command on server B:
 
 ```bash
 export PROJECT_ROOT=<shmem-root-directory>
-export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
 export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
 ./build/bin/rdma_sync_barrier_demo 2 1 tcp://ip1:8765 1 1 0 sync_all # PE 1
 ```
@@ -88,7 +88,7 @@ Run the following command on server A:
 
 ```bash
 export PROJECT_ROOT=<shmem-root-directory>
-export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
 export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
 pids=()
 for pe in $(seq 0 7); do
@@ -102,7 +102,7 @@ Run the following command on server B:
 
 ```bash
 export PROJECT_ROOT=<shmem-root-directory>
-export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+export IBV_EXTEND_DRIVERS=<path_to_plugin.so> # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
 export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
 pids=()
 for pe in $(seq 8 15); do

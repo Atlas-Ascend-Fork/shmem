@@ -2,8 +2,8 @@
 
 ## Version and Platform Support
 
-- The UDMA atomic add sample supports only the Ascend950 platform. Other platforms do not support this sample.
-- CANN 9.1.0 provides the HCOMM resource APIs required by UDMA, such as `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Download and install the toolkit and ops packages corresponding to Ascend950 from the [CANN 9.1.0 resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). CANN versions earlier than 9.1.0 are not supported by this sample.
+- The UDMA atomic add sample supports only the Ascend 950PR&950DT products platform. Other platforms do not support this sample.
+- CANN 9.1.0 provides the HCOMM resource APIs required by UDMA, such as `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Download and install the toolkit and ops packages corresponding to Ascend 950PR&950DT products from the [CANN 9.1.0 resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). CANN versions earlier than 9.1.0 are not supported by this sample.
 - During initialization, the required HCOMM symbols are loaded and checked. Before building, run `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (use the corresponding `set_env.sh` for a custom installation path) and build with `-soc_type Ascend950`. If the HCOMM runtime library or symbols are incomplete, the initialization fails.
 
 Instructions:

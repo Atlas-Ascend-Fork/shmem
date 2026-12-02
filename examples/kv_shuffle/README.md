@@ -4,13 +4,13 @@
 
 1. **编译项目**
    在 `shmem/` 根目录下执行编译脚本：
-   - A2/A3 平台:
+   - Atlas A2系列产品/Atlas A3系列产品平台:
 
    ```bash
    bash scripts/build.sh -examples
    ```
 
-   - Ascend950 平台:
+   - Ascend 950PR&950DT系列产品平台:
 
    ```bash
    bash scripts/build.sh -soc_type Ascend950 -examples

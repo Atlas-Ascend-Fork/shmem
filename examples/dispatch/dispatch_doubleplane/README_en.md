@@ -1,6 +1,6 @@
 # Double-Plane MoE Dispatch Sample
 
-> **Ascend950 is not yet supported**: Currently, the sample does not yet support compiling and running on the matched Ascend950 platform.
+> **Ascend 950PR&950DT products is not yet supported**: Currently, the sample does not yet support compiling and running on the matched Ascend 950PR&950DT products platform.
 
 This sample implements the double-plane version of the non-quantized MoE dispatch. It keeps the same external semantics and output format as `examples/dispatch/dispatch_classic`, but enables both MTE and SDMA for payload transmission and adaptively selects the transport path based on the segment size.
 

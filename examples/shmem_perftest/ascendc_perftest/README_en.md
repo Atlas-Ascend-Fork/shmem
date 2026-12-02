@@ -1,6 +1,6 @@
 # ascendc_perftest
 
-> **Ascend950 is not yet supported**: Building and running with the Ascend950 platform is currently not yet supported.
+> **Ascend 950PR&950DT products is not yet supported**: Building and running with the Ascend 950PR&950DT products platform is currently not yet supported.
 
 ## Sample Overview
 

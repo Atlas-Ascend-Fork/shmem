@@ -264,8 +264,8 @@ BlockID    FrameID    Cycles         Count          AvgTime(us)
 | AvgTime(us) | 平均单次耗时 = Cycles / Count / cycle2us |
 
 **cycle 到 us 的换算由 `prof_data_print` 内部完成**，根据 `aclrtGetSocName()` 自动选择：
-- Ascend910B 系列：cycle2us = 50
-- Ascend950 系列：cycle2us = 1000
+- Atlas A2系列产品：cycle2us = 50
+- Ascend 950PR&950DT系列产品：cycle2us = 1000
 
 ### 5.3 典型 Host 侧调用位置
 

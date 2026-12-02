@@ -1,6 +1,6 @@
 # ascendc_perftest
 
-> **暂不支持 Ascend950**：当前暂不支持在 Ascend950 平台配套编译运行。
+> **暂不支持 Ascend 950PR&950DT系列产品**：当前暂不支持在 Ascend 950PR&950DT系列产品平台配套编译运行。
 
 ## 示例概述
 

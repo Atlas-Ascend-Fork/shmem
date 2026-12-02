@@ -43,9 +43,9 @@ FA and CAS correspond to the `OP_ATOMIC_FA` and `OP_ATOMIC_CAS` operation famili
 
 ## Environment Requirements
 
-The atomic operation test of this sample is currently enabled on the **Ascend950 + XSCALE (YunMai NIC) or HNS_1825 (1825 NIC)** configurations. For other backends, view `--help`. When you run the test, the system reports that the test case is not enabled and returns a non-zero status.
+The atomic operation test of this sample is currently enabled on the **Ascend 950PR products + XSCALE (YunMai NIC) or HNS_1825 (1825 NIC)** configurations. For other backends, view `--help`. When you run the test, the system reports that the test case is not enabled and returns a non-zero status.
 
-For RDMA network, driver, and runtime environment configuration, refer to [rdma_demo Environment Requirements](../../rdma_demo/README_en.md). Before running on the Ascend950 platform, set `IBV_EXTEND_DRIVERS` to point to the plug-in library of the corresponding NIC. For details, refer to [Environment Variable Description](../../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
+For RDMA network, driver, and runtime environment configuration, refer to [rdma_demo Environment Requirements](../../rdma_demo/README_en.md). Before running on the Ascend 950PR products platform, set `IBV_EXTEND_DRIVERS` to point to the plug-in library of the corresponding NIC. For details, refer to [Environment Variable Description](../../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
 
 ## Build Instructions
 
@@ -168,7 +168,7 @@ AtomicRateMops  = BatchSize / ElapsedUs
 LatencyUs       = ElapsedUs / Iterations
 ```
 
-For Ascend950, `cycles_per_us` is 1000, and the startup log prints the actual conversion value used. A lower BatchLatencyUs indicates that the same number of operations completes faster, and a higher AtomicRateMops indicates a higher operation rate. Dividing the whole-batch elapsed time by BatchSize yields the time amortized to each operation, and this value includes the amortization effects of batch submission and completion wait.
+For Ascend 950PR products, `cycles_per_us` is 1000, and the startup log prints the actual conversion value used. A lower BatchLatencyUs indicates that the same number of operations completes faster, and a higher AtomicRateMops indicates a higher operation rate. Dividing the whole-batch elapsed time by BatchSize yields the time amortized to each operation, and this value includes the amortization effects of batch submission and completion wait.
 
 ### Summary Results
 

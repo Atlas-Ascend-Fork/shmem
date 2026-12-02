@@ -22,15 +22,15 @@
 # 单机（默认构建，仅 MTE）
 bash scripts/build.sh -examples
 
-# A2/A3 双机（MTE + RDMA）
+# Atlas A2系列产品/Atlas A3系列产品双机（MTE + RDMA）
 bash scripts/build.sh -examples -enable_rdma
 
-# Ascend950 单机（仅 MTE）
+# Ascend 950PR系列产品单机（仅 MTE）
 bash scripts/build.sh -examples -soc_type Ascend950
 
-# Ascend950 双机：按网卡选择 XSCALE
+# Ascend 950PR系列产品双机：按网卡选择 XSCALE
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend XSCALE
-# Ascend950 双机：按网卡选择 HNS_1825
+# Ascend 950PR系列产品双机：按网卡选择 HNS_1825
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend HNS_1825
 ```
 

@@ -1526,7 +1526,7 @@
 
     |参数/返回值|方向|含义|
     |-|-|-|
-    |engine|输入|单个引擎：SDMA、UDMA 或 ROCE。UDMA 数据面要求 Ascend950，ROCE 数量配置要求 RDMA v2。|
+    |engine|输入|单个引擎：SDMA、UDMA 或 ROCE。UDMA 数据面要求 Ascend 950PR&950DT系列产品，ROCE 数量配置要求 RDMA v2。|
     |qp_num|输入|SDMA 请求创建 transport 时使用的本地设备流数，范围为 1 至设备向量核数与 72 的较小值。直接 UDMA 和 RDMA v2 请求每个对端的逻辑 QP 索引数，范围为 1 至 56。setter 不立即创建资源。|
     |返回值|输出|成功返回 0；数量可转换为 `uint32_t` 但超出引擎范围时返回 `ACLSHMEM_INVALID_VALUE`；引擎、构建能力或实例状态不支持时返回 `ACLSHMEM_NOT_SUPPORTED`。|
 
@@ -1538,7 +1538,7 @@
 
     任一实例初始化后，通过绑定参数转换的数量 setter 调用均返回 `ACLSHMEM_NOT_SUPPORTED`，包括 0、引擎范围外的数量和同值写入；超出 `uint32_t` 范围的整数仍先抛出 `TypeError`。没有存活实例时，受支持引擎的 setter 不接受 0，只有初始化属性中的 0 表示继承。新实例可通过自己的初始化参数覆盖数量。最后一个实例销毁后，各引擎进程预设恢复为 1。在 UDMA relay 构建中，启用 UDMA 的实例要求有效 UDMA 数量为 1，否则初始化返回 `ACLSHMEM_NOT_SUPPORTED`。
 
-    以下例子要求 Ascend950 直接 UDMA。每个 PE 先选择设备，并使用同一实例的 UID、本 PE rank、PE 总数和对称内存大小准备 `attributes`；所有 PE 按相同顺序初始化和销毁实例。
+    以下例子要求 Ascend 950PR&950DT系列产品支持 UDMA。每个 PE 先选择设备，并使用同一实例的 UID、本 PE rank、PE 总数和对称内存大小准备 `attributes`；所有 PE 按相同顺序初始化和销毁实例。
 
     ```python
     import shmem as ash
@@ -1563,7 +1563,7 @@
 
     Host 当前上下文由 `aclshmemx_instance_ctx_set(id)` 选择，且为进程共享。多线程可切换实例时，调用方必须把上下文选择和依赖它的查询作为整体，与其他上下文切换操作共同串行化。新实例的零值字段继承进程预设，与当前查询结果无关。原生 C/C++ 的 `aclshmemx_init_attr_with_buffers` 采用相同数量规则，但保持自己的引擎支持范围；当前 Python 未绑定该入口。
 
-    **UDMA 网络层策略：** 适用于 Ascend950 直连 UDMA，通过 `shmem.aclshmemx_set_qp_net_layer` 和 `shmem.NetLayer` 配置。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `shmem.NetLayer.DEFAULT` 清除所有 q>=4 的显式条目。
+    **UDMA 网络层策略：** 适用于 Ascend 950PR&950DT系列产品直连 UDMA，通过 `shmem.aclshmemx_set_qp_net_layer` 和 `shmem.NetLayer` 配置。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `shmem.NetLayer.DEFAULT` 清除所有 q>=4 的显式条目。
 
     **多实例示例：** 同样要求直接 UDMA；`a`、`b` 已分别准备各自实例的 UID、rank 和 PE 总数，各 PE 对同一实例使用相同有效配置。示例按单线程执行，不包含数据面通信验证。
 
@@ -1682,7 +1682,7 @@
     |buffers|[in]|非空 ``BufferDesc`` 序列。所有 PE 必须提供相同数量的描述符、相同位置的缓冲区大小和相同的 ``local_mem_size``|
     |返回值|[out]|成功返回 0，失败返回底层错误码|
 
-    此接口要求构建具备 CANN fabric handle 能力。用户缓冲区堆支持 MTE，Ascend950 构建还支持 UDMA，SDMA 和 ROCE 不适用。``local_mem_size`` 须为 2 MiB 的整数倍（含 0），且所有描述符的大小之和加上 ``local_mem_size`` 不得超过 40 GiB。
+    此接口要求构建具备 CANN fabric handle 能力。用户缓冲区堆支持 MTE，Ascend 950PR&950DT系列产品构建还支持 UDMA，SDMA 和 ROCE 不适用。``local_mem_size`` 须为 2 MiB 的整数倍（含 0），且所有描述符的大小之和加上 ``local_mem_size`` 不得超过 40 GiB。
 
     描述符顺序决定这些缓冲区在对称堆前部的排列。调用者负责原始映射及外部句柄的生命周期，具体要求见 ``BufferDesc`` 和 ``BufferOptionalAttr``。空序列由底层返回错误。
 
@@ -1949,10 +1949,10 @@
     def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
     ```
 
-    支持 Ascend950 直连 UDMA。先配置 QP 数量，再在初始化前设置策略；所有 PE 必须使用相同配置。
+    支持 Ascend 950PR&950DT系列产品直连 UDMA。先配置 QP 数量，再在初始化前设置策略；所有 PE 必须使用相同配置。
     `qp_idx` 必须小于已配置的 QP 数量。layer 0 选择 MESH，layer 1 选择 CLOS；`DEFAULT` 清除该 q 的显式配置。
     未配置的 QP 使用默认选路，显式策略优先于默认分配。策略对同域 peer 生效；跨域 peer 使用可达 CLOS 路由。
-    A2/A3、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。配置在任一实例存活期间被冻结。
+    Atlas A2系列产品/Atlas A3系列产品、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。配置在任一实例存活期间被冻结。
     所有参与 PE 的有效多链路设置、QP 数量、显式 QP 索引及对应请求层必须一致。同一个 QP 对不同 peer 可能解析为不同的层。最后一个实例销毁后，显式策略会被清除。
 
     ```python

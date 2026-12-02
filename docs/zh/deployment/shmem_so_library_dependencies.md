@@ -79,9 +79,9 @@ Linux命令（CentOS/Ubuntu）：
 
 ```bash
 # 在项目根目录执行
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
 
 # 产物检查
@@ -145,9 +145,9 @@ cp -f ${BUILD_DIR}/lib/*.so "${INSTALL_LIB_DIR}/"
 Linux命令（CentOS/Ubuntu）：
 
 ```bash
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
 ls -l install/lib/
 ```
@@ -237,9 +237,9 @@ LD_DEBUG=libs,files ${CUSTOM_PROJECT}/bin/app --version 2>&1 | grep -E "libshmem
 
 ```bash
 rm -rf build output install
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
 ```
 

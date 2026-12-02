@@ -10,8 +10,8 @@
 
 ## 版本和平台支持说明
 
-- UDMA 多 QP 样例仅支持 Ascend950 平台，其他平台不支持运行该样例。
-- CANN 9.1.0 已提供 UDMA 所需的 `HcommEndpointCreate`、`HcommMemReg`、`HcommChannelCreate`、`HcommChannelGetStatus` 等 HCOMM 资源接口。请从 [CANN 9.1.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0)下载并安装 Ascend950 对应的 toolkit 包和 ops 包；低于 9.1.0 的 CANN 版本不在本样例支持范围内。
+- UDMA 多 QP 样例仅支持 Ascend 950PR&950DT系列产品平台，其他平台不支持运行该样例。
+- CANN 9.1.0 已提供 UDMA 所需的 `HcommEndpointCreate`、`HcommMemReg`、`HcommChannelCreate`、`HcommChannelGetStatus` 等 HCOMM 资源接口。请从 [CANN 9.1.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0)下载并安装 Ascend 950PR&950DT系列产品对应的 toolkit 包和 ops 包；低于 9.1.0 的 CANN 版本不在本样例支持范围内。
 - 多 QP 还要求当前 HCOMM 的 `HcommChannelDesc` 支持 `channelName`。
 - 初始化时会加载并检查所需 HCOMM 符号。编译前需执行 `source /usr/local/Ascend/ascend-toolkit/set_env.sh`（自定义安装路径时使用对应的 `set_env.sh`），并使用 `-soc_type Ascend950` 编译；若 HCOMM 运行时库或符号不完整，初始化会失败。
 
@@ -47,7 +47,7 @@
 
 ### 默认链路模式
 
-不添加 `-multi_link` 且未配置 `-qp_net_layers` 时，保持原有默认链路策略：有 MESH 时所有 QP 使用 MESH，否则在可用 CLOS 链路中轮转。Ascend950 直连 UDMA 默认支持显式选层，可以直接传入 `-qp_net_layers`；样例通过 `aclshmemx_set_qp_net_layer` 设置对应 QP，不需要重新编译安装包。
+不添加 `-multi_link` 且未配置 `-qp_net_layers` 时，保持原有默认链路策略：有 MESH 时所有 QP 使用 MESH，否则在可用 CLOS 链路中轮转。Ascend 950PR&950DT系列产品直连 UDMA 默认支持显式选层，可以直接传入 `-qp_net_layers`；样例通过 `aclshmemx_set_qp_net_layer` 设置对应 QP，不需要重新编译安装包。
 
 ```bash
 # 推荐的普通构建：支持运行时显式选层；未配置时保留原有默认选路

@@ -10,7 +10,7 @@ HCCS/SIO 链路测试工具，用于验证 NPU 之间 SIO / HCCS 链路的正确
 
 ## 链路说明
 
-对于 A3 芯片，一个 NPU 包含两个 Die，两 Die 之间通过 SIO 链路互连。本方案在 SIO 链路基础上新增 HCCS 链路，实现 SIO/HCCS 双路并行传输，从而提高 Die 间数据传输速度。
+对于 Atlas A3系列产品，一个 NPU 包含两个 Die，两 Die 之间通过 SIO 链路互连。本方案在 SIO 链路基础上新增 HCCS 链路，实现 SIO/HCCS 双路并行传输，从而提高 Die 间数据传输速度。
 
 - **SIO**：Die 间原有互连链路。shmem 初始化后默认获得的 VA 访问对端 Die 时即走 SIO 链路。
 
@@ -57,7 +57,7 @@ HCCS/SIO 链路测试工具，用于验证 NPU 之间 SIO / HCCS 链路的正确
 
 本示例需要通过 `-examples` 编译选项启用，CMake 会自动检测当前 CANN 版本是否支持 `aclrtMemMapSelectedLink` 函数，若支持则自动编译本示例：
 
-> **仅支持 Atlas A3**：本示例依赖 Die 间 SIO/HCCS 链路，仅在 A3（Atlas A3系列产品）上支持，不支持 A2（Atlas A2系列产品）与 Ascend 950PR&950DT系列产品。
+> **仅支持 Atlas A3系列产品**：本示例依赖 Die 间 SIO/HCCS 链路，仅在 A3（Atlas A3系列产品）上支持，不支持 A2（Atlas A2系列产品）与 Ascend 950PR&950DT系列产品。
 
 ```bash
 bash scripts/build.sh -examples

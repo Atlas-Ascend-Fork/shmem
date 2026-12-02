@@ -7,13 +7,13 @@ Note: The execution of this example depends on multiple ports. By default, the s
 Instructions:
 
 1. Build in the `shmem/` directory:
-    - A2/A3 platforms:
+    - Atlas A2 products/Atlas A3 products platforms:
 
     ```bash
     bash scripts/build.sh -examples
     ```
 
-    - Ascend950 platform:
+    - Ascend 950PR&950DT products platform:
 
     ```bash
     bash scripts/build.sh -soc_type Ascend950 -examples

@@ -21,7 +21,7 @@ total_blocks = CeilDiv(M, L1TileShape::M) × CeilDiv(N, L1TileShape::N)
 | 倍数要求 | TileShape 各维度 **MUST** 为 16 的倍数 |
 | 硬件上限 | 不超过 L1/L0A/L0B/L0C 容量 |
 | L0 关系 | `L0TileShape::M == L1TileShape::M`，`L0TileShape::N == L1TileShape::N`，`L0TileShape::K ≈ L1TileShape::K / 4` |
-| AIC 核数 | Atlas A2 有 20 个 AIC 核 |
+| AIC 核数 | Atlas A2系列产品有 20 个 AIC 核 |
 
 ### 1.3 调优案例
 
@@ -34,7 +34,7 @@ total_blocks = CeilDiv(M, L1TileShape::M) × CeilDiv(N, L1TileShape::N)
 ### 1.4 调优步骤
 
 1. 计算当前 TileShape 下的 `total_blocks`
-2. 对比可用 AIC 核数（Atlas A2 = 20）
+2. 对比可用 AIC 核数（Atlas A2系列产品 = 20）
 3. 若 `total_blocks % core_num != 0`，调整 M/N 维度使之整除
 4. 若 `total_blocks < core_num`，缩小 TileM 或 TileN 增加并行度
 5. 保持约束：16 倍数、不超硬件容量

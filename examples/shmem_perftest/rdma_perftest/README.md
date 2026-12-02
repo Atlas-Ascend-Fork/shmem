@@ -24,7 +24,7 @@
 | `-b/--block-size` | 控制核数 | 兼容入参，强制 1 | 兼容入参，设置任何值都不生效，实际并行度由 `-q/--qp` 决定 |
 | UB 缓冲 | MTE 必需 | UDMA 必须 | 必须，至少 192B，默认 192B |
 | 测试模式 | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** | put / bi_put / get / bi_get |
-| SOC 限制 | 通用 | 仅 Ascend950 | Ascend950（需 XSCALE/HNS_1825 后端）或 A2/A3 |
+| SOC 限制 | 通用 | 仅 Ascend 950PR系列产品 | Ascend 950PR系列产品（需 XSCALE/HNS_1825 后端）或 Atlas A2系列产品/Atlas A3系列产品 |
 | CSV 文件名 | `<test>_<dtype>_<pe>.csv` | `udma_<test>_<dtype>_<pe>.csv` | `rdma_<metric>_<test>_<dtype>_<pe>.csv` |
 
 ## 环境要求
@@ -41,7 +41,7 @@ RDMA 功能需在编译时启用 `-enable_rdma` 参数，并根据 SOC 类型配
 
 | 后端能力 | IN_DIE | XSCALE | HNS_1825 |
 |----------|--------|--------|----------|
-| 适用平台 | A2/A3 | Ascend950（云脉网卡） | Ascend950（1825 网卡） |
+| 适用平台 | Atlas A2系列产品/Atlas A3系列产品 | Ascend 950PR系列产品（云脉网卡） | Ascend 950PR系列产品（1825 网卡） |
 | 基础 Put/Get NBI | 支持 | 支持 | 支持 |
 | 基础 Quiet 和同步 | 支持 | 支持 | 支持 |
 | 普通单 QP 聚合功能 | 支持 | 支持 | 不支持 |
@@ -72,7 +72,7 @@ cd examples/shmem_perftest/rdma_perftest/
 bash run.sh [选项]
 ```
 
-> Ascend950 平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见 [环境变量说明](../../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
+> Ascend 950PR系列产品平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见 [环境变量说明](../../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
 
 ### 命令行参数
 
@@ -211,7 +211,7 @@ CSV 文件输出到 `output/` 目录，命名格式为 `rdma_<metric>_<test_type
 ## 已知约束
 
 1. **并发限制**：RDMA 规范不允许同一 PE 的并发 RMA/AMO 操作。多 QP 并行模式使用独立 QP 规避此限制；单 QP 诊断模式和时延测试仅使用单 QP。
-2. **编译依赖**：需启用 `-enable_rdma`；Ascend950 平台需额外指定 `-soc_type Ascend950` 及 `-rdma_backend XSCALE`（或 `HNS_1825`）。
+2. **编译依赖**：需启用 `-enable_rdma`；Ascend 950PR系列产品平台需额外指定 `-soc_type Ascend950` 及 `-rdma_backend XSCALE`（或 `HNS_1825`）。
 3. **不支持 D2H**：RDMA 引擎仅测 HBM，不支持 Host 侧 DRAM。
 4. **不支持原子操作**。
 5. **不支持 put_signal**：RDMA 引擎无 `aclshmemx_roce_put_signal_nbi` 接口。

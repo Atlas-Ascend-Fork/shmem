@@ -28,12 +28,12 @@ The first four are unidirectional modes (only the Active PE initiates transfers)
 | Test modes | put / bi_put / get / bi_get / put_signal | put / get / bi_put / bi_get (× warp/block = 8 combinations) |
 | Data type | `-d` supports 10 types, participating in statistics by bit width | Fixed `uint8` (T = `uint8_t`, transferred by byte) |
 | Metric | bw / lat (lat: single-phase window, measures put submission cost only) | bw / lat (lat: dual-phase baseline subtraction, per-call net latency) |
-| SOC limitation | Ascend950 only | Ascend950 only |
+| SOC limitation | Ascend 950PR&950DT products only | Ascend 950PR&950DT products only |
 
 ## Version and Platform Support
 
-- This sample supports Ascend950 (direct mode) only. Other platforms are not supported.
-- CANN 9.2.0 and later provide the HCOMM resource APIs required by UDMA. Download and install the Ascend950 toolkit and ops packages from [CANN 9.2.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0). CANN versions earlier than 9.2.0 are not supported by this sample.
+- This sample supports Ascend 950PR&950DT products (direct mode) only. Other platforms are not supported.
+- CANN 9.2.0 and later provide the HCOMM resource APIs required by UDMA. Download and install the Ascend 950PR&950DT products toolkit and ops packages from [CANN 9.2.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0). CANN versions earlier than 9.2.0 are not supported by this sample.
 - Before building, run `source /usr/local/Ascend/ascend-toolkit/set_env.sh`, and build with `-enable_simt -soc_type Ascend950`.
 
 ## Build Instructions
@@ -211,7 +211,7 @@ The CSV columns are consistent with `udma_perftest`, allowing reuse of `examples
 ## Known Constraints
 
 1. This sample tests the HBM (DEVICE_SIDE) memory path only; D2H / `HOST_SIDE` (DRAM) is not supported.
-2. UDMA is enabled at compile time for Ascend950 only; on other SOCs, the kernel will error out.
+2. UDMA is enabled at compile time for Ascend 950PR&950DT products only; on other SOCs, the kernel will error out.
 3. `loop_count` and `warmup` must be less than 16378 (the maximum number of outstanding calls per QP); otherwise, continuous submission within the VF triggers internal reclamation, contaminating the timing window.
 4. The execution scope and operation type are implemented via template instantiation at compile time. `--scope` / `-t` selects the specific combination; `all` runs multiple expanded combinations sequentially within the same process, sharing 1024 prof frames. When the total number of data points exceeds the limit, a warning is printed and the remaining combinations are stopped.
 5. This sample does not test PutSignal; that is a capability of `udma_perftest`.

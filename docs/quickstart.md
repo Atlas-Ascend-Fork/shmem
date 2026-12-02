@@ -59,12 +59,12 @@ source ${install_path}/ascend-toolkit/set_env.sh
 
 | 驱动固件 | CANN 版本 | D2D | D2H/H2D | D2rH/rH2D | 其他依赖 |
 | --- | --- | --- | --- | --- | --- |
-| Ascend HDK 25.5.6 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (Ascend950 仅支持CMO)<br>UDMA（仅支持 Ascend950） | MTE<br>SDMA（仅支持 A3） | MTE（仅支持 A3）<br>SDMA（仅支持 A3） | 在Ascend950下使能 UDMA、RDMA、SDMA 需要下载对应的toolkit和Ascend HDK包<br> 使能 SDMA 需要额外安装与toolkit版本和设备匹配的[ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
-| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA（仅支持A2/A3） | MTE<br>SDMA（仅支持 A3） | MTE（仅支持 A3）<br>SDMA（仅支持 A3） | 使能 SDMA 需下载与 toolkit 版本和设备类型匹配的 [ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
-| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE（仅支持 A3） | MTE（仅支持 A3） | 使能 A3 D2rH/rH2D：LingQu Computing Network [1.5.0 版本](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>升级指导：[安装指南](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
+| Ascend HDK 25.5.6 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (Ascend 950PR&950DT系列产品仅支持CMO)<br>UDMA（仅支持 Ascend 950PR&950DT系列产品） | MTE<br>SDMA（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品）<br>SDMA（仅支持 Atlas A3系列产品） | 在 Ascend 950PR&950DT系列产品下使能 UDMA、RDMA、SDMA 需要下载对应的toolkit和Ascend HDK包<br> 使能 SDMA 需要额外安装与toolkit版本和设备匹配的[ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
+| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA（仅支持 Atlas A2系列产品/Atlas A3系列产品） | MTE<br>SDMA（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品）<br>SDMA（仅支持 Atlas A3系列产品） | 使能 SDMA 需下载与 toolkit 版本和设备类型匹配的 [ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
+| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品） | 使能 Atlas A3系列产品 D2rH/rH2D：LingQu Computing Network [1.5.0 版本](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>升级指导：[安装指南](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
 | Ascend HDK 25.2.3 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.3.RC1 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA |  |  | |
 
-SHMEM 在 Atlas A2、A3 产品上使用 RDMA 时会调用 HCCP 接口，因此此处单独说明其对 CANN T 版本的兼容性。当前已兼容的 CANN T 版本为：`8.2.T101`、`8.3.T101`、`8.5.T101`、`9.0.T101`、`9.1.T101`、`9.2.T101`。
+SHMEM 在 Atlas A2系列产品/Atlas A3系列产品上使用 RDMA 时会调用 HCCP 接口，因此此处单独说明其对 CANN T 版本的兼容性。当前已兼容的 CANN T 版本为：`8.2.T101`、`8.3.T101`、`8.5.T101`、`9.0.T101`、`9.1.T101`、`9.2.T101`。
 
 #### 4.3.2 CANN 包安装
 
@@ -80,8 +80,8 @@ SHMEM 在 Atlas A2、A3 产品上使用 RDMA 时会调用 HCCP 接口，因此�
 
 | SoC 版本 | 备注 | ops 包文件名 |
 |----------|------|-------------|
-| Ascend 910B | 910b | `Ascend-cann-910b-ops_9.0.0_linux-x86_64.run` |
-| A3 | - | `Ascend-cann-A3-ops_9.0.0_linux-x86_64.run` |
+| Atlas A2系列产品 | 910b | `Ascend-cann-910b-ops_9.0.0_linux-x86_64.run` |
+| Atlas A3系列产品 | A3 | `Ascend-cann-A3-ops_9.0.0_linux-x86_64.run` |
 | Ascend 950PR&950DT系列产品 | 950 | `Ascend-cann-950-ops_9.0.0_linux-x86_64.run` |
 
 安装 toolkit 包
@@ -126,7 +126,7 @@ source ${install_path}/ascend-toolkit/set_env.sh
 | Python 依赖 | 构建脚本、Python 示例和测试 | `requirements.txt`、`requirements-examples.txt` | 提前准备 pip wheel 或使用内部 PyPI 源 |
 | TorchNPU | Python wheel 的安装与运行；从 SHMEM 内存构造 NPU Tensor | 按官方配套关系安装 `torch-npu` | 提前下载匹配 CANN、Python 与 CPU 架构的 wheel |
 | googletest v1.14.x | `-uttests` 单元测试构建 | `scripts/build.sh` 自动从 GitCode 拉取 | 预置到 `3rdparty/googletest` |
-| nlohmann/json v3.11.3 | Ascend950 平台构建依赖 | `scripts/build.sh -soc_type Ascend950` 自动从 GitCode 拉取 | 预置到 `3rdparty/json` |
+| nlohmann/json v3.11.3 | Ascend 950PR&950DT系列产品平台构建依赖 | `scripts/build.sh -soc_type Ascend950` 自动从 GitCode 拉取 | 预置到 `3rdparty/json` |
 
 ### 4.5 安装`Pytorch`框架和`TorchNPU`插件
 
@@ -178,7 +178,7 @@ python3 -m pip install -r requirements-examples.txt
 `scripts/build.sh` 会按构建选项自动准备部分第三方源码依赖：
 
 - `googletest v1.14.x`：执行 `bash scripts/build.sh -uttests` 时自动拉取并安装到 `3rdparty/googletest`，用于 gtest/gmock 单元测试。
-- `nlohmann/json v3.11.3`：执行 `bash scripts/build.sh -soc_type Ascend950` 时自动拉取到 `3rdparty/json`，用于 Ascend950 平台相关构建依赖（如 UDMA/RDMA 等路径）。
+- `nlohmann/json v3.11.3`：执行 `bash scripts/build.sh -soc_type Ascend950` 时自动拉取到 `3rdparty/json`，用于 Ascend 950PR&950DT系列产品平台相关构建依赖（如 UDMA/RDMA 等路径）。
 
 如果构建环境无法访问 GitCode，可提前在联网环境准备依赖目录，并拷贝到仓库根目录的 `3rdparty/` 下：
 
@@ -204,7 +204,7 @@ python3 -m pip install -r requirements-examples.txt
 
 ### 5.1 安装方式
 
-本节适用于 A2/A3 和 Ascend950。安装前请完成[环境准备](#4-环境准备)，加载 CANN 环境变量，并通过 `npu-smi info` 确认设备可见。
+本节适用于 Atlas A2系列产品/Atlas A3系列产品和 Ascend 950PR&950DT系列产品。安装前请完成[环境准备](#4-环境准备)，加载 CANN 环境变量，并通过 `npu-smi info` 确认设备可见。
 
 根据使用场景选择一种安装方式：
 
@@ -222,9 +222,9 @@ git clone https://gitcode.com/cann/shmem.git
 cd shmem
 
 # 编译核心库（默认不包含xDMA能力，也不包含示例和测试）
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
 
 # 配置环境变量
@@ -240,8 +240,8 @@ test -f install/shmem/lib/libshmem.so
 
 获取方式：
 
-- A2/A3 平台：`bash scripts/build.sh -package`
-- Ascend950 平台：`bash scripts/build.sh -soc_type Ascend950 -package`
+- Atlas A2系列产品/Atlas A3系列产品平台：`bash scripts/build.sh -package`
+- Ascend 950PR&950DT系列产品平台：`bash scripts/build.sh -soc_type Ascend950 -package`
 
 构建产物位于 `package/$(uname -m)/`：
 
@@ -313,7 +313,7 @@ PyTorch 和 TorchNPU。执行前须先按上述前置依赖准备好这两个包
 `--index-url` 下载。为避免依赖混淆以及自动选择到不匹配 CANN 的最新版 TorchNPU，生产环境
 建议先按 TorchNPU 官方文档安装配套的 `torch-npu`，再只使用昇腾私有源安装 `cann-shmem`。
 
-Python wheel 同时包含 A2/A3 的 910 后端和 Ascend950 的 950 后端，运行时自动选择。安装后执行：
+Python wheel 同时包含 Atlas A2系列产品/Atlas A3系列产品的 910 后端和 Ascend 950PR&950DT系列产品的 950 后端，运行时自动选择。安装后执行：
 
 ```bash
 shmem-config --version
@@ -324,7 +324,7 @@ shmem-config --diagnose
 通过标准如下：
 
 - `--diagnose` 中 `native_load.ok` 为 `true`，且 `degraded` 为 `false`。
-- A2/A3 的 `--backend` 输出 `910`，Ascend950 输出 `950`。
+- Atlas A2系列产品/Atlas A3系列产品的 `--backend` 输出 `910`，Ascend 950PR&950DT系列产品输出 `950`。
 - `--diagnose` 输出有效 JSON，`backend_artifacts.complete` 为 `true`，`multi_so_conflict.detected` 为 `false`。
 
 从源码构建 wheel 后，还可以执行完整冒烟脚本：
@@ -351,13 +351,13 @@ int32_t ret = aclshmemx_set_conf_store_tls(false, NULL, 0);
 
 1.在shmem/目录编译:
 
-- A2/A3 平台:
+- Atlas A2系列产品/Atlas A3系列产品平台:
 
 ```sh
 bash scripts/build.sh -examples
 ```
 
-- Ascend950 平台:
+- Ascend 950PR&950DT系列产品平台:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -examples
@@ -384,13 +384,13 @@ bash run.sh -pes 2 -type int32_t
 
 在源码 shmem/ 目录编译:
 
-- A2/A3 平台:
+- Atlas A2系列产品/Atlas A3系列产品平台:
 
    ```sh
    bash scripts/build.sh -examples -debug
    ```
 
-- Ascend950 平台:
+- Ascend 950PR&950DT系列产品平台:
 
    ```sh
    bash scripts/build.sh -soc_type Ascend950 -examples -debug
@@ -485,9 +485,9 @@ ret = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attributes);
 
 ```bash
 # 编译并运行单元测试
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -uttests
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -uttests
 bash scripts/run.sh
 ```
@@ -504,9 +504,9 @@ bash scripts/run.sh -ranks 8 -test_filter Init
 ### 8.2 样例编译与执行
 
 ```bash
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples
 bash scripts/run_examples.sh
 ```

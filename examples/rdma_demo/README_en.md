@@ -4,13 +4,13 @@
 
 - Before running this example, ensure that the RDMA environment is available (the RDMA NIC and driver have been correctly installed and configured).
 
-### Ascend950 CANN Version Requirement
+### Ascend 950PR products CANN Version Requirement
 
-RDMA examples on the Ascend950 platform require the **CANN 9.1.0** package. Other versions are not currently supported by these examples. Download the corresponding package from the [CANN 9.1.0 resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0).
+RDMA examples on the Ascend 950PR products platform require the **CANN 9.1.0** package. Other versions are not currently supported by these examples. Download the corresponding package from the [CANN 9.1.0 resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0).
 
 ### Checking the RDMA Environment
 
-#### A2/A3 Platforms
+#### Atlas A2 products/Atlas A3 products Platforms
 
 ```bash
 for i in {0..7}; do hccn_tool -i $i -ip -g; done
@@ -22,7 +22,7 @@ Note: Change 7 based on the actual number of devices to be checked.
 If the following command output is displayed, the environment is available:
 ![rdma_env](../../docs/en/images/rdma_env.png)
 
-#### Ascend950 Platform
+#### Ascend 950PR products Platform
 
 Use the `ibv_devinfo` command to check the RDMA device information.
 
@@ -46,7 +46,7 @@ ibv_devinfo | grep hrn
 
 ### IBV_EXTEND_DRIVERS Environment Variable
 
-Before running on the Ascend950 platform, set the `IBV_EXTEND_DRIVERS` environment variable to the plugin library of the corresponding NIC:
+Before running on the Ascend 950PR products platform, set the `IBV_EXTEND_DRIVERS` environment variable to the plugin library of the corresponding NIC:
 
 - **XSCALE NIC**:
 
@@ -68,19 +68,19 @@ Before running on the Ascend950 platform, set the `IBV_EXTEND_DRIVERS` environme
 
 Run the following commands in the `shmem/` directory to build the example (for the complete RDMA backend parameter description, see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters)):
 
-- A2/A3 platforms:
+- Atlas A2 products/Atlas A3 products platforms:
 
 ```bash
 bash scripts/build.sh -enable_rdma -examples
 ```
 
-- Ascend950 platform (XSCALE NIC):
+- Ascend 950PR products platform (XSCALE NIC):
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend XSCALE -examples
 ```
 
-- Ascend950 platform (HNS 1825 NIC):
+- Ascend 950PR products platform (HNS 1825 NIC):
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -examples
@@ -143,7 +143,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 | `-tool` | `none` | See the msprof Profiling section |
 | `-n` | `1` | Number of AllGather kernel launches; must be a positive integer |
 
-    > Note: On the Ascend950 platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](#ibv_extend_drivers-environment-variable).
+    > Note: On the Ascend 950PR products platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](#ibv_extend_drivers-environment-variable).
 
 #### Method 2: Run commands manually in the `shmem/` directory
 
@@ -151,7 +151,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 0 tcp://127.0.0.1:8765 2 0 0 & # PE 0
     ./build/bin/rdma_demo 2 1 tcp://127.0.0.1:8765 2 0 0 & # PE 1
@@ -165,7 +165,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 0 tcp://ip1:8765 1 0 0 # PE 0
     ```
@@ -174,7 +174,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend950 platform. Set this based on the NIC type. See the environment variable description.
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Required only on the Ascend 950PR products platform. Set this based on the NIC type. See the environment variable description.
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 1 tcp://ip1:8765 1 1 0 # PE 1
     ```

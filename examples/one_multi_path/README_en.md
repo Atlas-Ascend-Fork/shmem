@@ -2,7 +2,7 @@
 
 ## Sample Introduction
 
-This sample verifies that a single AIV core on Ascend950 accesses two independent remote HBM
+This sample verifies that a single AIV core on Ascend 950PR&950DT products accesses two independent remote HBM
 blocks through the `one_path` and `multi_path` paths respectively. It focuses on fabric handle
 exchange, dual-path mapping, and the single-core sharded transfer flow.
 
@@ -31,7 +31,7 @@ data access correctness of the two link mappings. It does not verify concurrency
 
 ## Supported Platforms and Prerequisites
 
-- An Ascend950 runtime environment.
+- An Ascend 950PR&950DT products runtime environment.
 - CANN provides `aclrtMemExportToShareableHandleV2`, `aclrtMemImportFromShareableHandleV2`, and
   `aclrtMemMapSetLink`.
 - For cross-machine running, the two consecutive ports after `ipport` must be reachable.
@@ -39,7 +39,7 @@ data access correctness of the two link mappings. It does not verify concurrency
 - Each pair of adjacent PEs in the ring supports `one_path` `linkType=2` and
   `multi_path` `linkType=3`.
 
-This sample does not support A2/A3. The actual routing of `linkType` is determined by the CANN
+This sample does not support Atlas A2 products/Atlas A3 products. The actual routing of `linkType` is determined by the CANN
 runtime and the hardware network topology. Before running, confirm that the CANN and driver
 versions in use support the preceding APIs and the corresponding link types.
 

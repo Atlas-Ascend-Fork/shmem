@@ -10,14 +10,14 @@
 
 ### Test Types
 
-| Test type | Description | A2/A3 platforms | Ascend950 |
+| Test type | Description | Atlas A2 products/Atlas A3 products platforms | Ascend 950PR&950DT products |
 |-----------|-------------|-----------------|-----------|
 | `get` | Unidirectional get. The profiling PE reads from the next PE's source buffer into the local destination buffer | Supported | Supported |
 | `bi_get` | Bidirectional get. Both PEs read from their peer at the same time | Supported | Supported |
 | `put` | Unidirectional put. The profiling PE writes its local source buffer to the next PE | Supported | Not supported |
 | `bi_put` | Bidirectional put. Both PEs write to their peer at the same time | Supported | Not supported |
 
-Ascend950 does not support SDMA remote WRITE, so `put` and `bi_put` are rejected before entering the kernel. `get` and `bi_get` use only the SDMA READ path.
+Ascend 950PR&950DT products does not support SDMA remote WRITE, so `put` and `bi_put` are rejected before entering the kernel. `get` and `bi_get` use only the SDMA READ path.
 
 ### Metrics
 
@@ -32,10 +32,10 @@ Ascend950 does not support SDMA remote WRITE, so `put` and `bi_put` are rejected
 CANN version and ops package requirements follow the [CANN version description](../../../docs/quickstart_en.md#software-and-hardware-versions) in the quick start guide (see the [SDMA example](../../sdma/README_en.md) for details). Build from the repository root:
 
 ```bash
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples
 
-# Ascend950
+# Ascend 950PR&950DT products
 bash scripts/build.sh -examples -soc_type Ascend950
 ```
 

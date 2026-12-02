@@ -10,7 +10,7 @@ The HCCS/SIO link test tool is designed to verify the correctness of SIO and HCC
 
 ## Link Description
 
-In the A3 chip, each NPU contains two dies. The dies are interconnected via the original SIO link. Building upon this existing SIO link, the solution introduces an additional HCCS link, enabling dual-path parallel transmission via both SIO and HCCS. This architecture significantly accelerates inter-die data transfer.
+In Atlas A3 products, each NPU contains two dies. The dies are interconnected via the original SIO link. Building upon this existing SIO link, the solution introduces an additional HCCS link, enabling dual-path parallel transmission via both SIO and HCCS. This architecture significantly accelerates inter-die data transfer.
 
 - **SIO**: the original interconnect link between dies. After SHMEM initialization, the default virtual address (VA) access to the peer die is routed through the SIO link.
 
@@ -57,7 +57,7 @@ This function is paired with `setup_hccs_mapping` and is used to release HCCS ma
 
 To build this example, enable the `-examples` build option. During the build process, CMake automatically detects whether the current CANN version supports the `aclrtMemMapSelectedLink` function. If it does, CMake automatically builds this example:
 
-> **Atlas A3 only**: This example depends on the inter-die SIO/HCCS links and is supported only on A3 (Atlas A3 training series/Atlas A3 inference series). It is not supported on A2 (Atlas A2 training series/Atlas A2 inference series) or Ascend950.
+> **Atlas A3 products only**: This example depends on the inter-die SIO/HCCS links and is supported only on A3 (Atlas A3 training series/Atlas A3 inference series). It is not supported on A2 (Atlas A2 training series/Atlas A2 inference series) or Ascend 950PR&950DT products.
 
 ```bash
 bash scripts/build.sh -examples

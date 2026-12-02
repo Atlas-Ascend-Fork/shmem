@@ -1,8 +1,8 @@
-# TransposeAllToAll Sample (Ascend950)
+# TransposeAllToAll Sample (Ascend 950PR&950DT products)
 
 ## Sample Introduction
 
-This sample demonstrates a fused operator for Ascend950: **local 4D transpose (BNSD → BSND) +
+This sample demonstrates a fused operator for Ascend 950PR&950DT products: **local 4D transpose (BNSD → BSND) +
 AllToAll along the B axis**.
 
 ## Computation Definition

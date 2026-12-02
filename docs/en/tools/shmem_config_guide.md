@@ -1,6 +1,6 @@
 # shmem-config Command Reference
 
-`shmem-config` is a configuration query tool bundled with the SHMEM Python package. It is available after `cann-shmem` is installed. It queries the installation path, backend type, compilation and linking parameters, environment detection, and diagnostic information. For the complete environment preparation and installation steps for A2/A3/Ascend950, refer to [Quick Start](../../quickstart_en.md#5-getting-started).
+`shmem-config` is a configuration query tool bundled with the SHMEM Python package. It is available after `cann-shmem` is installed. It queries the installation path, backend type, compilation and linking parameters, environment detection, and diagnostic information. For the complete environment preparation and installation steps for Atlas A2 products/Atlas A3 products/Ascend 950PR&950DT products, refer to [Quick Start](../../quickstart_en.md#5-getting-started).
 
 ## Command Overview
 
@@ -140,8 +140,8 @@ This command runs the environment and package check script `preinstall_check.sh`
 1. Chip platform identification
 2. CANN / HDK version baseline
 3. Topology links and MTE support
-4. SDMA support (910B/C platforms)
-5. UDMA support (Ascend950 platform)
+4. SDMA support (Atlas A2 products/Atlas A3 products platforms)
+5. UDMA support (Ascend 950PR&950DT products platform)
 6. RDMA NIC and network health status
 7. Package content integrity (when `--package` is specified)
 
@@ -157,7 +157,7 @@ A `WARN` in the check result indicates that the corresponding capability needs c
 
 The expected results on each platform are as follows:
 
-| Check Item | A2/A3 | Ascend950 |
+| Check Item | Atlas A2 products/Atlas A3 products | Ascend 950PR&950DT products |
 |---|---|---|
 | Chip identification | `910B/C` | `950` |
 | MTE | Checks HCCS/SIO links based on the topology | Supported by default |
@@ -195,7 +195,7 @@ shmem-config --diagnose
 The following conditions indicate that the basic Python wheel installation is normal:
 
 - `native_load.ok` is `true`, and `degraded` is `false`.
-- The `--backend` output is `910` on A2/A3 and `950` on Ascend950.
+- The `--backend` output is `910` on Atlas A2 products/Atlas A3 products and `950` on Ascend 950PR&950DT products.
 - `backend_artifacts.complete` is `true`.
 - `multi_so_conflict.detected` is `false`.
 

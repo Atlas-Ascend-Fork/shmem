@@ -1,8 +1,8 @@
-# TransposeAllToAll 示例（Ascend950）
+# TransposeAllToAll 示例（Ascend 950PR&950DT系列产品）
 
 ## 样例介绍
 
-本样例展示了面向 Ascend950 的融合算子：**本地 4D 转置（BNSD → BSND）+ B 轴
+本样例展示了面向 Ascend 950PR&950DT系列产品的融合算子：**本地 4D 转置（BNSD → BSND）+ B 轴
 AllToAll**。
 
 ## 计算定义

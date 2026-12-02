@@ -9,8 +9,8 @@ The sample covers both SIMT execution scopes (warp/block). Under each scope, eve
 
 ## Version and Platform Support
 
-- This sample supports Ascend950 (direct mode) only. Other platforms are not supported.
-- CANN 9.2.0 and later provide the HCOMM resource APIs required by UDMA. Download and install the Ascend950 toolkit and ops packages from [CANN 9.2.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0). CANN versions earlier than 9.2.0 are not supported by this sample.
+- This sample supports Ascend 950PR&950DT products (direct mode) only. Other platforms are not supported.
+- CANN 9.2.0 and later provide the HCOMM resource APIs required by UDMA. Download and install the Ascend 950PR&950DT products toolkit and ops packages from [CANN 9.2.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0). CANN versions earlier than 9.2.0 are not supported by this sample.
 - Multi-QP operation also requires the current HCOMM `HcommChannelDesc` to support `channelName`.
 - Before building, run `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (or the corresponding `set_env.sh` for a custom installation path), and build with `-enable_simt -soc_type Ascend950`. SIMT support must be enabled at compile time via `-enable_simt`.
 

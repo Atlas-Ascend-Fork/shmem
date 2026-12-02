@@ -7,17 +7,17 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 ## Usage
 
 1. Compile in the shmem/ directory.
-    For the RDMA compilation parameters (A2/A3, and the `XSCALE` / `HNS_1825` backends of
-    Ascend950), refer to [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
+    For the RDMA compilation parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of
+    Ascend 950PR products), refer to [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
 
 2. Run `bash run.sh` directly in the `examples/rdma_perftest_demo` directory, or run in the shmem/ directory.
-    > Note: The Ascend950 platform requires setting the `IBV_EXTEND_DRIVERS` environment variable. For details, see [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
+    > Note: The Ascend 950PR products platform requires setting the `IBV_EXTEND_DRIVERS` environment variable. For details, see [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
 
     - Commands for two NPUs on one machine
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend950 platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend 950PR products platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 0 tcp://127.0.0.1:8899 2 0 0 highlevel_put_pingpong_latency 64 # PE 0
     ./build/bin/rdma_perftest_demo 2 1 tcp://127.0.0.1:8899 2 0 0 highlevel_put_pingpong_latency 64 # PE 1
@@ -31,7 +31,7 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend950 platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend 950PR products platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 0 tcp://ip1:8765 1 0 0 highlevel_put_pingpong_latency 64 # PE 0
     ```
@@ -40,7 +40,7 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend950 platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # Only the Ascend 950PR products platform requires setting this environment variable based on the NIC type. For details, see the environment variable description
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_perftest_demo 2 1 tcp://ip1:8765 1 1 0 highlevel_put_pingpong_latency 64 # PE 1
     ```

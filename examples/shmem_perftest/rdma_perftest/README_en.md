@@ -24,7 +24,7 @@
 | `-b/--block-size` | Controls the number of cores | Compatibility input, forced to 1 | Compatibility input; any value has no effect, and the actual parallelism is determined by `-q/--qp` |
 | UB buffer | Required for MTE | Required for UDMA | Required, at least 192B, 192B by default |
 | Test modes | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** | put / bi_put / get / bi_get |
-| SoC restriction | General | Ascend950 only | Ascend950 (XSCALE/HNS_1825 backend required) or A2/A3 |
+| SoC restriction | General | Ascend 950PR&950DT products only | Ascend 950PR&950DT products (XSCALE/HNS_1825 backend required) or Atlas A2 products/Atlas A3 products |
 | CSV file name | `<test>_<dtype>_<pe>.csv` | `udma_<test>_<dtype>_<pe>.csv` | `rdma_<metric>_<test>_<dtype>_<pe>.csv` |
 
 ## Environment Requirements
@@ -41,7 +41,7 @@ The following table describes whether the RDMA backend APIs themselves have the 
 
 | Backend Capability | IN_DIE | XSCALE | HNS_1825 |
 |----------|--------|--------|----------|
-| Applicable platform | A2/A3 | Ascend950 (YunMai NIC) | Ascend950 (1825 NIC) |
+| Applicable platform | Atlas A2 products/Atlas A3 products | Ascend 950PR&950DT products (YunMai NIC) | Ascend 950PR&950DT products (1825 NIC) |
 | Basic Put/Get NBI | Supported | Supported | Supported |
 | Basic quiet and synchronization | Supported | Supported | Supported |
 | Ordinary single-QP aggregation | Supported | Supported | Not supported |
@@ -72,7 +72,7 @@ cd examples/shmem_perftest/rdma_perftest/
 bash run.sh [options]
 ```
 
-> On the Ascend950 platform, you need to set the `IBV_EXTEND_DRIVERS` environment variable. For details, refer to [Environment Variable Description](../../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
+> On the Ascend 950PR&950DT products platform, you need to set the `IBV_EXTEND_DRIVERS` environment variable. For details, refer to [Environment Variable Description](../../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
 
 ### Command-Line Options
 
@@ -211,7 +211,7 @@ CSV files are output to the `output/` directory, named in the format of `rdma_<m
 ## Known Constraints
 
 1. **Concurrency restriction**: The RDMA specification does not allow concurrent RMA/AMO operations on the same PE. The multi-QP parallel mode uses independent QPs to avoid this restriction; the single-QP diagnostic mode and the latency test use only a single QP.
-2. **Compilation dependency**: `-enable_rdma` must be enabled; the Ascend950 platform additionally requires `-soc_type Ascend950` and `-rdma_backend XSCALE` (or `HNS_1825`).
+2. **Compilation dependency**: `-enable_rdma` must be enabled; the Ascend 950PR&950DT products platform additionally requires `-soc_type Ascend950` and `-rdma_backend XSCALE` (or `HNS_1825`).
 3. **D2H is not supported**: The RDMA engine tests only HBM, and DRAM on the host side is not supported.
 4. **Atomic operations are not supported**.
 5. **put_signal is not supported**: The RDMA engine has no `aclshmemx_roce_put_signal_nbi` API.

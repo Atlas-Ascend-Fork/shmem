@@ -1,6 +1,6 @@
 # Double-Plane MoE Combine Sample
 
-> **Ascend950 is not yet supported**: Currently, the sample does not yet support compiling and running on the matched Ascend950 platform.
+> **Ascend 950PR&950DT products is not yet supported**: Currently, the sample does not yet support compiling and running on the matched Ascend 950PR&950DT products platform.
 
 This sample implements the double-plane version of the non-quantized MoE combine. It keeps the same input/output and verification semantics as `examples/combine/combine_classic`, but enables both MTE and SDMA in the expert output return stage and adaptively selects the transport path based on the segment size.
 

@@ -2,15 +2,15 @@
 
 `shmem_perftest` is a collection of parameterized test samples for testing the performance of AscendC::DataCopy, the shmem MTE/UDMA/RDMA engines, and SIMT RMA interfaces. It contains the following sub-samples:
 
-- **ascendc_perftest**: Tests AscendC::DataCopy performance (not supported on Ascend950)
+- **ascendc_perftest**: Tests AscendC::DataCopy performance (not supported on Ascend 950PR&950DT products)
 - **mte_perftest**: Tests shmem MTE engine performance
-- **sdma_perftest**: Tests shmem SDMA put/get performance (supports `put`, `bi_put`, `get`, and `bi_get`; only `get` is supported on Ascend950)
-- **udma_perftest**: Tests shmem UDMA low-level interface performance (Ascend950 only)
+- **sdma_perftest**: Tests shmem SDMA put/get performance (supports `put`, `bi_put`, `get`, and `bi_get`; only `get` is supported on Ascend 950PR&950DT products)
+- **udma_perftest**: Tests shmem UDMA low-level interface performance (Ascend 950PR&950DT products only)
 - **rdma_perftest**: Tests shmem RDMA low-level interface performance (compile with RDMA support enabled)
 - **rdma_atomic_perftest**: Tests the batch completion time, operation rate, and single completion latency of single-QP RoCE atomic operations (fixed at 2 PEs; the Yunmai XSCALE case is currently enabled)
-- **simt_rma_perftest**: Tests the performance of the SIMT RMA gm2gm interface (Ascend950 only; compile with SIMT support enabled)
-- **simt_rma_ub2gm_perftest**: Tests the performance of the SIMT RMA ub2gm interface (Ascend950 only; compile with SIMT support enabled)
-- **simt_udma_perftest**: Tests the performance of the SIMT UDMA QP-specific interface (Ascend950 only; compile with SIMT support enabled)
+- **simt_rma_perftest**: Tests the performance of the SIMT RMA gm2gm interface (Ascend 950PR&950DT products only; compile with SIMT support enabled)
+- **simt_rma_ub2gm_perftest**: Tests the performance of the SIMT RMA ub2gm interface (Ascend 950PR&950DT products only; compile with SIMT support enabled)
+- **simt_udma_perftest**: Tests the performance of the SIMT UDMA QP-specific interface (Ascend 950PR&950DT products only; compile with SIMT support enabled)
 
 This sample helps you compare the performance of multiple data transfer methods. **The script test results are for reference only; actual performance depends on the actual scenario**
 
@@ -31,24 +31,24 @@ Compile and run in the shmem root directory:
 ```bash
 # Compile the samples
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples
 
-# To run simt_rma_perftest / simt_rma_ub2gm_perftest, enable SIMT support and specify Ascend950
+# To run simt_rma_perftest / simt_rma_ub2gm_perftest, enable SIMT support and specify Ascend 950PR&950DT products
 bash scripts/build.sh -examples -enable_simt -soc_type Ascend950
 
 # To run rdma_perftest, enable RDMA support (for RDMA parameters, see docs/compilation_build_guide.md)
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples -enable_rdma
-# Ascend950 platform (specify the RDMA backend: XSCALE or HNS_1825)
+# Ascend 950PR&950DT products platform (specify the RDMA backend: XSCALE or HNS_1825)
 bash scripts/build.sh -soc_type Ascend950 -examples -enable_rdma -rdma_backend HNS_1825
 
 # To run --memory-type dram, compile with CANN mode enabled
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples -cann
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 
 # Run the compiled samples (default mode all, generates CSV only)
@@ -95,7 +95,7 @@ The following table lists the parameters supported by the outer-layer `run.sh` a
 >
 > - **ascendc_perftest**: `put` / `get` / `ub2gm_local` / `ub2gm_remote` / `gm2ub_local` / `gm2ub_remote` / `all`
 > - **mte_perftest / rdma_perftest**: `put` / `bi_put` / `get` / `bi_get` / `all`
-> - **sdma_perftest**: `put` / `bi_put` / `get` / `bi_get` (only `get` is supported on Ascend950)
+> - **sdma_perftest**: `put` / `bi_put` / `get` / `bi_get` (only `get` is supported on Ascend 950PR&950DT products)
 > - **udma_perftest**: `put` / `bi_put` / `get` / `bi_get` / `put_signal` / `all`
 > - **simt_rma_perftest**: `put` / `get` (determined by the compile-time constant `OP_TYPE`; `-t` only performs a consistency check)
 > - **simt_rma_ub2gm_perftest**: `put` / `get` (same as above, determined by the compile-time constant `OP_TYPE`; `none` is not supported)
@@ -105,7 +105,7 @@ The following table lists the parameters supported by the outer-layer `run.sh` a
 ### Running Modes
 
 - **all (default)**: Runs the ascendc, mte, sdma, udma, and simt performance test cases that support the test type. Engines that do not support the test type are skipped.
-- **ascendc**: Runs only ascendc_perftest (not supported on Ascend950; running on Ascend950 reports an error)
+- **ascendc**: Runs only ascendc_perftest (not supported on Ascend 950PR&950DT products; running on Ascend 950PR&950DT products reports an error)
 - **mte**: Runs only mte_perftest
 - **sdma**: Runs only sdma_perftest
 - **udma**: Runs only udma_perftest
@@ -135,9 +135,9 @@ Therefore, `-t all` or `-d all` does not expand and run the SIMT matrix, and the
 `--memory-type dram` applies only to mte_perftest and uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. This feature depends on the CANN mode. At compile time, you must use:
 
 ```bash
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples -cann
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 

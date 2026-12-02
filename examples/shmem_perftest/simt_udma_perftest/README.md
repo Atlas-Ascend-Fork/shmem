@@ -28,12 +28,12 @@
 | 测试模式 | put / bi_put / get / bi_get / put_signal | put / get / bi_put / bi_get（× warp/block = 8 组合） |
 | 数据类型 | `-d` 可选 10 种，按位宽参与统计 | 固定 `uint8`（T = `uint8_t`，按字节搬运） |
 | Metric | bw / lat（lat：单相窗口，仅测 put 下发耗时） | bw / lat（lat：双相位基线相减，单次净时延） |
-| SOC 限制 | 仅 Ascend950 | 仅 Ascend950 |
+| SOC 限制 | 仅 Ascend 950PR&950DT系列产品 | 仅 Ascend 950PR&950DT系列产品 |
 
 ## 版本和平台支持说明
 
-- 本样例仅支持 Ascend950 平台（direct 模式），其他平台不支持运行该样例。
-- CANN 9.2.0 及以上版本已提供 UDMA 所需的 HCOMM 资源接口。请从 [CANN 9.2.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0)下载并安装 Ascend950 对应的 toolkit 包和 ops 包；低于 9.2.0 的 CANN 版本不在本样例支持范围内。
+- 本样例仅支持 Ascend 950PR&950DT系列产品平台（direct 模式），其他平台不支持运行该样例。
+- CANN 9.2.0 及以上版本已提供 UDMA 所需的 HCOMM 资源接口。请从 [CANN 9.2.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.2.0)下载并安装 Ascend 950PR&950DT系列产品对应的 toolkit 包和 ops 包；低于 9.2.0 的 CANN 版本不在本样例支持范围内。
 - 编译前需执行 `source /usr/local/Ascend/ascend-toolkit/set_env.sh`，并使用 `-enable_simt -soc_type Ascend950` 编译。
 
 ## 编译说明
@@ -211,7 +211,7 @@ CSV 列与 `udma_perftest` 保持一致，便于复用 `examples/utils/perf_data
 ## 已知约束
 
 1. 本样例仅测试 HBM (DEVICE_SIDE) 内存路径，不支持 D2H / `HOST_SIDE` (DRAM)。
-2. UDMA 仅在 Ascend950 编译期使能；在其他 SOC 上 kernel 会报错退出。
+2. UDMA 仅在 Ascend 950PR&950DT系列产品编译期使能；在其他 SOC 上 kernel 会报错退出。
 3. `loop_count` 和 `warmup` 必须小于 16378（单 QP 最大未完成调用数），否则 VF 内连续提交会触发接口内部回收，污染计时窗口。
 4. 执行域与操作类型在编译期以模板实例化实现，`--scope` / `-t` 选择具体组合；`all` 展开的多种组合在同一进程内依次执行，共享 1024 个 prof 帧，总数据点数超限时会打印告警并停止剩余组合。
 5. 本样例不测 PutSignal，这是 `udma_perftest` 的能力。

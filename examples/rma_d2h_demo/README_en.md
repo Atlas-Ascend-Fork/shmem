@@ -34,10 +34,10 @@ This example demonstrates the workflow of the SHMEM scalar put and get data tran
 For details about environment configuration, see [Quick Start](../../docs/quickstart_en.md). After the environment is configured, run the following commands to verify the function:
 
 ```bash
-# Build on A3.
+# Build on Atlas A3 products.
 bash scripts/build.sh -examples -cann
 
-# Build on Ascend950.
+# Build on Ascend 950PR&950DT products.
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 
 cd examples/rma_d2h_demo
@@ -49,11 +49,11 @@ After the case is executed, if `[INFO] demo run end in pe <my_pe>` is displayed,
 
 ## Restrictions
 
-### Ascend950 Runtime Requirements
+### Ascend 950PR&950DT products Runtime Requirements
 
  If initialization reports `aclrtMemSetAccess failed`, verify that the driver, firmware, CANN Toolkit, and ops package are compatible versions.
 
-### Querying the Available Memory Size of A3 SuperPoD
+### Querying the Available Memory Size of Atlas A3 products SuperPoD
 
 Run the [check_support.py](./check_support.py) script to scan the available physical memory.
 
@@ -65,9 +65,9 @@ python3 check_support.py
 
 In this example, the default host memory size is 1 GB. The total available memory must be greater than 1 GB.
 
-### Configuration Requirements for the A3 SuperPoD Server ID
+### Configuration Requirements for the Atlas A3 products SuperPoD Server ID
 
-When running this example in the A3 SuperPoD environment, ensure that the Server ID configuration on each server is correct. Especially after faulty hardware is replaced, the Server ID may not be correctly configured, which will cause the example to fail to run.
+When running this example in the Atlas A3 products SuperPoD environment, ensure that the Server ID configuration on each server is correct. Especially after faulty hardware is replaced, the Server ID may not be correctly configured, which will cause the example to fail to run.
 
 #### How to Query the Server ID
 

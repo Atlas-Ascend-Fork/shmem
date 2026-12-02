@@ -48,15 +48,15 @@ mte_perftest是一个用于**测试shmem MTE（Memory Transfer Engine）性能**
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples
 
 # 如需运行 --memory-type dram，需启用CANN模式编译
-# A3 平台（A2 不支持 DRAM 测试）
+# Atlas A3系列产品平台（Atlas A2系列产品不支持 DRAM 测试）
 bash scripts/build.sh -examples -cann
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
@@ -84,7 +84,7 @@ cd examples/shmem_perftest/mte_perftest/
 | `--exponent <exponent>` | `-e <exponent>` | 设置数据量的幂数 (2^exponent) | - |
 | `--exponent-range <min> <max>` | - | 设置数据量的幂数范围 | 3-17 |
 | `--loop-count <count>` | - | 设置循环次数 | 1000 |
-| `--memory-type <hbm\|dram>` | - | 设置SHMEM内存类型，dram使用HOST_SIDE内存，支持A3和Ascend950，不支持A2 | hbm |
+| `--memory-type <hbm\|dram>` | - | 设置SHMEM内存类型，dram使用HOST_SIDE内存，支持 Atlas A3系列产品和 Ascend 950PR&950DT系列产品，不支持 Atlas A2系列产品 | hbm |
 | `-pes <size>` | - | 设置PE数量，暂不支持修改 | 2 |
 | `-ipport <ip:port>` | - | 设置通信地址 | tcp://127.0.0.1:8764 |
 | `-gnpus <num>` | - | 设置NPU数量，暂不支持修改 | 2 |
@@ -93,14 +93,14 @@ cd examples/shmem_perftest/mte_perftest/
 
 ### DRAM内存测试约束
 
-`--memory-type dram` 会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该测试涉及远端 Host 内存访问，支持 A3 和 Ascend950，**A2 不支持**。A2 请使用默认的 `--memory-type hbm`。
+`--memory-type dram` 会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该测试涉及远端 Host 内存访问，支持 Atlas A3系列产品和 Ascend 950PR&950DT系列产品，**Atlas A2系列产品不支持**。Atlas A2系列产品请使用默认的 `--memory-type hbm`。
 
 DRAM测试还需启用CANN模式，编译时使用：
 
 ```bash
-# A3 平台（A2 不支持 DRAM 测试）
+# Atlas A3系列产品平台（Atlas A2系列产品不支持 DRAM 测试）
 bash scripts/build.sh -examples -cann
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 

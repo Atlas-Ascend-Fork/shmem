@@ -1,8 +1,8 @@
 # SDMA使用说明
 
-> **平台限制**：A2/A3 支持 SDMA put/get；Ascend950 仅支持 SDMA get，不支持 SDMA put。
+> **平台限制**：Atlas A2系列产品/Atlas A3系列产品支持 SDMA put/get；Ascend 950PR&950DT系列产品仅支持 SDMA get，不支持 SDMA put。
 >
-> **用例运行限制**：本用例仅支持在 A2/A3 平台运行。用例包含 SDMA put 操作，因此不支持在 Ascend950 上运行。
+> **用例运行限制**：本用例仅支持在 Atlas A2系列产品/Atlas A3系列产品平台运行。用例包含 SDMA put 操作，因此不支持在 Ascend 950PR&950DT系列产品上运行。
 
 ## 环境要求和准备
 
@@ -10,7 +10,7 @@ SDMA put/get接口需要CANN 9.0.0-beta.2及以上版本支持，可用于read/w
 
 ## 支持设备
 
-SDMA put/get 接口在 Atlas 200I A2/A3、Atlas 300T A2/A3 等 A2/A3 平台可用；Ascend950 仅支持 SDMA get，SDMA put 不可用。
+SDMA put/get 接口 Atlas A2系列产品/Atlas A3系列产品平台可用；Ascend 950PR&950DT系列产品仅支持 SDMA get，SDMA put 不可用。
 
 ## example使用方式
 

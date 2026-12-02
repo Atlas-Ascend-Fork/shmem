@@ -67,13 +67,13 @@ aclshmemx_mte_atomic_add((__gm__ T*)dst, value, pe);
 | --- | --- |
 | 操作方向 | 本 PE 写入**远端 PE** 的 dst 地址，执行 `remote_dst += value` |
 | 数据规模 | 单个标量值 |
-| 执行单元 | 910B/910C: MTE2；Ascend950: UB + MTE3（见下方平台差异表） |
+| 执行单元 | Atlas A2系列产品/Atlas A3系列产品: MTE2；Ascend 950PR&950DT系列产品: UB + MTE3（见下方平台差异表） |
 | 同步 | 需 `SetFlag<S_MTE3>` / `WaitFlag<S_MTE3>` 隔离 Scalar→MTE3 |
-| dtype | `int8_t` / `int16_t` / `int32_t` / `float` / `half` / `bfloat16_t`；Ascend950 额外支持 `uint32_t` / `int64_t` / `uint64_t` |
+| dtype | `int8_t` / `int16_t` / `int32_t` / `float` / `half` / `bfloat16_t`；Ascend 950PR&950DT系列产品额外支持 `uint32_t` / `int64_t` / `uint64_t` |
 
 平台差异（来自头文件注释）：
 
-| dtype | 910B/910C | Ascend950 |
+| dtype | Atlas A2系列产品/Atlas A3系列产品 | Ascend 950PR&950DT系列产品 |
 | --- | --- | --- |
 | `int8_t` / `int16_t` / `half` / `bfloat16_t` | MTE2 atomic | UB + MTE3 atomic |
 | `int32_t` / `float` | MTE2 atomic | UB + MTE3 atomic |
@@ -131,7 +131,7 @@ aclshmemx_roce_atomic_add((__gm__ T*)dst, value, pe);
 
 | 属性 | 说明 |
 | --- | --- |
-| 平台 | Ascend950 |
+| 平台 | Ascend 950PR系列产品 |
 | 操作方向 | 跨 server 写入远端 PE 地址 |
 | 数据规模 | 单个标量值 |
 | 批量能力 | **无** |
@@ -142,10 +142,10 @@ aclshmemx_roce_atomic_add((__gm__ T*)dst, value, pe);
 
 | 引擎 | 标量 atomic API | 批量 reduce | 支持 dtype | 链路及平台 |
 | --- | --- | --- | --- | --- |
-| **MTE** | `aclshmemx_mte_atomic_add` | `SetAtomicAdd<T>()` + `mte_get_nbi` | int8/16/32, float, half, bf16 (+ uint32/64/int64 on 950) | HCCS full-mesh / 910B-950 |
-| **UDMA** | `aclshmemx_udma_atomic_add` | — | int32/uint32/int64/uint64, float | PCIE/SIO / 910B-950 |
-| **RDMA** | `aclshmemx_roce_atomic_add` | — | int32/uint32/int64/uint64 | RoCE 跨机 / Ascend950 |
-| **SDMA** | — | — | — | HCCS/PCIE/SIO（仅 Host 侧 inline reduce）/ 910B-910C |
+| **MTE** | `aclshmemx_mte_atomic_add` | `SetAtomicAdd<T>()` + `mte_get_nbi` | int8/16/32, float, half, bf16 (+ uint32/64/int64 on 950) | HCCS full-mesh / Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品 |
+| **UDMA** | `aclshmemx_udma_atomic_add` | — | int32/uint32/int64/uint64, float | PCIE/SIO / Ascend 950PR&950DT系列产品 |
+| **RDMA** | `aclshmemx_roce_atomic_add` | — | int32/uint32/int64/uint64 | RoCE 跨机 / Ascend 950PR系列产品 |
+| **SDMA** | — | — | — | HCCS/PCIE/SIO（仅 Host 侧 inline reduce）/ Atlas A2系列产品、Atlas A3系列产品 |
 
 ### 2.6 SDMA 引擎（现状）
 
@@ -163,7 +163,7 @@ SDMA **没有 device 侧 atomic add API**。代码库中不存在 `aclshmemx_sdm
 | 单个 signal/flag 累加 | `aclshmemx_mte_atomic_add`（标量） | 一条调用即完成，无需切换 pipeline 模式 |
 | tile 级批量 reduce（reduce-scatter / allreduce） | `SetAtomicAdd<T>()` + `mte_get_nbi`（批量） | 所有 peer 的 get in-flight，MTE3 管道并行 |
 | 少量元素的远端累加（< 64 元素） | 标量 `mte_atomic_add` | SetAtomicAdd 模式切换开销 > 收益 |
-| 需要读取累加前旧值（fetch_add） | 标量 `mte_atomic_fetch_add`（仅 UDMA/Ascend950） | 批量模式无 fetch 语义 |
+| 需要读取累加前旧值（fetch_add） | 标量 `mte_atomic_fetch_add`（仅 UDMA/Ascend 950PR&950DT系列产品） | 批量模式无 fetch 语义 |
 
 ---
 

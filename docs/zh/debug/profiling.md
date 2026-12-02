@@ -66,13 +66,13 @@ Profiling工具核心特性：
 
 1. 按照如上步骤修改完后，进行编译算子样例。
 
-   - A2/A3 平台:
+   - Atlas A2系列产品/Atlas A3系列产品平台:
 
    ```sh
    bash scripts/build.sh -examples
    ```
 
-   - Ascend950 平台:
+   - Ascend 950PR&950DT系列产品平台:
 
    ```sh
    bash scripts/build.sh -soc_type Ascend950 -examples

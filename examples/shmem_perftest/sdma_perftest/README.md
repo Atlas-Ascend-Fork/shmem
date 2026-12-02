@@ -10,14 +10,14 @@
 
 ### 测试类型
 
-| 测试类型 | 说明 | A2/A3 平台 | Ascend950 |
+| 测试类型 | 说明 | Atlas A2系列产品/Atlas A3系列产品平台 | Ascend 950PR&950DT系列产品 |
 |---------|------|------------|-----------|
 | `get` | 单向 get。profiling PE 从下一 PE 的 source 缓冲读取到本地 destination 缓冲 | 支持 | 支持 |
 | `bi_get` | 双向 get。两个 PE 同时从对端读取数据 | 支持 | 支持 |
 | `put` | 单向 put。profiling PE 将本地 source 缓冲写入下一 PE | 支持 | 不支持 |
 | `bi_put` | 双向 put。两个 PE 同时向对端写入数据 | 支持 | 不支持 |
 
-Ascend950 不支持 SDMA remote WRITE，因此 `put` 和 `bi_put` 会在进入 kernel 前被拒绝；`get` 和 `bi_get` 全流程只使用 SDMA READ 路径。
+Ascend 950PR&950DT系列产品不支持 SDMA remote WRITE，因此 `put` 和 `bi_put` 会在进入 kernel 前被拒绝；`get` 和 `bi_get` 全流程只使用 SDMA READ 路径。
 
 ### 性能口径
 
@@ -32,10 +32,10 @@ Ascend950 不支持 SDMA remote WRITE，因此 `put` 和 `bi_put` 会在进入 k
 CANN 版本和 ops 包要求详见[CANN 版本说明](../../../docs/quickstart.md#431-cann-版本说明)。在仓库根目录完成编译：
 
 ```bash
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples
 
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -examples -soc_type Ascend950
 ```
 

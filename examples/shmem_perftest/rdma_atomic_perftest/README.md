@@ -43,9 +43,9 @@ FA 和 CAS 分别对应 RDMA 后端的 `OP_ATOMIC_FA`、`OP_ATOMIC_CAS` 操作�
 
 ## 环境要求
 
-本示例的原子操作测试当前在 **Ascend950 + XSCALE（云脉网卡）或 HNS_1825（1825 网卡）** 配置下启用。其他后端可以查看 `--help`，执行测试时会报告用例未启用并返回非零状态。
+本示例的原子操作测试当前在 **Ascend 950PR系列产品 + XSCALE（云脉网卡）或 HNS_1825（1825 网卡）** 配置下启用。其他后端可以查看 `--help`，执行测试时会报告用例未启用并返回非零状态。
 
-RDMA 网络、驱动和运行环境配置参见 [rdma_demo 环境要求](../../rdma_demo/README.md)。Ascend950 平台运行前需设置 `IBV_EXTEND_DRIVERS`，指向对应网卡的插件库，详见 [环境变量说明](../../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
+RDMA 网络、驱动和运行环境配置参见 [rdma_demo 环境要求](../../rdma_demo/README.md)。Ascend 950PR系列产品平台运行前需设置 `IBV_EXTEND_DRIVERS`，指向对应网卡的插件库，详见 [环境变量说明](../../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
 
 ## 编译说明
 
@@ -168,7 +168,7 @@ AtomicRateMops  = BatchSize / ElapsedUs
 LatencyUs       = ElapsedUs / Iterations
 ```
 
-Ascend950 的 `cycles_per_us` 为 1000，启动日志打印实际使用的换算值。BatchLatencyUs 越低表示相同数量的操作完成得越快，AtomicRateMops 越高表示操作速率越高。整批耗时除以 BatchSize 可以得到摊销到每个操作的时间，该值包含批量提交和完成等待的分摊效果。
+Ascend 950PR系列产品的 `cycles_per_us` 为 1000，启动日志打印实际使用的换算值。BatchLatencyUs 越低表示相同数量的操作完成得越快，AtomicRateMops 越高表示操作速率越高。整批耗时除以 BatchSize 可以得到摊销到每个操作的时间，该值包含批量提交和完成等待的分摊效果。
 
 ### 汇总结果
 

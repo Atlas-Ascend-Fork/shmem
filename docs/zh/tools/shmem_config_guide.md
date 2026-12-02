@@ -1,6 +1,6 @@
 # shmem-config 命令参考
 
-`shmem-config` 是 SHMEM Python 包自带的配置查询工具，安装 `cann-shmem` 后即可使用。用于查询安装路径、后端类型、编译链接参数、环境检测和诊断信息。A2/A3/Ascend950 的完整环境准备和安装步骤参见[快速开始](../../quickstart.md#5-快速上手)。
+`shmem-config` 是 SHMEM Python 包自带的配置查询工具，安装 `cann-shmem` 后即可使用。用于查询安装路径、后端类型、编译链接参数、环境检测和诊断信息。Atlas A2系列产品/Atlas A3系列产品/Ascend 950PR&950DT系列产品的完整环境准备和安装步骤参见[快速开始](../../quickstart.md#5-快速上手)。
 
 ## 命令概览
 
@@ -140,8 +140,8 @@ $ shmem-config --runtime-root
 1. 芯片平台识别
 2. CANN / HDK 版本基线
 3. 拓扑链路与 MTE 支持
-4. SDMA 支持（910B/C 平台）
-5. UDMA 支持（Ascend950 平台）
+4. SDMA 支持（Atlas A2系列产品/Atlas A3系列产品平台）
+5. UDMA 支持（Ascend 950PR&950DT系列产品平台）
 6. RDMA 网卡与网络健康状态
 7. 包内容完整性（含 `--package` 时）
 
@@ -157,7 +157,7 @@ shmem-config --check --package /absolute/path/to/package/root
 
 各平台的预期结果如下：
 
-| 检查项 | A2/A3 | Ascend950 |
+| 检查项 | Atlas A2系列产品/Atlas A3系列产品 | Ascend 950PR&950DT系列产品 |
 |---|---|---|
 | 芯片识别 | `910B/C` | `950` |
 | MTE | 根据拓扑检查 HCCS/SIO 链路 | 默认支持 |
@@ -195,7 +195,7 @@ shmem-config --diagnose
 满足以下条件表示 Python wheel 基础安装正常：
 
 - `native_load.ok` 为 `true`，且 `degraded` 为 `false`。
-- A2/A3 的 `--backend` 输出 `910`，Ascend950 输出 `950`。
+- Atlas A2系列产品/Atlas A3系列产品的 `--backend` 输出 `910`，Ascend 950PR&950DT系列产品输出 `950`。
 - `backend_artifacts.complete` 为 `true`。
 - `multi_so_conflict.detected` 为 `false`。
 

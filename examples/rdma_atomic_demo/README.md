@@ -6,7 +6,7 @@
 
 ## 环境要求
 
-- 支持 Ascend950 平台的云脉网卡（XSCALE）和 1825 网卡（HNS_1825）。
+- 支持 Ascend 950PR系列产品平台的云脉网卡（XSCALE）和 1825 网卡（HNS_1825）。
 - 至少使用两张 NPU 卡，RDMA 网卡及驱动已正确安装配置。
 - CANN 版本要求、RDMA 环境检查和网卡插件库配置参见 [RDMA 样例说明](../rdma_demo/README.md#环境要求)。
 
@@ -14,7 +14,7 @@
 
 ### 编译
 
-参考 [RDMA 样例的编译说明](../rdma_demo/README.md#编译)，选择 Ascend950 平台下对应网卡的编译命令。
+参考 [RDMA 样例的编译说明](../rdma_demo/README.md#编译)，选择 Ascend 950PR系列产品平台下对应网卡的编译命令。
 
 ### 运行
 

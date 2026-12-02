@@ -48,15 +48,15 @@ Compile the sample in the shmem root directory:
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples
 
 # To run --memory-type dram, compile with CANN mode enabled
-# A3 platform (A2 does not support the DRAM test)
+# Atlas A3 products platform (Atlas A2 products does not support the DRAM test)
 bash scripts/build.sh -examples -cann
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
@@ -84,7 +84,7 @@ cd examples/shmem_perftest/mte_perftest/
 | `--exponent <exponent>` | `-e <exponent>` | Sets the exponent of the data volume (2^exponent) | - |
 | `--exponent-range <min> <max>` | - | Sets the exponent range of the data volume | 3-17 |
 | `--loop-count <count>` | - | Sets the loop count | 1000 |
-| `--memory-type <hbm\|dram>` | - | Sets the SHMEM memory type. dram uses HOST_SIDE memory, supports A3 and Ascend950, and does not support A2 | hbm |
+| `--memory-type <hbm\|dram>` | - | Sets the SHMEM memory type. dram uses HOST_SIDE memory, supports Atlas A3 products and Ascend 950PR&950DT products, and does not support Atlas A2 products | hbm |
 | `-pes <size>` | - | Sets the number of PEs, not yet modifiable | 2 |
 | `-ipport <ip:port>` | - | Sets the communication address | tcp://127.0.0.1:8764 |
 | `-gnpus <num>` | - | Sets the number of NPUs, not yet modifiable | 2 |
@@ -93,14 +93,14 @@ cd examples/shmem_perftest/mte_perftest/
 
 ### DRAM Memory Test Constraints
 
-`--memory-type dram` uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. The test involves remote host machine memory access, supports A3 and Ascend950, and **does not support A2**. For A2, use the default `--memory-type hbm`.
+`--memory-type dram` uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. The test involves remote host machine memory access, supports Atlas A3 products and Ascend 950PR&950DT products, and **does not support Atlas A2 products**. For Atlas A2 products, use the default `--memory-type hbm`.
 
 The DRAM test also requires the CANN mode. At compile time, use:
 
 ```bash
-# A3 platform (A2 does not support the DRAM test)
+# Atlas A3 products platform (Atlas A2 products does not support the DRAM test)
 bash scripts/build.sh -examples -cann
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 

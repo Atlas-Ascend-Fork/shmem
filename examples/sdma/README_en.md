@@ -1,8 +1,8 @@
 # SDMA Usage Description
 
-> **Platform limitation**: A2/A3 support SDMA put/get; Ascend950 supports only SDMA get, not SDMA put.
+> **Platform limitation**: Atlas A2 products/Atlas A3 products support SDMA put/get; Ascend 950PR&950DT products supports only SDMA get, not SDMA put.
 >
-> **Example runtime limitation**: This example runs only on A2/A3 platforms. It includes SDMA put operations and therefore cannot run on Ascend950.
+> **Example runtime limitation**: This example runs only on Atlas A2 products/Atlas A3 products platforms. It includes SDMA put operations and therefore cannot run on Ascend 950PR&950DT products.
 
 ## Environment Requirements and Preparations
 
@@ -10,7 +10,7 @@ The SDMA put/get APIs require CANN 9.0.0-beta.2 or later and can be used for rea
 
 ## Supported Devices
 
-The SDMA put/get APIs are available on A2/A3 platforms such as Atlas 200I A2/A3 and Atlas 300T A2/A3. Ascend950 supports only SDMA get; SDMA put is unavailable.
+The SDMA put/get APIs are available on Atlas A2 products/Atlas A3 products platforms such as Atlas 200I A2/A3 and Atlas 300T A2/A3. Ascend 950PR&950DT products supports only SDMA get; SDMA put is unavailable.
 
 ## Instructions for Using an Example
 1. Build and install the software package in the `shmem/` directory:

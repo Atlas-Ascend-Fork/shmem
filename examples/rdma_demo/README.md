@@ -4,13 +4,13 @@
 
 - 运行本示例需要机器具备RDMA环境（RDMA网卡及驱动已正确安装配置）。
 
-### Ascend950 CANN 版本要求
+### Ascend 950PR系列产品 CANN 版本要求
 
-Ascend950 平台上的 RDMA 样例要求安装 **CANN 9.1.0** 的cann包，其他版本不在当前样例的支持范围内。请从 [CANN 9.1.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0)下载对应安装包。
+Ascend 950PR系列产品平台上的 RDMA 样例要求安装 **CANN 9.1.0** 的cann包，其他版本不在当前样例的支持范围内。请从 [CANN 9.1.0 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0)下载对应安装包。
 
 ### 检查RDMA环境
 
-#### A2/A3平台
+#### Atlas A2系列产品/Atlas A3系列产品平台
 
 ```bash
 for i in {0..7}; do hccn_tool -i $i -ip -g; done
@@ -22,7 +22,7 @@ for i in {0..7}; do hccn_tool -i $i -net_health -g; done
 可用环境命令输出如下：
 ![rdma_env](../../docs/zh/images/rdma_env.png)
 
-#### Ascend950平台
+#### Ascend 950PR系列产品平台
 
 使用`ibv_devinfo`命令检查RDMA设备信息。
 
@@ -46,7 +46,7 @@ ibv_devinfo | grep hrn
 
 ### IBV_EXTEND_DRIVERS 环境变量
 
-Ascend950 平台运行前需设置 `IBV_EXTEND_DRIVERS` 环境变量，指向对应网卡的插件库：
+Ascend 950PR系列产品平台运行前需设置 `IBV_EXTEND_DRIVERS` 环境变量，指向对应网卡的插件库：
 
 - **云脉网卡（XSCALE）**：
 
@@ -68,19 +68,19 @@ Ascend950 平台运行前需设置 `IBV_EXTEND_DRIVERS` 环境变量，指向对
 
 在shmem/目录执行以下命令进行编译（RDMA 后端完整参数说明见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)）：
 
-- A2/A3 平台:
+- Atlas A2系列产品/Atlas A3系列产品平台:
 
 ```bash
 bash scripts/build.sh -enable_rdma -examples
 ```
 
-- Ascend950 平台（云脉网卡 XSCALE）:
+- Ascend 950PR系列产品平台（云脉网卡 XSCALE）:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend XSCALE -examples
 ```
 
-- Ascend950 平台（1825 网卡 HNS_1825）:
+- Ascend 950PR系列产品平台（1825 网卡 HNS_1825）:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -examples
@@ -143,7 +143,7 @@ python3 ../utils/extract_totaltime.py \
 | `-tool` | `none` | 见 msprof 采集说明 |
 | `-n` | `1` | AllGather kernel 执行次数，必须为正整数 |
 
-    > 注：Ascend950 平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](#ibv_extend_drivers-环境变量)。
+    > 注：Ascend 950PR系列产品平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](#ibv_extend_drivers-环境变量)。
 
 #### 方式二：在shmem/目录手动运行命令
 
@@ -151,7 +151,7 @@ python3 ../utils/extract_totaltime.py \
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 0 tcp://127.0.0.1:8765 2 0 0 & # PE 0
     ./build/bin/rdma_demo 2 1 tcp://127.0.0.1:8765 2 0 0 & # PE 1
@@ -165,7 +165,7 @@ python3 ../utils/extract_totaltime.py \
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 0 tcp://ip1:8765 1 0 0 # PE 0
     ```
@@ -174,7 +174,7 @@ python3 ../utils/extract_totaltime.py \
 
     ```bash
     export PROJECT_ROOT=<shmem-root-directory>
-    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅Ascend950平台需要根据网卡类型进行环境变量设置，详见环境变量说明
+    export IBV_EXTEND_DRIVERS=<path_to_plugin.so>  # 仅 Ascend 950PR系列产品平台需要根据网卡类型进行环境变量设置，详见环境变量说明
     export LD_LIBRARY_PATH=${PROJECT_ROOT}/build/lib:$LD_LIBRARY_PATH
     ./build/bin/rdma_demo 2 1 tcp://ip1:8765 1 1 0 # PE 1
     ```

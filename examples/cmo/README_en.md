@@ -2,13 +2,13 @@
 
 ## Function Description
 
-This example demonstrates how to use the Cache Maintenance Operation (CMO) API of SHMEM to optimize the global memory (GM) access performance. The CMO API provides L2 cache management operations. It allows data to be prefetched from the GM to the L2 cache in advance, reducing data access latency and improving overall computing performance. The current implementation supports the existing A2/A3 platforms and Ascend950.
+This example demonstrates how to use the Cache Maintenance Operation (CMO) API of SHMEM to optimize the global memory (GM) access performance. The CMO API provides L2 cache management operations. It allows data to be prefetched from the GM to the L2 cache in advance, reducing data access latency and improving overall computing performance. The current implementation supports the existing Atlas A2 products/Atlas A3 products platforms and Ascend 950PR&950DT products.
 
 ### L2 Cache Background
 
 The Ascend AI Processor uses a multi-level cache architecture. The L2 cache is a level-2 cache located between the AI Core and the global memory (HBM) and has the following characteristics:
 
-- **Capacity**: large-capacity high-speed cache (classic value for A2/A3: 192 MB)
+- **Capacity**: large-capacity high-speed cache (classic value for Atlas A2 products/Atlas A3 products: 192 MB)
 - **Access speed**: The cache hit bandwidth is about 2 to 4 times the cache miss bandwidth.
 - **Cache management**: Data can be loaded to the cache in advance to mask memory access latency.
 
@@ -106,7 +106,7 @@ aclshmemx_sdma_quiet(tmp_buff, ub_size, EVENT_ID0);
 The example does not scale a symmetric data region with the PE count; each process allocates its CMO test buffers locally. The current `run.sh` launch model supports up to 8 NPUs on one server. Each NPU supports up to 72 explicit QPs.
 
 ### Hardware Requirements
-- Ascend AI Processor (Atlas 200I A2/A3, Atlas 300T A2/A3, Ascend950, etc.)
+- Ascend AI Processor (Atlas 200I A2/A3, Atlas 300T A2/A3, Ascend 950PR&950DT products, etc.)
 - Architecture compatibility: AArch64 and x86
 
 ### Software Dependencies
@@ -114,8 +114,8 @@ Refer to [CANN Version Description](../../docs/quickstart_en.md#software-and-har
 
 | Platform | CANN Version Required for CMO | Toolkit Package | Ops Package |
 | --- | --- | --- | --- |
-| A2/A3 | CANN 9.0.0-beta.2 or later | Toolkit package 9.0.0-beta.2 or later: [Community Resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) | Ops package 9.0.0-beta.2 or later: [Community Resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) |
-| Ascend950 | CANN 9.1.0 or later | Toolkit package 9.1.0: [x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-x86_64.run) / [aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-aarch64.run) | Ops package 9.1.0: [950 x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-x86_64.run) / [950 aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-aarch64.run) |
+| Atlas A2 products/Atlas A3 products | CANN 9.0.0-beta.2 or later | Toolkit package 9.0.0-beta.2 or later: [Community Resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) | Ops package 9.0.0-beta.2 or later: [Community Resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) |
+| Ascend 950PR&950DT products | CANN 9.1.0 or later | Toolkit package 9.1.0: [x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-x86_64.run) / [aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-aarch64.run) | Ops package 9.1.0: [950 x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-x86_64.run) / [950 aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-aarch64.run) |
 
 Install the toolkit and Ops packages in the same directory:
 
@@ -135,9 +135,9 @@ source ${INSTALL_PATH}/ascend-toolkit/set_env.sh
 
 ### Platform Support
 
-Ascend950 supports only CMO.
+Ascend 950PR&950DT products supports only CMO.
 
-Read/write data transfers through the SDMA put/get interfaces are not currently supported. Therefore, SDMA put/get interfaces such as `aclshmemx_sdma_put_nbi` and `aclshmemx_sdma_get_nbi` are not applicable to Ascend950 and later platforms.
+Read/write data transfers through the SDMA put/get interfaces are not currently supported. Therefore, SDMA put/get interfaces such as `aclshmemx_sdma_put_nbi` and `aclshmemx_sdma_get_nbi` are not applicable to Ascend 950PR&950DT products and later platforms.
 
 ## Build Procedure
 
@@ -147,9 +147,9 @@ For general processes such as build environment configuration, source code compi
 
 ```bash
 cd shmem/
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples
 ```
 

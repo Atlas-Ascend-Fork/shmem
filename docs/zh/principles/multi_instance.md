@@ -163,7 +163,7 @@ aclshmem_finalize();   // 释放当前活动实例 2
 
 ### 5. UDMA 多实例
 
-本节适用于 Ascend950 的 SIMD UDMA 路径，构建时需选择 `SOC_TYPE=Ascend950`，并包含对应的 Host UDMA 后端和 Device UDMA 实现。SIMT UDMA 多实例暂不支持；本节平台条件不作为 SIMT MTE 的支持限制。
+本节适用于 Ascend 950PR&950DT系列产品的 SIMD UDMA 路径，构建时需选择 `SOC_TYPE=Ascend950`，并包含对应的 Host UDMA 后端和 Device UDMA 实现。SIMT UDMA 多实例暂不支持；本节平台条件不作为 SIMT MTE 的支持限制。
 
 Host 创建实例时设置实例的 UDMA 引擎：
 

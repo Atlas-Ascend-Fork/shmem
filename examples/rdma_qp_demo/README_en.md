@@ -15,9 +15,9 @@ The sample covers regular and aggregated Put/Get on both backends:
 
 ## Requirements
 
-For the RDMA NIC, driver, Ascend950 CANN version, and `IBV_EXTEND_DRIVERS` configuration requirements of this sample, see [rdma_demo requirements](../rdma_demo/README_en.md#environment-requirements).
+For the RDMA NIC, driver, Ascend 950PR products CANN version, and `IBV_EXTEND_DRIVERS` configuration requirements of this sample, see [rdma_demo requirements](../rdma_demo/README_en.md#environment-requirements).
 
-- This sample supports the XSCALE and HNS_1825 RDMA backends on the Ascend950 platform.
+- This sample supports the XSCALE and HNS_1825 RDMA backends on the Ascend 950PR products platform.
 - All PEs must be configured with the same QP count, in the range of `[1, 56]`.
 - Each QP processes a fixed 512 KiB of data. The aggregate mode divides the slice into eight chunks of equal size and uses a 1088B UB workspace.
 

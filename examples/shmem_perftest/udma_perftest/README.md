@@ -23,12 +23,12 @@
 | `-b/--block-size`、`--block-range` | 控制核数 | `-b` 同时控制 QP 数；`--block-range` 当前不参与 UDMA 测试 |
 | UB 缓冲 | MTE 必需，影响传输 | 本 perftest 显式测试 UDMA 低阶接口，`--ub-size` 仅用于低阶接口 UB 入参和 CSV；高阶 UDMA RMA 默认 MTE staging 需要至少 128 B UB |
 | 测试模式 | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** |
-| SOC 限制 | 通用 | **仅 Ascend950**：非 950 上 device kernel 内置 abort |
+| SOC 限制 | 通用 | **仅 Ascend 950PR&950DT系列产品**：非 950 上 device kernel 内置 abort |
 | CSV 文件名 | `<test>_<dtype>_<pe>.csv` | `udma_<metric>_<test>_<dtype>[_qpN]_<pe>.csv` |
 
 ## 编译说明
 
-UDMA 仅在 Ascend950 上可用，需使用已提供 HCOMM 资源接口的 CANN 9.1.0 及以上版本。安装要求和 CANN 资源入口参见 [UDMA 样例版本和平台支持说明](../../udma_demo/README.md#版本和平台支持说明)。
+UDMA 仅在 Ascend 950PR&950DT系列产品上可用，需使用已提供 HCOMM 资源接口的 CANN 9.1.0 及以上版本。安装要求和 CANN 资源入口参见 [UDMA 样例版本和平台支持说明](../../udma_demo/README.md#版本和平台支持说明)。
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
@@ -218,7 +218,7 @@ pe: 0 size(per QP): 1024B, total: 1024B frame_id: 0
 
 1. UDMA 头文件 `include/device/gm2gm/engine/shmem_device_udma.h` 注明：concurrent RMA/AMO operations to the same PE are not supported。单 QP 模式保持 `block_dim=1`；多 QP 模式由每个 block 独占一个显式 QP，避免多个 block 争用同一个 SQ。
 2. UDMA 聚合 action 要求 `PIPE_MTE3`。当 `batch > 1` 时，每批 WQE 数必须小于 4096（UB 上限 256 KiB，每 WQE 占 64 B），UB scratch 至少需要 `64 * batch` 字节；多 QP 依赖的 QP 专有接口要求 `ACLSHMEM_RELAY_SUPPORT=OFF`，仅直连 UDMA build 支持。
-3. UDMA 仅在 Ascend950 编译期使能；在其他 SOC 上 kernel 会报错退出。
+3. UDMA 仅在 Ascend 950PR&950DT系列产品编译期使能；在其他 SOC 上 kernel 会报错退出。
 4. **不支持 D2H / `HOST_SIDE` (DRAM)**：UDMA 引擎当前未对 Host 侧 DRAM 提供 RMA 路径，仅测 HBM。
 5. 原子操作 (`aclshmemx_udma_atomic_add` 等) 不在本 perftest 范围。
 6. 高阶 UDMA RMA 接口默认通过 `PIPE_MTE3` staging 下发 WQE，默认 UB 配置为 `offset = 189 * 1024`、`ub_size = 128` 字节、`sync_id = 0`。如果调用 `aclshmemx_set_udma_config` 修改配置，`ub_size` 必须不小于 128 字节。本 perftest 的低阶接口路径仍按显式入参使用本地 UB。

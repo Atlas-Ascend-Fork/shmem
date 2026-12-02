@@ -53,7 +53,7 @@ After you call an MTE backend API, check for **data dependencies between the sca
 
 ### 2.3 Type Differences of `aclshmemx_mte_atomic_add` (Important)
 
-On Ascend950, `aclshmemx_mte_atomic_add` has two implementation paths depending on the type:
+On Ascend 950PR&950DT products, `aclshmemx_mte_atomic_add` has two implementation paths depending on the type:
 
 | Type Group | Supported Types | Implementation | Synchronization Notes |
 |---|---|---|---|

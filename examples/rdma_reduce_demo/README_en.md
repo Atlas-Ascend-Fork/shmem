@@ -4,7 +4,7 @@ This sample uses the RoCE Put Reduce APIs to perform ADD, MAX, and MIN reduction
 
 ## Environment Requirements
 
-- Ascend950 with an HNS_1825 NIC. XSCALE NICs are not currently supported.
+- Ascend 950PR products with an HNS_1825 NIC. XSCALE NICs are not currently supported.
 - At least two NPU devices with the RDMA NIC and driver configured.
 - See the [RDMA sample](../rdma_demo/README_en.md#environment-requirements) for CANN version requirements, RDMA environment checks, and NIC provider configuration.
 

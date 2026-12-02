@@ -2,7 +2,7 @@
 
 ## 样例介绍
 
-本样例用于验证 Ascend950 上一个 AIV 核通过 `one_path` 和 `multi_path` 两种路径分别访问两块独立的
+本样例用于验证 Ascend 950PR&950DT系列产品上一个 AIV 核通过 `one_path` 和 `multi_path` 两种路径分别访问两块独立的
 远端 HBM，重点展示 fabric handle 的交换、双路径映射以及单核分片搬运流程。
 
 每个 PE 申请并导出两块本地物理内存，通过 TCP allgather 交换两个 fabric handle，
@@ -27,13 +27,13 @@ peer_pe = (pe_id + 1) % n_pes
 
 ## 支持平台与前置条件
 
-- Ascend950 运行环境。
+- Ascend 950PR&950DT系列产品运行环境。
 - CANN 提供 `aclrtMemExportToShareableHandleV2`、`aclrtMemImportFromShareableHandleV2` 和
   `aclrtMemMapSetLink`。
 - 跨机运行时，`ipport` 后的两个连续端口可达；`port+1` 用于交换 fabric handle，`port+2` 用于交换状态。
 - ring 中每一对相邻 PE 都支持 `one_path` `linkType=2` 和 `multi_path` `linkType=3`。
 
-本样例不支持 A2/A3。`linkType` 的实际路由由 CANN 运行时和硬件组网决定，运行前应确认所用
+本样例不支持 Atlas A2系列产品/Atlas A3系列产品。`linkType` 的实际路由由 CANN 运行时和硬件组网决定，运行前应确认所用
 CANN 与驱动版本支持上述接口及对应链路类型。
 
 ## 目录结构

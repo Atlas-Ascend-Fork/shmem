@@ -99,7 +99,7 @@ rank 0: 广播 uid                              // 库不负责广播
 
 | 接口 | 说明 |
 |------|------|
-| `util_get_ffts_config` / `util_set_ffts_config` | A2/A3 算子内 FFTS 基址；950 可不调用（§3.3.7.4）。 |
+| `util_get_ffts_config` / `util_set_ffts_config` | Atlas A2系列产品/Atlas A3系列产品算子内 FFTS 基址；Ascend 950PR&950DT系列产品可不调用（§3.3.7.4）。 |
 
 ### 初始化前可选配置
 
@@ -323,8 +323,8 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 
 | 平台 | 行为 |
 |------|------|
-| A2/A3 | init 时 `rtGetC2cCtrlAddr`；算子入口 `util_set_ffts_config(util_get_ffts_config())` |
-| Ascend950 | 不定义 `FFTS_CONFIG`；由 team 同步池完成 barrier |
+| Atlas A2系列产品/Atlas A3系列产品 | init 时 `rtGetC2cCtrlAddr`；算子入口 `util_set_ffts_config(util_get_ffts_config())` |
+| Ascend 950PR&950DT系列产品 | 不定义 `FFTS_CONFIG`；由 team 同步池完成 barrier |
 
 ![image](images/initialization/sync_management_initialization.png)
 
@@ -427,4 +427,4 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 | RMA 地址异常 | 各 rank `malloc`/`free` 同序同大小（见 `malloc.png`） |
 | 仅 rank 0 调 init | 每个 PE 均须 `aclshmemx_init_attr` |
 | 多 instance 端口冲突 | `SHMEM_INSTANCE_PORT_RANGE`，模板端口写 **0** |
-| A2/A3 barrier 异常 | 算子入口 `util_set_ffts_config(util_get_ffts_config())` |
+| Atlas A2系列产品/Atlas A3系列产品 barrier 异常 | 算子入口 `util_set_ffts_config(util_get_ffts_config())` |

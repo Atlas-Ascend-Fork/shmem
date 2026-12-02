@@ -12,13 +12,13 @@ In this sample, all initialization process calling methods for SHMEM are impleme
 
 ### Sample Running
 Call `scripts/build.sh` to control the backend in the root directory.
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -103,13 +103,13 @@ export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 ```
 
 Call `scripts/build.sh` in the root directory.
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -163,13 +163,13 @@ export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 ```
 
 Call `scripts/build.sh` to control the backend in the root directory.
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950

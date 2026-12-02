@@ -6,7 +6,7 @@ Each PE uses a single AIV to call the RDMA atomic APIs sequentially. Do not conc
 
 ## Environment Requirements
 
-- Ascend950 with an XSCALE or HNS_1825 NIC.
+- Ascend 950PR products with an XSCALE or HNS_1825 NIC.
 - At least two NPU devices with the RDMA NIC and driver configured.
 - See the [RDMA sample](../rdma_demo/README_en.md#environment-requirements) for CANN version requirements, RDMA environment checks, and NIC provider configuration.
 
@@ -14,7 +14,7 @@ Each PE uses a single AIV to call the RDMA atomic APIs sequentially. Do not conc
 
 ### Build
 
-Follow the [RDMA sample build instructions](../rdma_demo/README_en.md#instructions) and select the Ascend950 command for your NIC.
+Follow the [RDMA sample build instructions](../rdma_demo/README_en.md#instructions) and select the Ascend 950PR products command for your NIC.
 
 ### Run
 

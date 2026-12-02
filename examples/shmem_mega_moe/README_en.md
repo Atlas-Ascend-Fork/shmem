@@ -1,8 +1,8 @@
-# SHMEM MegaMoE Sample (Ascend950)
+# SHMEM MegaMoE Sample (Ascend 950PR&950DT products)
 
 ## Sample Introduction
 
-This sample demonstrates a SHMEM-native MegaMoE forward pipeline for Ascend950. The operator places token routing, cross-Rank data dispatch, two expert matrix multiplications, SwiGLU activation, and multi-expert result merging in the same device-side pipeline. This avoids returning to the host machine or re-organizing communication between stages.
+This sample demonstrates a SHMEM-native MegaMoE forward pipeline for Ascend 950PR&950DT products. The operator places token routing, cross-Rank data dispatch, two expert matrix multiplications, SwiGLU activation, and multi-expert result merging in the same device-side pipeline. This avoids returning to the host machine or re-organizing communication between stages.
 
 The responsibilities of the components in the implementation are as follows:
 
@@ -11,7 +11,7 @@ The responsibilities of the components in the implementation are as follows:
 - Catlass AIC cores perform the two MXFP8 GEMMs of the expert network.
 - AIC and AIV cores cooperate through flags and double buffering, allowing matrix computation, post-processing, and communication to execute in a pipeline.
 
-This directory currently provides only the Ascend950 implementation. It supports the following two quantization modes for tokens and weights:
+This directory currently provides only the Ascend 950PR&950DT products implementation. It supports the following two quantization modes for tokens and weights:
 
 | Running Mode | FP8 Data Format | Scale Format |
 | --- | --- | --- |
@@ -206,9 +206,9 @@ examples/shmem_mega_moe/
 
 ### Environment Dependencies
 
-- `shmem_mega_moe` supports only Ascend950. Other platforms do not generate a usable target for this sample.
+- `shmem_mega_moe` supports only Ascend 950PR&950DT products. Other platforms do not generate a usable target for this sample.
 - Before compilation, load the CANN Toolkit environment: `source /usr/local/Ascend/ascend-toolkit/set_env.sh`. If the Toolkit is installed in another directory, replace the path with the actual path.
-- `-examples` checks `3rdparty/catlass`. If the directory does not exist, the build script tries to download the dependency from the Catlass repository. If the download source is inaccessible, prepare Catlass source code compatible with Ascend950 in advance.
+- `-examples` checks `3rdparty/catlass`. If the directory does not exist, the build script tries to download the dependency from the Catlass repository. If the download source is inaccessible, prepare Catlass source code compatible with Ascend 950PR&950DT products in advance.
 
 ### Building
 
@@ -351,7 +351,7 @@ Check that `SOC_TYPE=Ascend950` and `USE_EXAMPLES=ON`, and check whether `CATLAS
 
 ### AscendC Header Files Not Found
 
-Set a correct `ASCEND_HOME_PATH` and confirm that the CANN Toolkit version supports Ascend950 and the AscendC interfaces used by the sample.
+Set a correct `ASCEND_HOME_PATH` and confirm that the CANN Toolkit version supports Ascend 950PR&950DT products and the AscendC interfaces used by the sample.
 
 ### Multi-Rank Execution Blocked
 

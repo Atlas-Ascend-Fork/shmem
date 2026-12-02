@@ -2,7 +2,7 @@
 
 ## Version and Platform Support
 
-This sample is supported only on Ascend950 and requires CANN 9.1.0 or later.
+This sample is supported only on Ascend 950PR&950DT products and requires CANN 9.1.0 or later.
 
 ## Sample Overview
 

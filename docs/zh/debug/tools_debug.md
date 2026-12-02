@@ -70,25 +70,25 @@ pip3 install --upgrade mstx-xxxxx.whl --target ${ASCEND_HOME_PATH}/tools/mstx/
 
 在shmem/目录编译:
 
-- A2/A3 平台:
+- Atlas A2系列产品/Atlas A3系列产品平台:
 
 ```sh
 bash scripts/build.sh -mssanitizer
 ```
 
-- Ascend950 平台:
+- Ascend 950PR&950DT系列产品平台:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -mssanitizer
 ```
 
-不同芯片型号的编译选项有所差异（构建脚本会按 `SOC_TYPE` 与 bisheng 版本自动选择，无需手动配置）：
+不同系列产品的编译选项有所差异（构建脚本会按 `SOC_TYPE` 与 bisheng 版本自动选择，无需手动配置）：
 
-- **Ascend950**：CMake 根据 `bisheng -v` 版本时间戳决定是否联编 `--cce-enable-sanitizer`：
+- **Ascend 950PR&950DT系列产品**：CMake 根据 `bisheng -v` 版本时间戳决定是否联编 `--cce-enable-sanitizer`：
   - 新版本 CANN：添加 `-g --cce-enable-sanitizer`，可对 AscendC API 相关内存访问做完整插桩检测。
-  - 旧版本 CANN：尚不支持 Ascend950 与 `--cce-enable-sanitizer` 一起编译，仅添加 `-g`；此时 **AscendC API 相关内存检测功能不可用**。如需该能力，请升级 CANN 后重新编译（具体版本门槛见 cmake 配置日志中的当前/预期时间戳对比）。
+  - 旧版本 CANN：尚不支持 Ascend 950PR&950DT系列产品与 `--cce-enable-sanitizer` 一起编译，仅添加 `-g`；此时 **AscendC API 相关内存检测功能不可用**。如需该能力，请升级 CANN 后重新编译（具体版本门槛见 cmake 配置日志中的当前/预期时间戳对比）。
 
-- **其他芯片型号（如 Ascend910B）**：编译时添加 `-g --cce-enable-sanitizer` 以启用 mssanitizer 插桩。
+- **其他系列产品（如 Atlas A2系列产品）**：编译时添加 `-g --cce-enable-sanitizer` 以启用 mssanitizer 插桩。
 
 工具默认开启内存检测能力，即--tool memcheck，一般情况按如下方式拉起可执行文件即可。
 
@@ -114,13 +114,13 @@ shmem的[AllGather](https://gitcode.com/cann/shmem/tree/master/examples/allgathe
 
 编译样例且使能工具能力
 
-- A2/A3 平台:
+- Atlas A2系列产品/Atlas A3系列产品平台:
 
 ```sh
 bash scripts/build.sh -examples -mssanitizer
 ```
 
-- Ascend950 平台:
+- Ascend 950PR&950DT系列产品平台:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -examples -mssanitizer

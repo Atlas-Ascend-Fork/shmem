@@ -53,7 +53,7 @@ aclshmem_<type>_atomic_<op>()          ← 标准接口
 
 ### 2.3 `aclshmemx_mte_atomic_add` 的类型差异（重要）
 
-`aclshmemx_mte_atomic_add` 在 Ascend950 上按类型有两种实现路径：
+`aclshmemx_mte_atomic_add` 在 Ascend 950PR&950DT系列产品上按类型有两种实现路径：
 
 | 类型组 | 支持类型 | 实现方式 | 同步要点 |
 |---|---|---|---|

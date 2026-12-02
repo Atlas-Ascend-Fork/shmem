@@ -22,15 +22,15 @@ After loading the CANN environment, run the following commands in the project ro
 # Single server (default build, MTE only)
 bash scripts/build.sh -examples
 
-# A2/A3 dual server (MTE + RDMA)
+# Atlas A2 products/Atlas A3 products dual server (MTE + RDMA)
 bash scripts/build.sh -examples -enable_rdma
 
-# Ascend950 single server (MTE only)
+# Ascend 950PR products single server (MTE only)
 bash scripts/build.sh -examples -soc_type Ascend950
 
-# Ascend950 dual server: select XSCALE based on the NIC
+# Ascend 950PR products dual server: select XSCALE based on the NIC
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend XSCALE
-# Ascend950 dual server: select HNS_1825 based on the NIC
+# Ascend 950PR products dual server: select HNS_1825 based on the NIC
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend HNS_1825
 ```
 

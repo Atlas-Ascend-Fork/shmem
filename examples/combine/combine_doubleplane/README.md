@@ -1,6 +1,6 @@
 # 双平面 MoE Combine 示例
 
-> **暂不支持 Ascend950**：当前暂不支持在 Ascend950 平台配套编译运行。
+> **暂不支持 Ascend 950PR&950DT系列产品**：当前暂不支持在 Ascend 950PR&950DT系列产品平台配套编译运行。
 
 本示例实现非量化 MoE combine 的双平面版本。它保持与 `examples/combine/combine_classic` 相同的输入输出和校验语义，但在 expert 输出回传阶段同时启用 MTE 与 SDMA，根据 segment 大小自适应选择传输路径。
 

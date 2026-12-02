@@ -68,13 +68,13 @@ pip3 install --upgrade mstx-xxxxx.whl --target ${ASCEND_HOME_PATH}/tools/mstx/
 
 Build in the `shmem/` directory:
 
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```sh
 bash scripts/build.sh -mssanitizer
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -mssanitizer
@@ -82,11 +82,11 @@ bash scripts/build.sh -soc_type Ascend950 -mssanitizer
 
 The build options vary depending on the chip model (the build script automatically selects the options based on `SOC_TYPE` and the bisheng version; no manual configuration is required):
 
-- **Ascend950**: CMake decides whether to build with `--cce-enable-sanitizer` based on the version timestamp of `bisheng -v`:
+- **Ascend 950PR&950DT products**: CMake decides whether to build with `--cce-enable-sanitizer` based on the version timestamp of `bisheng -v`:
   - New CANN versions: `-g --cce-enable-sanitizer` is added, which enables complete instrumentation-based detection of memory accesses related to AscendC APIs.
-  - Old CANN versions: Building Ascend950 with `--cce-enable-sanitizer` together is not yet supported, and only `-g` is added. In this case, the **memory detection function related to AscendC APIs is unavailable**. To obtain this capability, upgrade CANN and build again (for the specific version threshold, see the comparison between the current and expected timestamps in the CMake configuration log).
+  - Old CANN versions: Building Ascend 950PR&950DT products with `--cce-enable-sanitizer` together is not yet supported, and only `-g` is added. In this case, the **memory detection function related to AscendC APIs is unavailable**. To obtain this capability, upgrade CANN and build again (for the specific version threshold, see the comparison between the current and expected timestamps in the CMake configuration log).
 
-- **Other chip models (such as Ascend910B)**: Add `-g --cce-enable-sanitizer` during the build to enable msSanitizer instrumentation.
+- **Other chip models (such as Atlas A2 products)**: Add `-g --cce-enable-sanitizer` during the build to enable msSanitizer instrumentation.
 
 By default, the memory detection capability (**--tool memcheck**) is enabled. Generally, you can start the executable file in the following way:
 ```sh
@@ -106,13 +106,13 @@ SHMEM's [AllGather](https://gitcode.com/cann/shmem/tree/master/examples/allgathe
 
 Compile the sample and enable the tool capability.
 
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```sh
 bash scripts/build.sh -examples -mssanitizer
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -examples -mssanitizer

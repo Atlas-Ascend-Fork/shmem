@@ -22,7 +22,7 @@
 
 ## 环境要求
 
-需要已经配置好的 RDMA 环境、CANN 环境以及对应网卡 provider。Ascend950 平台运行前需要根据网卡类型设置 `IBV_EXTEND_DRIVERS`：
+需要已经配置好的 RDMA 环境、CANN 环境以及对应网卡 provider。Ascend 950PR系列产品平台运行前需要根据网卡类型设置 `IBV_EXTEND_DRIVERS`：
 
 - XSCALE 使用云脉网卡对应的 provider。
 - HNS_1825 使用 1825 网卡对应的 provider。
@@ -34,7 +34,7 @@
 在项目根目录执行：
 
 ```bash
-# A2/A3 IN_DIE
+# Atlas A2系列产品/Atlas A3系列产品 IN_DIE
 bash scripts/build.sh -enable_rdma -examples
 
 # XSCALE

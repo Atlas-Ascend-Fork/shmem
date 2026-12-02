@@ -15,9 +15,9 @@
 
 ## 环境要求
 
-本样例的 RDMA 网卡、驱动、Ascend950 CANN 版本及 `IBV_EXTEND_DRIVERS` 配置要求，统一参考 [rdma_demo 环境要求](../rdma_demo/README.md#环境要求)。
+本样例的 RDMA 网卡、驱动、Ascend 950PR系列产品 CANN 版本及 `IBV_EXTEND_DRIVERS` 配置要求，统一参考 [rdma_demo 环境要求](../rdma_demo/README.md#环境要求)。
 
-- 本样例支持 Ascend950 平台的 XSCALE 和 HNS_1825 RDMA 后端。
+- 本样例支持 Ascend 950PR系列产品平台的 XSCALE 和 HNS_1825 RDMA 后端。
 - 所有 PE 必须配置相同的 QP 数量，取值范围为 `[1, 56]`。
 - 每个 QP 固定处理 512 KiB。聚合模式将分片均分为 8 个 chunk，使用 1088B UB workspace。
 

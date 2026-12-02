@@ -1,8 +1,8 @@
-# SHMEM MegaMoE 示例（Ascend950）
+# SHMEM MegaMoE 示例（Ascend 950PR&950DT系列产品）
 
 ## 样例介绍
 
-本样例展示了一个面向 Ascend950 的 SHMEM 原生 MegaMoE 前向流水线。算子将
+本样例展示了一个面向 Ascend 950PR&950DT系列产品的 SHMEM 原生 MegaMoE 前向流水线。算子将
 Token 路由、跨 Rank 数据派发、两次专家矩阵乘、SwiGLU 激活和多专家结果合并放在同一个
 Device 侧流水线中，避免在各阶段之间回到 Host 或重复组织通信。
 
@@ -13,7 +13,7 @@ Device 侧流水线中，避免在各阶段之间回到 Host 或重复组织通�
 - Catlass AIC 核完成专家网络的两次 MXFP8 GEMM；
 - AIC/AIV 之间通过标志位和双缓冲协作，使矩阵计算、后处理与通信可以流水执行。
 
-本目录目前仅提供 Ascend950 实现，支持以下两种 Token 和权重量化模式：
+本目录目前仅提供 Ascend 950PR&950DT系列产品实现，支持以下两种 Token 和权重量化模式：
 
 | 运行模式 | FP8 数据格式 | Scale 格式 |
 | --- | --- | --- |
@@ -229,11 +229,11 @@ examples/shmem_mega_moe/
 
 ### 环境依赖
 
-- `shmem_mega_moe` 仅支持 Ascend950，其他平台不会生成可用的该样例目标。
+- `shmem_mega_moe` 仅支持 Ascend 950PR&950DT系列产品，其他平台不会生成可用的该样例目标。
 - 编译前需加载 CANN Toolkit 环境：`source /usr/local/Ascend/ascend-toolkit/set_env.sh`。如果
   Toolkit 安装在其他目录，请替换为实际路径。
 - `-examples` 会检查 `3rdparty/catlass`；目录不存在时，构建脚本会尝试从 Catlass 仓库下载依赖。
-  无法访问下载源时，请先准备好兼容 Ascend950 的 Catlass 源码。
+  无法访问下载源时，请先准备好兼容 Ascend 950PR&950DT系列产品的 Catlass 源码。
 
 ### 构建
 
@@ -393,7 +393,7 @@ Catlass 头文件的源码目录，同时确保本样例依赖的 Host、Tiling 
 
 ### 找不到 AscendC 头文件
 
-设置正确的 `ASCEND_HOME_PATH`，并确认 CANN Toolkit 版本支持 Ascend950 和样例使用的
+设置正确的 `ASCEND_HOME_PATH`，并确认 CANN Toolkit 版本支持 Ascend 950PR&950DT系列产品和样例使用的
 AscendC 接口。
 
 ### 多 Rank 运行阻塞

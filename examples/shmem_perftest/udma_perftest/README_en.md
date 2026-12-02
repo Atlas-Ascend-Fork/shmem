@@ -23,12 +23,12 @@ The sample measures the following UDMA data-transfer operations:
 | `-b/--block-size`, `--block-range` | Controls core count | `-b` also controls QP count; `--block-range` is currently not used by UDMA tests |
 | UB buffer | Required by MTE and affects transfer | This perftest explicitly tests low-level UDMA APIs. `--ub-size` is used as a low-level UDMA UB argument and is written to CSV. High-level UDMA RMA uses MTE staging and requires at least 128 B UB. |
 | Test modes | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** |
-| SoC restriction | General | **Ascend 950 only**; the device kernel aborts on non-950 SoCs |
+| SoC restriction | General | **Ascend 950PR&950DT products only**; the device kernel aborts on non-950 SoCs |
 | CSV name | `<test>_<dtype>_<pe>.csv` | `udma_<metric>_<test>_<dtype>[_qpN]_<pe>.csv` |
 
 ## Build
 
-UDMA is available only on Ascend 950 and requires CANN 9.1.0 or later with the HCOMM resource APIs. For installation requirements and CANN resource APIs, see [UDMA Sample Version and Platform Support](../../udma_demo/README_en.md#version-and-platform-support).
+UDMA is available only on Ascend 950PR&950DT products and requires CANN 9.1.0 or later with the HCOMM resource APIs. For installation requirements and CANN resource APIs, see [UDMA Sample Version and Platform Support](../../udma_demo/README_en.md#version-and-platform-support).
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
@@ -218,7 +218,7 @@ pe: 0 size(per QP): 1024B, total: 1024B frame_id: 0
 
 1. `include/device/gm2gm/engine/shmem_device_udma.h` states that concurrent RMA/AMO operations to the same PE are not supported. Single-QP mode keeps `block_dim=1`; multi-QP mode gives every block an explicit QP to prevent multiple blocks from contending for the same SQ.
 2. UDMA aggregation actions require `PIPE_MTE3`. When `batch > 1`, the WQE count in each batch must be less than 4096 (256 KiB UB limit and 64 B per WQE), and UB scratch must be at least `64 * batch` bytes. QP-specific APIs used by multi-QP mode require `ACLSHMEM_RELAY_SUPPORT=OFF` and support direct UDMA builds only.
-3. UDMA is enabled at build time only on Ascend 950. On other SoCs, the kernel reports an error and exits.
+3. UDMA is enabled at build time only on Ascend 950PR&950DT products. On other SoCs, the kernel reports an error and exits.
 4. **D2H / `HOST_SIDE` (DRAM) is not supported.** The UDMA engine currently provides an RMA path only for HBM.
 5. Atomic operations, such as `aclshmemx_udma_atomic_add`, are outside the scope of this perftest.
 6. High-level UDMA RMA submits WQEs through default `PIPE_MTE3` staging with `offset = 189 * 1024`, `ub_size = 128` bytes, and `sync_id = 0`. If `aclshmemx_set_udma_config` changes this configuration, `ub_size` must be at least 128 bytes. This low-level perftest path continues to use its explicit local UB arguments.

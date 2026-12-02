@@ -163,7 +163,7 @@ In single-instance scenarios, `aclshmem_finalize()` directly releases instance 0
 
 ### 5. UDMA Multi-instance
 
-This section applies to the SIMD UDMA path of Ascend950. Select `SOC_TYPE=Ascend950` during build and include the corresponding Host UDMA backend and Device UDMA implementation. SIMT UDMA multi-instance is not supported yet; the platform conditions in this section do not define the support restrictions of SIMT MTE.
+This section applies to the SIMD UDMA path of Ascend 950PR&950DT products. Select `SOC_TYPE=Ascend950` during build and include the corresponding Host UDMA backend and Device UDMA implementation. SIMT UDMA multi-instance is not supported yet; the platform conditions in this section do not define the support restrictions of SIMT MTE.
 
 Set the UDMA engine of the instance when the Host creates the instance:
 

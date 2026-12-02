@@ -13,10 +13,10 @@ The environment requirements are the same as those of [rdma_demo](../rdma_demo/R
 ## Instructions
 
 1. Build in the `shmem/` directory.
-    For RDMA build parameters (A2/A3, and the `XSCALE` / `HNS_1825` backends of Ascend950), see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
+    For RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
 
 2. Run in the `shmem/rdma_aclgraph_demo` directory.
-    > Note: On the Ascend950 platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
+    > Note: On the Ascend 950PR products platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).
 
     ```bash
     bash run.sh # Single-server dual-device example

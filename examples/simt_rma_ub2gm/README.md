@@ -62,7 +62,7 @@ simt::aclshmemx_int32_put_nbi_warp(__gm__ int32_t *dst, __ubuf__ int32_t *src, s
 
 ## 支持的设备
 
-- Ascend950
+- Ascend 950PR&950DT系列产品
 
 ## 目录结构
 

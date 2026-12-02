@@ -13,10 +13,10 @@ aclGraph图结构如下：
 ## 使用方式
 
 1. 在shmem/目录编译。
-    RDMA 编译参数（A2/A3，以及 Ascend950 的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)。
+    RDMA 编译参数（Atlas A2系列产品/Atlas A3系列产品，以及 Ascend 950PR系列产品的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)。
 
 2. 在shmem/rdma_aclgraph_demo目录运行。
-    > 注：Ascend950 平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
+    > 注：Ascend 950PR系列产品平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](../rdma_demo/README.md#ibv_extend_drivers-环境变量)。
 
     ```bash
     bash run.sh # 单机双卡用例

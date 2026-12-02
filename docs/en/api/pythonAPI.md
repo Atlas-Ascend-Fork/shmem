@@ -1456,7 +1456,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     def aclshmemx_set_qp_num(engine: OpEngineType, qp_num: int) -> int
     ```
 
-    Choose SDMA, UDMA or ROCE. SDMA requests local device streams when a transport is created, from 1 through the smaller of the device vector-core count and 72. Direct UDMA on Ascend950 and ROCE with RDMA v2 request logical QP indices per peer, from 1 through 56. The setter creates no resources. It returns 0 on success, `ACLSHMEM_INVALID_VALUE` for a count representable as `uint32_t` but outside the engine range, or `ACLSHMEM_NOT_SUPPORTED` for an unsupported engine, build capability or instance state.
+    Choose SDMA, UDMA or ROCE. SDMA requests local device streams when a transport is created, from 1 through the smaller of the device vector-core count and 72. Direct UDMA on Ascend 950PR&950DT products and ROCE with RDMA v2 request logical QP indices per peer, from 1 through 56. The setter creates no resources. It returns 0 on success, `ACLSHMEM_INVALID_VALUE` for a count representable as `uint32_t` but outside the engine range, or `ACLSHMEM_NOT_SUPPORTED` for an unsupported engine, build capability or instance state.
 
     The binding accepts count integers from 0 through `2**32 - 1`. Values such as `-1` and `2**32` raise `TypeError` before the native setter is called. The same conversion applies when assigning the three `RuntimeConfig` count properties; representable values are stored, and their engine ranges are checked during initialization.
 
@@ -1466,7 +1466,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     While any instance is initialized, count setter calls that pass Python argument conversion return `ACLSHMEM_NOT_SUPPORTED`, including zero, counts outside the engine range, and same-value writes. Integers outside `uint32_t` still raise `TypeError` first. With no initialized instance, a supported engine setter rejects zero; zero means inheritance only in initialization attributes. New instances can override counts in their own attributes. Finalizing the last instance restores all presets to 1. A UDMA relay instance enabling UDMA requires an effective UDMA count of 1 or initialization returns `ACLSHMEM_NOT_SUPPORTED`.
 
-    This example requires direct UDMA on Ascend950. Each PE first selects its device and prepares `attributes` with the instance UID, its rank, the PE count and symmetric memory size. All PEs initialize and finalize in the same order.
+    This example requires direct UDMA on Ascend 950PR&950DT products. Each PE first selects its device and prepares `attributes` with the instance UID, its rank, the PE count and symmetric memory size. All PEs initialize and finalize in the same order.
 
     ```python
     import shmem as ash
@@ -1491,7 +1491,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     `aclshmemx_instance_ctx_set(id)` selects a process-wide Host context. If multiple threads can switch instances, externally serialize selection and the dependent query together with all other context-changing operations. A new instance's zero count inherits the process preset independently of this query. The native C/C++ `aclshmemx_init_attr_with_buffers` entry uses the same count rules with its own engine restrictions; Python does not currently expose that entry.
 
-    **UDMA network-layer policy:** configure direct UDMA on Ascend950 with `shmem.aclshmemx_set_qp_net_layer` and `shmem.NetLayer`. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `shmem.NetLayer.DEFAULT`.
+    **UDMA network-layer policy:** configure direct UDMA on Ascend 950PR&950DT products with `shmem.aclshmemx_set_qp_net_layer` and `shmem.NetLayer`. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `shmem.NetLayer.DEFAULT`.
 
     **Two live instances:** this also requires direct UDMA. Prepare `a` and `b` with their own UIDs, ranks and PE counts. All PEs agree on each instance's effective configuration. The example runs in one thread and does not verify data transfers.
 
@@ -1610,7 +1610,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |buffers|[in]|Nonempty sequence of `BufferDesc` objects. All PEs must supply the same descriptor count, buffer sizes at each position, and `local_mem_size`|
     |Return Value|[out]|0 on success, or the native error code on failure|
 
-    This API requires a build with CANN fabric handle support. The user-buffer heap supports MTE, and Ascend950 builds also support UDMA. SDMA and ROCE are unsupported. `local_mem_size` must be a multiple of 2 MiB, including zero. The total size of the descriptors plus `local_mem_size` must not exceed 40 GiB.
+    This API requires a build with CANN fabric handle support. The user-buffer heap supports MTE, and Ascend 950PR&950DT products builds also support UDMA. SDMA and ROCE are unsupported. `local_mem_size` must be a multiple of 2 MiB, including zero. The total size of the descriptors plus `local_mem_size` must not exceed 40 GiB.
 
     Descriptor order determines how the buffers are laid out at the beginning of the symmetric heap. The caller manages the original mappings and external handles. See `BufferDesc` and `BufferOptionalAttr` for their lifetime requirements. An empty sequence returns a native error.
 
@@ -1877,11 +1877,11 @@ The following APIs expose the same operations as their Host counterparts. Addres
     def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
     ```
 
-    Supported by direct Ascend950 UDMA. Configure the QP count first, then set policies before initialization.
+    Supported by direct Ascend 950PR&950DT products UDMA. Configure the QP count first, then set policies before initialization.
     All PEs must use the same configuration. The index must be below the configured QP count.
     Layer 0 selects MESH, layer 1 selects CLOS, and DEFAULT clears the explicit entry.
     Unspecified QPs use default routing; explicit entries take precedence. Policies apply to same-domain peers;
-    cross-domain peers use reachable CLOS routes. A2/A3, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
+    cross-domain peers use reachable CLOS routes. Atlas A2 products/Atlas A3 products, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
     All participating PEs must agree on the effective multi-link setting, QP count, explicit QP indices, and requested layers. The same QP can resolve to different layers for different peers. Finalizing the last instance clears the explicit policies.
     Configuration is frozen while any instance is alive.
 

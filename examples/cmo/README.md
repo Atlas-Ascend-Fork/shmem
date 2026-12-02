@@ -2,13 +2,13 @@
 
 ## 功能简介
 
-本示例演示了如何使用Shmem的CMO（Cache Maintenance Operation）接口来优化GM（Global Memory）内存访问性能。该CMO接口提供L2缓存管理操作，可以通过预取（Prefetch）将数据从GM提前加载到L2缓存中，从而减少数据访问延迟，提升整体计算性能。当前实现支持现有A2/A3平台以及Ascend950。
+本示例演示了如何使用Shmem的CMO（Cache Maintenance Operation）接口来优化GM（Global Memory）内存访问性能。该CMO接口提供L2缓存管理操作，可以通过预取（Prefetch）将数据从GM提前加载到L2缓存中，从而减少数据访问延迟，提升整体计算性能。当前实现支持现有 Atlas A2系列产品/Atlas A3系列产品以及 Ascend 950PR&950DT系列产品。
 
 ### L2缓存背景知识
 
 昇腾AI处理器采用多级缓存架构，L2缓存是二级缓存，位于AI Core和全局内存（HBM）之间，具有以下特点：
 
-- **容量**：大容量高速缓存（A2/A3 经典值192MB）
+- **容量**：大容量高速缓存（Atlas A2系列产品/Atlas A3系列产品经典值192MB）
 - **访问速度**：缓存命中带宽约为缓存miss带宽的2~4倍
 - **缓存管理**：支持提前将数据加载到缓存，掩盖内存访问延迟
 
@@ -107,7 +107,7 @@ aclshmemx_sdma_quiet(tmp_buff, ub_size, EVENT_ID0);
 
 ### 硬件要求
 
-- 昇腾AI处理器（Atlas 200I A2/A3、Atlas 300T A2/A3、Ascend950等）
+- 昇腾AI处理器（Atlas A2系列产品/Atlas A3系列产品、Ascend 950PR&950DT系列产品等）
 - 架构兼容：aarch64、x86
 
 ### 软件依赖
@@ -116,8 +116,8 @@ aclshmemx_sdma_quiet(tmp_buff, ub_size, EVENT_ID0);
 
 | 平台 | CMO功能CANN版本要求 | toolkit包 | ops包 |
 | --- | --- | --- | --- |
-| A2/A3 | CANN 9.0.0-beta.2及以上 | 9.0.0-beta.2及以上 toolkit包：[社区版资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) | 9.0.0-beta.2及以上 ops包：[社区版资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) |
-| Ascend950 | CANN 9.1.0及以上 | 9.1.0 toolkit 包：[x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-x86_64.run) / [aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-aarch64.run) | 9.1.0 ops包：[950 x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-x86_64.run) / [950 aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-aarch64.run) |
+| Atlas A2系列产品/Atlas A3系列产品 | CANN 9.0.0-beta.2及以上 | 9.0.0-beta.2及以上 toolkit包：[社区版资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) | 9.0.0-beta.2及以上 ops包：[社区版资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0-beta.2) |
+| Ascend 950PR&950DT系列产品 | CANN 9.1.0及以上 | 9.1.0 toolkit 包：[x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-x86_64.run) / [aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-toolkit_9.1.0_linux-aarch64.run) | 9.1.0 ops包：[950 x86_64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-x86_64.run) / [950 aarch64](https://ascend.devcloud.huaweicloud.com/artifactory/cann-run-mirror/software/legacy/20260610120325172/Ascend-cann-950-ops_9.1.0_linux-aarch64.run) |
 
 toolkit包和ops包需要安装到同一目录：
 
@@ -137,9 +137,9 @@ source ${INSTALL_PATH}/ascend-toolkit/set_env.sh
 
 ### 平台支持
 
-Ascend950仅支持CMO功能。
+Ascend 950PR&950DT系列产品仅支持CMO功能。
 
-暂不支持通过SDMA put/get接口使用read/write数据搬运能力。因此，`aclshmemx_sdma_put_nbi`、`aclshmemx_sdma_get_nbi`等SDMA put/get接口不适用于Ascend950及以上平台。
+暂不支持通过SDMA put/get接口使用read/write数据搬运能力。因此，`aclshmemx_sdma_put_nbi`、`aclshmemx_sdma_get_nbi`等SDMA put/get接口不适用于 Ascend 950PR&950DT系列产品及以上平台。
 
 ## 编译步骤
 
@@ -149,9 +149,9 @@ Ascend950仅支持CMO功能。
 
 ```bash
 cd shmem/
-# A2/A3 平台
+# Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples
-# Ascend950 平台
+# Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples
 ```
 

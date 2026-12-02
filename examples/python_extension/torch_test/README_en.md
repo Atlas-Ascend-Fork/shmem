@@ -31,9 +31,9 @@ Run the following commands in the root directory of SHMEM:
 
 ```sh
 # Build example operator cases and their PyTorch extensions.
-# A2/A3 platforms
+# Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -python_example
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -python_example
 source install/set_env.sh
 cd examples/python_extension/torch_test
@@ -64,9 +64,9 @@ To use the memory check tool (msSanitizer), perform the following operations:
 1. **Add build options during the build**:
 
    ```sh
-   # A2/A3 platforms
+   # Atlas A2 products/Atlas A3 products platforms
    bash scripts/build.sh -python_example -mssanitizer
-   # Ascend950 platform
+   # Ascend 950PR&950DT products platform
    bash scripts/build.sh -soc_type Ascend950 -python_example -mssanitizer
    ```
 

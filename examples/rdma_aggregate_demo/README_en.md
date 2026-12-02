@@ -32,7 +32,7 @@ machine verifies the results.
 ## Environment Requirements
 
 A configured RDMA environment, CANN environment, and the corresponding NIC provider are
-required. Before running on the Ascend950 platform, set `IBV_EXTEND_DRIVERS` based on the NIC
+required. Before running on the Ascend 950PR products platform, set `IBV_EXTEND_DRIVERS` based on the NIC
 type:
 
 - XSCALE uses the provider corresponding to the XSCALE NIC.
@@ -46,7 +46,7 @@ For details about RDMA NIC checks and provider configuration, refer to
 Run the following commands in the project root directory:
 
 ```bash
-# A2/A3 IN_DIE
+# Atlas A2 products/Atlas A3 products IN_DIE
 bash scripts/build.sh -enable_rdma -examples
 
 # XSCALE

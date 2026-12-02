@@ -15,14 +15,14 @@ export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 
 Run the build script in the root (`shmem/`) directory:
 
-- A2/A3 platforms:
+- Atlas A2 products/Atlas A3 products platforms:
 
 ```bash
 bash scripts/build.sh
 source install/set_env.sh
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950

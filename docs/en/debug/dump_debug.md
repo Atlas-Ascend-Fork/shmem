@@ -42,13 +42,13 @@ For details about kernel debugging APIs, see [DumpTensor](https://www.hiascend.c
 
 1. Enable the tool's build switch `-enable_ascendc_dump` to enable the Ascend C operator debugging APIs for building the operator sample.
 
-   - A2/A3 platform:
+   - Atlas A2 products/Atlas A3 products platform:
 
    ```sh
    bash scripts/build.sh -enable_ascendc_dump -examples
    ```
 
-   - Ascend950 platform:
+   - Ascend 950PR&950DT products platform:
 
    ```sh
    bash scripts/build.sh -soc_type Ascend950 -enable_ascendc_dump -examples

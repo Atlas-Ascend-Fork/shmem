@@ -14,9 +14,9 @@ Enter the root directory of SHMEM and build the project.
 
 ```shell
 cd shmem
-# A2/A3 platform
+# Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
 ```
 
@@ -30,8 +30,8 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 - `-uttests`: builds all UT cases in the `tests/unittest` directory.
 - `-examples`: builds all cases in the `examples` directory.
 - `-python_example`: provides the PyTorch access capability for some cases in the `examples` directory.
-- `-enable_rdma`: builds and enables RDMA capabilities. The RDMA backend type is configured by default for A2/A3. For Ascend950, you need to use `-rdma_backend` to specify the backend type.
-- `-rdma_backend`: specifies the RDMA backend type (not supported by A2/A3). The value can be `XSCALE` (Yunsilicon NICs) or `HNS_1825` (1825 NICs). This option must be used together with `-enable_rdma`. Otherwise, an error is returned. The parameter sequence is not limited.
+- `-enable_rdma`: builds and enables RDMA capabilities. The RDMA backend type is configured by default for Atlas A2 products/Atlas A3 products. For Ascend 950PR&950DT products, you need to use `-rdma_backend` to specify the backend type.
+- `-rdma_backend`: specifies the RDMA backend type (not supported by Atlas A2 products/Atlas A3 products). The value can be `XSCALE` (Yunsilicon NICs) or `HNS_1825` (1825 NICs). This option must be used together with `-enable_rdma`. Otherwise, an error is returned. The parameter sequence is not limited.
 - `-enable_ascendc_dump`: enables the `AscendC_Dump` mode for debugging the operator kernel code.
 - `-package`: builds the installation package for delivery, and generates the run package and Python wheel at the same time (including the behavior of `-python_extension`)
     * generates the run package `SHMEM\_{version}\_linux-{arch}.run` in the `{project_root}/package/{arch}/` directory.
@@ -43,8 +43,8 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 - `-mssanitizer`: enables the msSanitizer memory detection tool for samples. The script can be executed only after msSanitizer is used to start the task. The AllGather sample running script provides the `tool` option to use the tool. For details about how to use the tool, see [Exception Detection Tool (msSanitizer, MindStudio Sanitizer)](https://www.hiascend.com/document/detail/en/canncommercial/850/devaids/optool/atlasopdev_16_0039.html). Note: If this option is enabled, ensure that the msSanitizer tool is used to start the operator. If other methods are used to start the operator, there may be unknown errors.
 - `-soc_type`: If the SoC is Ascend 950, add the `-soc_type Ascend950` parameter. You can run the `npu-smi info` command to view the parameter. For other SoCs, you do not need to add this parameter.
 - `-enable_simt`: enables the SIMT programming mode.
-- `-enable_relay`: builds and enables the UDMA relay (detour) capability. Relay is built on top of UDMA, which is available only on Ascend 950, so this option **must be used together with `-soc_type Ascend950`**. It is also allowed in multi-SOC wheel/package builds (`-python_extension` / `-package` / `-full`), where relay is applied only to the 950 backend. For details, see [Relay Parameters](#relay-parameters) below.
-- `-multi_link`: supplies automatic multi-link defaults for direct Ascend950 UDMA. This build option is not recommended; prefer `aclshmemx_set_qp_net_layer`. A2/A3 builds warn and ignore it. See [Multi-link Parameters](#multi-link-parameters).
+- `-enable_relay`: builds and enables the UDMA relay (detour) capability. Relay is built on top of UDMA, which is available only on Ascend 950PR&950DT products, so this option **must be used together with `-soc_type Ascend950`**. It is also allowed in multi-SOC wheel/package builds (`-python_extension` / `-package` / `-full`), where relay is applied only to the 950 backend. For details, see [Relay Parameters](#relay-parameters) below.
+- `-multi_link`: supplies automatic multi-link defaults for direct Ascend 950PR&950DT products UDMA. This build option is not recommended; prefer `aclshmemx_set_qp_net_layer`. Atlas A2 products/Atlas A3 products builds warn and ignore it. See [Multi-link Parameters](#multi-link-parameters).
 - `-clean`: removes the existing `build` directory before building to prevent CMake cache and previous build artifacts from affecting the current configuration.
 - `-full`: compiles the package, Python extension, UT tests, and examples. The SHMEM automatic compilation script automatically downloads the dependency libraries, compiles the project and UT test cases, and packages the libraries.
 
@@ -52,9 +52,9 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 
 To use the RDMA function, enable the `-enable_rdma` parameter during build. Then, configure the backend based on the server type and NIC type.
 
-- A2/A3 platform
+- Atlas A2 products/Atlas A3 products platform
   - Only the `-enable_rdma` parameter is required. No additional parameter is required. The backend uses the default configuration.
-- Ascend950 platform
+- Ascend 950PR&950DT products platform
   - Use the `-enable_rdma` parameter.
   - Explicitly specify `-soc_type Ascend950`.
   - Specify the `-rdma_backend` parameter. Otherwise, the build script will report an error.
@@ -68,19 +68,19 @@ To use the RDMA function, enable the `-enable_rdma` parameter during build. Then
 **Valid command examples**:
 
 ```shell
-# Enabling RDMA on the Ascend950 platform and specifying XSCALE as the backend (parameter sequence example 1)
+# Enabling RDMA on the Ascend 950PR&950DT products platform and specifying XSCALE as the backend (parameter sequence example 1)
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend XSCALE
 
-# Enabling RDMA on the Ascend950 platform with an HNS_1825 NIC
+# Enabling RDMA on the Ascend 950PR&950DT products platform with an HNS_1825 NIC
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825
 
-# Enabling RDMA on the Ascend950 platform and specifying XSCALE as the backend (parameter sequence example 2)
+# Enabling RDMA on the Ascend 950PR&950DT products platform and specifying XSCALE as the backend (parameter sequence example 2)
 bash scripts/build.sh -enable_rdma -soc_type Ascend950 -rdma_backend XSCALE
 
-# Enabling RDMA on the Ascend950 platform and specifying XSCALE as the backend (parameter sequence example 3)
+# Enabling RDMA on the Ascend 950PR&950DT products platform and specifying XSCALE as the backend (parameter sequence example 3)
 bash scripts/build.sh -rdma_backend XSCALE -enable_rdma -soc_type Ascend950
 
-# Enabling RDMA on A2/A3 (backend not specified)
+# Enabling RDMA on Atlas A2 products/Atlas A3 products (backend not specified)
 bash scripts/build.sh -enable_rdma
 ```
 
@@ -91,7 +91,7 @@ bash scripts/build.sh -enable_rdma
 bash scripts/build.sh -soc_type Ascend950 -rdma_backend XSCALE
 # Error message: "Error: -rdma_backend requires -enable_rdma to be specified."
 
-# Error: -rdma_backend is used on a non-Ascend950 platform.
+# Error: -rdma_backend is used on a non-Ascend 950PR&950DT products platform.
 bash scripts/build.sh -enable_rdma -rdma_backend XSCALE
 # Error message: "Error: -rdma_backend can only be specified when SOC_TYPE is Ascend950."
 ```
@@ -99,8 +99,8 @@ bash scripts/build.sh -enable_rdma -rdma_backend XSCALE
 **RDMA backend types**:
 
 The `-rdma_backend` parameter supports the following backend types:
-- `XSCALE`: Yunsilicon NIC (supported only by Ascend 950)
-- `HNS_1825`: 1825 NIC (supported only by Ascend 950)
+- `XSCALE`: Yunsilicon NIC (supported only by Ascend 950PR&950DT products)
+- `HNS_1825`: 1825 NIC (supported only by Ascend 950PR&950DT products)
 
 **⚠️ Important**:
 
@@ -118,7 +118,7 @@ The `-rdma_backend` parameter supports the following backend types:
 
 ### Relay Parameters
 
-The relay (detour) capability allows communication traffic to be forwarded through other PEs in addition to the direct path, improving bandwidth utilization for specific topologies (for example, the tailcut mode of the `tp_allreduce_udma` sample). Relay is built on top of the UDMA transport, which is available only on Ascend 950. Therefore, the platform dependency must be satisfied when `-enable_relay` is used.
+The relay (detour) capability allows communication traffic to be forwarded through other PEs in addition to the direct path, improving bandwidth utilization for specific topologies (for example, the tailcut mode of the `tp_allreduce_udma` sample). Relay is built on top of the UDMA transport, which is available only on Ascend 950PR&950DT products. Therefore, the platform dependency must be satisfied when `-enable_relay` is used.
 
 When `-enable_relay` is enabled, CMake automatically adds the `ACLSHMEM_RELAY_SUPPORT` compilation macro. You do not need to define it manually.
 
@@ -131,7 +131,7 @@ When `-enable_relay` is enabled, CMake automatically adds the `ACLSHMEM_RELAY_SU
 **Valid command examples**:
 
 ```shell
-# Build examples and enable relay on the Ascend950 platform
+# Build examples and enable relay on the Ascend 950PR&950DT products platform
 bash scripts/build.sh -examples -soc_type Ascend950 -enable_relay
 
 # The reversed parameter sequence is also valid
@@ -144,7 +144,7 @@ bash scripts/build.sh -python_extension -enable_relay
 **Invalid command examples**:
 
 ```shell
-# Error: -enable_relay is used on a non-Ascend950 platform (-soc_type Ascend950 not specified).
+# Error: -enable_relay is used on a non-Ascend 950PR&950DT products platform (-soc_type Ascend950 not specified).
 bash scripts/build.sh -examples -enable_relay
 # Error message: "Error: -enable_relay requires UDMA support, which is only enabled for Ascend950."
 ```
@@ -153,7 +153,7 @@ bash scripts/build.sh -examples -enable_relay
 
 ### Multi-link Parameters
 
-Direct UDMA on Ascend950 supports selecting network-layer routes for individual QPs. Before initialization,
+Direct UDMA on Ascend 950PR&950DT products supports selecting network-layer routes for individual QPs. Before initialization,
 configure the QP count with `aclshmemx_set_qp_num`, then use `aclshmemx_set_qp_net_layer` to select layers for the
 application. Supported layers are 0 (MESH) and 1 (CLOS); available routes depend on runtime rootinfo and topology.
 Explicit policies apply to peers in the same layer-0 network instance. Cross-instance peers use reachable CLOS routes.
@@ -168,10 +168,10 @@ so the same package can serve different application scenarios.
 
 **Dependencies and limitations**:
 
-- `-multi_link` takes effect only on the Ascend950 backend. The 910 backend shared by A2/A3 warns and ignores this
-  option, then continues building. This also applies to the 910 backend in a multi-SOC wheel; the 950 backends retain
+- `-multi_link` takes effect only on the Ascend 950PR&950DT products backend. The Atlas training series products backend shared by Atlas A2 products/Atlas A3 products warns and ignores this
+  option, then continues building. This also applies to the Atlas training series products backend in a multi-SOC wheel; the 950 backends retain
   the requested automatic defaults.
-- Explicit layer selection and automatic multi-link defaults require direct Ascend950 UDMA. On Ascend950,
+- Explicit layer selection and automatic multi-link defaults require direct Ascend 950PR&950DT products UDMA. On Ascend 950PR&950DT products,
   `-multi_link` **cannot** be used with `-enable_relay`.
 - Multi-link does not depend on `-enable_rdma` or `-rdma_backend`; those options configure the RoCE/RDMA backend.
 - A multi-link build still requires available UDMA channels and rootinfo/topology at runtime. A successful build does

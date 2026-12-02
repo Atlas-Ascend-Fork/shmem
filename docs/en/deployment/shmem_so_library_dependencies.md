@@ -69,9 +69,9 @@ The output directory of `build.sh` must be `install/`. Do not use the historical
 Linux commands (CentOS/Ubuntu):
 ```bash
 # Run the command in the root directory.
-# For the A2/A3 platform
+# For the Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
-# For the Ascend950 platform
+# For the Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
 
 # Product check
@@ -124,9 +124,9 @@ cp -f ${BUILD_DIR}/lib/*.so "${INSTALL_LIB_DIR}/"
 ### 1.5.3 Command Execution After Adjustment
 Linux commands (CentOS/Ubuntu):
 ```bash
-# For the A2/A3 platform
+# For the Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
-# For the Ascend950 platform
+# For the Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
 ls -l install/lib/
 ```
@@ -195,9 +195,9 @@ Solution:
 - Delete the old directory and perform the build again.
 ```bash
 rm -rf build output install
-# For the A2/A3 platform
+# For the Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
-# For the Ascend950 platform
+# For the Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
 ```
 

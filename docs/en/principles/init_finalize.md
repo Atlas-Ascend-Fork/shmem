@@ -99,7 +99,7 @@ The same `instance_id` cannot be initialized repeatedly: after `setup_heap` sets
 
 | Interface | Description |
 |------|------|
-| `util_get_ffts_config` / `util_set_ffts_config` | The FFTS base address inside A2/A3 operators; calling it is optional on the 950 (Section 3.3.7.4). |
+| `util_get_ffts_config` / `util_set_ffts_config` | The FFTS base address inside Atlas A2 products/Atlas A3 products operators; calling it is optional on Ascend 950PR&950DT products (Section 3.3.7.4). |
 
 ### Optional Configuration Before Initialization
 
@@ -323,8 +323,8 @@ For details, see [team.md](team.md).
 
 | Platform | Behavior |
 |------|------|
-| A2/A3 | Call `rtGetC2cCtrlAddr` during init; the operator entry calls `util_set_ffts_config(util_get_ffts_config())` |
-| Ascend950 | Does not define `FFTS_CONFIG`; the barrier is completed by the team synchronization pool |
+| Atlas A2 products/Atlas A3 products | Call `rtGetC2cCtrlAddr` during init; the operator entry calls `util_set_ffts_config(util_get_ffts_config())` |
+| Ascend 950PR&950DT products | Does not define `FFTS_CONFIG`; the barrier is completed by the team synchronization pool |
 
 ![image](../../zh/principles/images/initialization/sync_management_initialization.png)
 
@@ -427,4 +427,4 @@ When `init_manager == nullptr`, directly clear the flags and destroy the instanc
 | Abnormal RMA addresses | All ranks call `malloc`/`free` in the same order with the same sizes (see `malloc.png`) |
 | Only rank 0 calls init | Every PE must call `aclshmemx_init_attr` |
 | Port conflicts between multiple instances | `SHMEM_INSTANCE_PORT_RANGE`, set the template port to **0** |
-| A2/A3 barrier exceptions | Call `util_set_ffts_config(util_get_ffts_config())` at the operator entry |
+| Atlas A2 products/Atlas A3 products barrier exceptions | Call `util_set_ffts_config(util_get_ffts_config())` at the operator entry |

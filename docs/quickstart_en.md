@@ -59,12 +59,12 @@ source ${install_path}/ascend-toolkit/set_env.sh
 
 | Driver and Firmware | CANN Version | D2D | D2H/H2D | D2rH/rH2D | Other Dependencies |
 | --- | --- | --- | --- | --- | --- |
-| Ascend HDK 25.5.6 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (CMO only on Ascend950)<br>UDMA (Ascend950 only) | MTE<br>SDMA (A3 only) | MTE (A3 only)<br>SDMA (A3 only) | To enable UDMA, RDMA, or SDMA on Ascend950, download the corresponding toolkit and Ascend HDK packages<br> To enable SDMA, additionally install the [ops package](https://www.hiascend.com/developer/download/community/result?module=cann) that matches the toolkit version and device |
-| Ascend HDK 25.5.1 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA (A2/A3 only) | MTE<br>SDMA (A3 only) | MTE (A3 only)<br>SDMA (A3 only) | To enable SDMA, download the [ops package](https://www.hiascend.com/developer/download/community/result?module=cann) that matches the toolkit version and device type |
-| Ascend HDK 25.5.1 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE (A3 only) | MTE (A3 only) | To enable A3 D2rH/rH2D: LingQu Computing Network [version 1.5.0](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>Upgrade guide: [Installation Guide](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
+| Ascend HDK 25.5.6 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (CMO only on Ascend 950PR&950DT products)<br>UDMA (Ascend 950PR&950DT products only) | MTE<br>SDMA (Atlas A3 products only) | MTE (Atlas A3 products only)<br>SDMA (Atlas A3 products only) | To enable UDMA, RDMA, or SDMA on Ascend 950PR&950DT products, download the corresponding toolkit and Ascend HDK packages<br> To enable SDMA, additionally install the [ops package](https://www.hiascend.com/developer/download/community/result?module=cann) that matches the toolkit version and device |
+| Ascend HDK 25.5.1 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA (Atlas A2 products/Atlas A3 products only) | MTE<br>SDMA (Atlas A3 products only) | MTE (Atlas A3 products only)<br>SDMA (Atlas A3 products only) | To enable SDMA, download the [ops package](https://www.hiascend.com/developer/download/community/result?module=cann) that matches the toolkit version and device type |
+| Ascend HDK 25.5.1 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE (Atlas A3 products only) | MTE (Atlas A3 products only) | To enable Atlas A3 products D2rH/rH2D: LingQu Computing Network [version 1.5.0](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>Upgrade guide: [Installation Guide](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
 | Ascend HDK 25.2.3 or later<br>[HDK resources](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.3.RC1 or later<br>[CANN resources](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA |  |  | |
 
-When SHMEM uses RDMA on Atlas A2 and A3 products, it calls HCCP APIs. Therefore, the compatibility with CANN T versions is described separately here. The currently compatible CANN T versions are `8.2.T101`, `8.3.T101`, `8.5.T101`, `9.0.T101`, `9.1.T101`, and `9.2.T101`.
+When SHMEM uses RDMA on Atlas A2 products/Atlas A3 products, it calls HCCP APIs. Therefore, the compatibility with CANN T versions is described separately here. The currently compatible CANN T versions are `8.2.T101`, `8.3.T101`, `8.5.T101`, `9.0.T101`, `9.1.T101`, and `9.2.T101`.
 
 #### 4.3.2 Installing the CANN Packages
 
@@ -80,8 +80,8 @@ The ops package file names corresponding to each SoC are as follows (using CANN 
 
 | SoC Version | Remarks | ops Package File Name |
 |----------|------|-------------|
-| Ascend 910B | 910b | `Ascend-cann-910b-ops_9.0.0_linux-x86_64.run` |
-| A3 | - | `Ascend-cann-A3-ops_9.0.0_linux-x86_64.run` |
+| Atlas A2 products | 910b | `Ascend-cann-910b-ops_9.0.0_linux-x86_64.run` |
+| Atlas A3 products | - | `Ascend-cann-A3-ops_9.0.0_linux-x86_64.run` |
 | Ascend 950PR&950DT products | 950 | `Ascend-cann-950-ops_9.0.0_linux-x86_64.run` |
 
 Install the toolkit package
@@ -126,7 +126,7 @@ source ${install_path}/ascend-toolkit/set_env.sh
 | Python dependencies | Build scripts, Python examples, and tests | `requirements.txt` and `requirements-examples.txt` | Prepare pip wheels in advance or use the internal PyPI source |
 | TorchNPU | Installation and running of the Python wheel; constructing NPU tensors from SHMEM memory | Install `torch-npu` according to the official matching relationship | Download the wheel that matches CANN, Python, and the CPU architecture in advance |
 | googletest v1.14.x | Unit test build with `-uttests` | Automatically pulled from GitCode by `scripts/build.sh` | Pre-place the package in `3rdparty/googletest` |
-| nlohmann/json v3.11.3 | Build dependency on the Ascend950 platform | Automatically pulled from GitCode by `scripts/build.sh -soc_type Ascend950` | Pre-place the package in `3rdparty/json` |
+| nlohmann/json v3.11.3 | Build dependency on the Ascend 950PR&950DT products platform | Automatically pulled from GitCode by `scripts/build.sh -soc_type Ascend950` | Pre-place the package in `3rdparty/json` |
 
 ### 4.5 Installing the `Pytorch` Framework and the `TorchNPU` Plugin
 
@@ -178,7 +178,7 @@ python3 -m pip install -r requirements-examples.txt
 Based on the build options, `scripts/build.sh` automatically prepares some third-party source code dependencies:
 
 - `googletest v1.14.x`: Automatically pulled and installed to `3rdparty/googletest` when you run `bash scripts/build.sh -uttests`. It is used for gtest/gmock unit tests.
-- `nlohmann/json v3.11.3`: Automatically pulled to `3rdparty/json` when you run `bash scripts/build.sh -soc_type Ascend950`. It is a build dependency related to the Ascend950 platform (such as UDMA/RDMA paths).
+- `nlohmann/json v3.11.3`: Automatically pulled to `3rdparty/json` when you run `bash scripts/build.sh -soc_type Ascend950`. It is a build dependency related to the Ascend 950PR&950DT products platform (such as UDMA/RDMA paths).
 
 If the build environment cannot access GitCode, prepare the dependency directories in an environment with Internet access in advance, and copy them to `3rdparty/` in the repository root directory:
 
@@ -204,7 +204,7 @@ This repository currently does not maintain an independent Dockerfile. It is rec
 
 ### 5.1 Installation Methods
 
-This section applies to A2/A3 and Ascend950. Before installation, complete [Environment Preparation](#4-environment-preparation), load the CANN environment variables, and run `npu-smi info` to confirm that the devices are visible.
+This section applies to Atlas A2 products/Atlas A3 products and Ascend 950PR&950DT products. Before installation, complete [Environment Preparation](#4-environment-preparation), load the CANN environment variables, and run `npu-smi info` to confirm that the devices are visible.
 
 Select an installation method based on the usage scenario:
 
@@ -222,9 +222,9 @@ git clone https://gitcode.com/cann/shmem.git
 cd shmem
 
 # Compile the core library (xDMA capability, examples, and tests are not included by default)
-# A2/A3 platform
+# Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
 
 # Configure environment variables
@@ -240,8 +240,8 @@ The default build does not include xDMA capability. For the build parameters and
 
 How to obtain:
 
-- A2/A3 platform: `bash scripts/build.sh -package`
-- Ascend950 platform: `bash scripts/build.sh -soc_type Ascend950 -package`
+- Atlas A2 products/Atlas A3 products platform: `bash scripts/build.sh -package`
+- Ascend 950PR&950DT products platform: `bash scripts/build.sh -soc_type Ascend950 -package`
 
 Build artifacts are located in `package/$(uname -m)/`:
 
@@ -310,7 +310,7 @@ The `--no-deps` option in the local wheel installation command skips dependency 
 
 `--extra-index-url` makes pip merge all candidate versions from the two sources. It does not ensure that a package with the same name is downloaded preferentially from `--index-url`. To avoid dependency confusion and the automatic selection of the latest TorchNPU version that does not match CANN, it is recommended that in a production environment you first install the matched `torch-npu` by following the official TorchNPU documentation, and then install `cann-shmem` using only the Ascend private source.
 
-The Python wheel contains both the 910 backend for A2/A3 and the 950 backend for Ascend950, and the backend is automatically selected at run time. After installation, run:
+The Python wheel contains both the 910 backend for Atlas A2 products/Atlas A3 products and the 950 backend for Ascend 950PR&950DT products, and the backend is automatically selected at run time. After installation, run:
 
 ```bash
 shmem-config --version
@@ -321,7 +321,7 @@ shmem-config --diagnose
 The pass criteria are as follows:
 
 - In the `--diagnose` output, `native_load.ok` is `true`, and `degraded` is `false`.
-- The `--backend` output is `910` on A2/A3 and `950` on Ascend950.
+- The `--backend` output is `910` on Atlas A2 products/Atlas A3 products and `950` on Ascend 950PR&950DT products.
 - The `--diagnose` output is valid JSON, `backend_artifacts.complete` is `true`, and `multi_so_conflict.detected` is `false`.
 
 After building the wheel from the source code, you can also run the complete smoke test script:
@@ -348,13 +348,13 @@ Use `allgather` as an example to verify the core functions:
 
 1. Compile the code in the shmem/ directory:
 
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
 ```sh
 bash scripts/build.sh -examples
 ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -examples
@@ -381,13 +381,13 @@ For more details about the parameters, see `examples/allgather/README_en.md`. Fo
 
 Compile the code in the source shmem/ directory:
 
-- A2/A3 platform:
+- Atlas A2 products/Atlas A3 products platform:
 
    ```sh
    bash scripts/build.sh -examples -debug
    ```
 
-- Ascend950 platform:
+- Ascend 950PR&950DT products platform:
 
    ```sh
    bash scripts/build.sh -soc_type Ascend950 -examples -debug
@@ -482,9 +482,9 @@ Tests and samples are divided into the compilation phase and the running phase. 
 
 ```bash
 # Compile and run unit tests
-# A2/A3 platform
+# Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh -uttests
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -uttests
 bash scripts/run.sh
 ```
@@ -501,9 +501,9 @@ For details about the parameters, see the "run.sh Script Usage" section in the [
 ### 8.2 Compiling and Running Samples
 
 ```bash
-# A2/A3 platform
+# Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh -examples
-# Ascend950 platform
+# Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples
 bash scripts/run_examples.sh
 ```

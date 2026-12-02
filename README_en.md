@@ -15,7 +15,7 @@ English | <a href="./README.md">简体中文</a>
 🚀 [November 2026] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) is now available.
 
    - Updated team and global synchronization on the host and device, including host APIs that enqueue synchronization on a stream.
-   - Extended UDMA put-with-signal on Ascend 950PR/950DT. In direct mode, a SIMT warp or block can issue put/get and quiet on a specific QP.
+   - Extended UDMA put-with-signal on Ascend 950PR&950DT products. In direct mode, a SIMT warp or block can issue put/get and quiet on a specific QP.
    - HNS_1825 RDMA supports multi-QP batching and hardware atomics.
 
 > Before upgrading, check the [v1.8.0 release notes](https://gitcode.com/cann/shmem/releases/v1.8.0) for communication completion rules, the device barrier return type, and HNS_1825 driver requirements.
@@ -69,7 +69,7 @@ source /usr/local/Ascend/shmem/latest/set_env.sh
 ```bash
 git clone https://gitcode.com/cann/shmem.git
 cd shmem
-bash scripts/build.sh             # A2/A3 platforms
+bash scripts/build.sh             # Atlas A2 products/Atlas A3 products platforms
 # bash scripts/build.sh -soc_type Ascend950  # Ascend 950PR&950DT products platform
 # Optional: limit build parallelism via the standard CMake environment variable
 # CMAKE_BUILD_PARALLEL_LEVEL=16 bash scripts/build.sh
@@ -235,7 +235,7 @@ A: Dependency checks and build verification can be performed, but `scripts/run.s
 
 **Q9: Do I still need to prepare /etc/hccl_rootinfo.json for RDMA scenarios?**
 
-A: On Ascend950, HNS_1825 first uses driver affinity and sysfs discovery to select a RoCE address, then tries the topologyd XML if discovery cannot supply one. XSCALE cards use PCIe matching through `host_rdma`. Both runtime paths can omit `/etc/hccl_rootinfo.json` when they obtain usable topology and the required RoCE address. Otherwise, the runtime tries the file, which must be parseable and contain a usable address for the current device and required address family. The `root_info_generate` command generates and prints topology information. For details, see [RoCE NIC Matching Mechanism](docs/en/tools/root_info_generate_user_guide.md#roce-nic-matching-mechanism).
+A: On Ascend 950PR&950DT products, HNS_1825 first uses driver affinity and sysfs discovery to select a RoCE address, then tries the topologyd XML if discovery cannot supply one. XSCALE cards use PCIe matching through `host_rdma`. Both runtime paths can omit `/etc/hccl_rootinfo.json` when they obtain usable topology and the required RoCE address. Otherwise, the runtime tries the file, which must be parseable and contain a usable address for the current device and required address family. The `root_info_generate` command generates and prints topology information. For details, see [RoCE NIC Matching Mechanism](docs/en/tools/root_info_generate_user_guide.md#roce-nic-matching-mechanism).
 
 > For more troubleshooting information, see [Troubleshooting](docs/en/debug/Troubleshooting_FAQs.md).
 
