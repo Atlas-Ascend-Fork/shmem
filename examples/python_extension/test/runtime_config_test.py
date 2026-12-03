@@ -2,8 +2,10 @@
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
 # This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
-# You should have received a copy of the License with this program. If not, please write to Huawei Technologies
-# Co., Ltd., 41 Beihang Road, Shunyi District, Beijing 101100, People's Republic of China.
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 """Python regression tests for InitAttr.runtime_config."""
 import os
@@ -16,17 +18,17 @@ import shmem as ash
 
 G_IP_PORT = "tcp://127.0.0.1:8669"
 LOCAL_MEM_SIZE = 1024 * 1024 * 1024
-INIT_ATTR_VERSION = (2 << 16) + 184
+INIT_ATTR_VERSION = (3 << 16) + 512
 
 
 def run_runtime_config_tests():
     pe = dist.get_rank()
 
     # Export checks: the package must expose the new bindings.
-    if not hasattr(ash, "RuntimeConfig") or not hasattr(ash, "ConfigState"):
-        raise ValueError("[ERROR] RuntimeConfig/ConfigState are not exported")
+    if not all(hasattr(ash, name) for name in ("RuntimeConfig", "TimeoutConfig", "ConfigState")):
+        raise ValueError("[ERROR] RuntimeConfig/TimeoutConfig/ConfigState are not exported")
 
-    # A fresh InitAttr value-initializes with the format-2 version and a DEFAULT runtime_config
+    # A fresh InitAttr value-initializes with the format-3 version and a DEFAULT runtime_config
     # (regression for the OptionalAttr/init plumbing carrying the header defaults).
     attributes = ash.InitAttr()
     if attributes.option_attr.version != INIT_ATTR_VERSION:
@@ -36,6 +38,26 @@ def run_runtime_config_tests():
         )
     if attributes.runtime_config.udma_shared_jetty != ash.ConfigState.DEFAULT:
         raise ValueError("[ERROR] InitAttr.runtime_config.udma_shared_jetty is not DEFAULT")
+
+    if attributes.timeout_config.struct_size != 64 or ash.TimeoutConfig().struct_size != 64:
+        raise ValueError("[ERROR] TimeoutConfig.struct_size is not initialized")
+    attributes.timeout_config = ash.TimeoutConfig()
+    if attributes.timeout_config.sync_timeout_us != 0:
+        raise ValueError("[ERROR] InitAttr.timeout_config.sync_timeout_us is not unspecified")
+    for value in (0, 1, (1 << 32) - 1):
+        attributes.timeout_config.sync_timeout_us = value
+        if attributes.timeout_config.sync_timeout_us != value:
+            raise ValueError("[ERROR] sync_timeout_us boundary write did not persist")
+    for invalid in (-1, 1 << 32):
+        try:
+            attributes.timeout_config.sync_timeout_us = invalid
+        except (TypeError, OverflowError):
+            pass
+        else:
+            raise ValueError("[ERROR] sync_timeout_us accepted a value outside uint32")
+    attributes.timeout_config.sync_timeout_us = 5000000
+    if attributes.timeout_config.sync_timeout_us != 5000000:
+        raise ValueError("[ERROR] sync_timeout_us write did not persist")
 
     # A standalone OptionalAttr carries the same version (regression for the
     # uninitialized-version fix in its constructor).
@@ -58,6 +80,7 @@ def run_runtime_config_tests():
     attributes.ip_port = G_IP_PORT
     attributes.option_attr.data_op_engine_type = ash.OpEngineType.MTE
     attributes.runtime_config.udma_shared_jetty = ash.ConfigState.DISABLED
+    attributes.timeout_config.sync_timeout_us = 5000000
     ret = ash.aclshmem_init(attributes)
     if ret != 0:
         raise ValueError(f"[ERROR] aclshmem_init failed: {ret}")

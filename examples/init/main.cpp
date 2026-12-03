@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 1.0 (the "License").
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
@@ -16,12 +16,14 @@
 #include <acl/acl.h>
 #include "shmem.h"
 
-#if defined(RUN_WITH_UNIQUEID) || defined(RUN_WITH_UNIQUEID_MULTI_INSTANCE) || defined(RUN_WITH_MPI) || defined(RUN_UNIQUEID_WITH_DEFAULT) || defined(STRESS_LOOP_COUNT)
+#if defined(RUN_WITH_UNIQUEID) || defined(RUN_WITH_UNIQUEID_MULTI_INSTANCE) || defined(RUN_WITH_MPI) || \
+    defined(RUN_UNIQUEID_WITH_DEFAULT) || defined(STRESS_LOOP_COUNT)
 #include <mpi.h>
 #endif
 
 #ifdef RUN_WITH_UNIQUEID
-int run_main(int argc, char* argv[]) {
+int run_main(int argc, char* argv[])
+{
     if (argc < 1) {
         std::cerr << "Usage: " << argv[0] << " <pe> <pe_size>" << std::endl;
         return 1;
@@ -33,23 +35,21 @@ int run_main(int argc, char* argv[]) {
     MPI_Comm_rank(MPI_COMM_WORLD, &pe);
     MPI_Comm_size(MPI_COMM_WORLD, &pe_size);
     int status = ACLSHMEM_SUCCESS;
-    
+
     aclInit(nullptr);
     int device_id = pe % g_npu;
     aclrtSetDevice(device_id);
-    
+
     aclshmemx_init_attr_t attributes;
     aclshmemx_uniqueid_t uid = ACLSHMEM_UNIQUEID_INITIALIZER;
-    
+
     int64_t local_mem_size = 1024 * 1024 * 1024;
     if (pe == 0) {
         status = aclshmemx_get_uniqueid(&uid);
     }
 
     MPI_Bcast(&uid, sizeof(aclshmemx_uniqueid_t), MPI_UINT8_T, 0, MPI_COMM_WORLD);
-    status = aclshmemx_set_attr_uniqueid_args(pe, pe_size, 
-                                                local_mem_size, 
-                                                &uid, &attributes);
+    status = aclshmemx_set_attr_uniqueid_args(pe, pe_size, local_mem_size, &uid, &attributes);
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attributes);
 
     if (status != ACLSHMEM_SUCCESS) {
@@ -76,7 +76,8 @@ int run_main(int argc, char* argv[]) {
 #endif
 
 #ifdef RUN_UNIQUEID_WITH_DEFAULT
-int run_main(int argc, char* argv[]) {
+int run_main(int argc, char* argv[])
+{
     if (argc < 1) {
         std::cerr << "Usage: " << argv[0] << " <pe> <pe_size>" << std::endl;
         return 1;
@@ -88,23 +89,21 @@ int run_main(int argc, char* argv[]) {
     MPI_Comm_rank(MPI_COMM_WORLD, &pe);
     MPI_Comm_size(MPI_COMM_WORLD, &pe_size);
     int status = ACLSHMEM_SUCCESS;
-    
+
     aclInit(nullptr);
     int device_id = pe % g_npu;
     aclrtSetDevice(device_id);
-    
+
     aclshmemx_init_attr_t attributes;
     aclshmemx_uniqueid_t uid = ACLSHMEM_UNIQUEID_INITIALIZER;
-    
+
     int64_t local_mem_size = 1024 * 1024 * 1024;
     if (pe == 0) {
         status = aclshmemx_get_uniqueid(&uid);
     }
 
     MPI_Bcast(&uid, sizeof(aclshmemx_uniqueid_t), MPI_UINT8_T, 0, MPI_COMM_WORLD);
-    status = aclshmemx_set_attr_uniqueid_args(pe, pe_size, 
-                                                local_mem_size, 
-                                                &uid, &attributes);
+    status = aclshmemx_set_attr_uniqueid_args(pe, pe_size, local_mem_size, &uid, &attributes);
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
 
     if (status != ACLSHMEM_SUCCESS) {
@@ -131,7 +130,8 @@ int run_main(int argc, char* argv[]) {
 #endif
 
 #ifdef RUN_WITH_UNIQUEID_MULTI_INSTANCE
-int uid_multi_instance_create(int pe_id, std::vector<int> &dev_list, uint64_t instance_id) {
+int uid_multi_instance_create(int pe_id, std::vector<int>& dev_list, uint64_t instance_id)
+{
     int status = 0;
 
     // Create MPI SubGroup
@@ -139,7 +139,7 @@ int uid_multi_instance_create(int pe_id, std::vector<int> &dev_list, uint64_t in
     if (std::find(dev_list.begin(), dev_list.end(), pe_id) != dev_list.end()) {
         color = 1;
     } else {
-        color = MPI_UNDEFINED;  // Won't be in Any SubGroup
+        color = MPI_UNDEFINED; // Won't be in Any SubGroup
     }
 
     MPI_Comm split_comm;
@@ -160,11 +160,9 @@ int uid_multi_instance_create(int pe_id, std::vector<int> &dev_list, uint64_t in
 
         MPI_Bcast(&uid, sizeof(aclshmemx_uniqueid_t), MPI_UINT8_T, 0, split_comm);
         attr.instance_id = instance_id;
-        status = aclshmemx_set_attr_uniqueid_args(
-            local_pe_id, pe_size, local_mem_size, &uid, &attr);
+        status = aclshmemx_set_attr_uniqueid_args(local_pe_id, pe_size, local_mem_size, &uid, &attr);
 
-        status = aclshmemx_init_attr(
-            ACLSHMEMX_INIT_WITH_UNIQUEID, &attr);
+        status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr);
 
         if (status != ACLSHMEM_SUCCESS) {
             std::cout << "[ERROR] pe " << pe_id << ": create instance " << instance_id << " failed!" << std::endl;
@@ -173,7 +171,7 @@ int uid_multi_instance_create(int pe_id, std::vector<int> &dev_list, uint64_t in
 #ifdef STRESS_LOOP_COUNT
         // Suppress per-iteration log in stress mode
 #else
-        std::cout << "pe " << pe_id << ": shmem create instance "<< instance_id << " init SUCCESS" << std::endl;
+        std::cout << "pe " << pe_id << ": shmem create instance " << instance_id << " init SUCCESS" << std::endl;
 #endif
     }
 
@@ -183,11 +181,12 @@ int uid_multi_instance_create(int pe_id, std::vector<int> &dev_list, uint64_t in
     } else {
         // Do nothing
     }
-    
+
     return 0;
 }
 
-int uid_multi_instance_destroy(int pe_id, std::vector<int> &dev_list, uint64_t instance_id) {
+int uid_multi_instance_destroy(int pe_id, std::vector<int>& dev_list, uint64_t instance_id)
+{
     int status = 0;
     if (std::find(dev_list.begin(), dev_list.end(), pe_id) != dev_list.end()) {
         status = aclshmemx_finalize(instance_id);
@@ -195,14 +194,15 @@ int uid_multi_instance_destroy(int pe_id, std::vector<int> &dev_list, uint64_t i
 #ifdef STRESS_LOOP_COUNT
             // Suppress per-iteration log in stress mode
 #else
-            std::cout << "pe " << pe_id << ": shmem finalize instance "<< instance_id << " init SUCCESS" << std::endl;
+            std::cout << "pe " << pe_id << ": shmem finalize instance " << instance_id << " init SUCCESS" << std::endl;
 #endif
         }
     }
     return status;
 }
 
-int run_main(int argc, char* argv[]) {
+int run_main(int argc, char* argv[])
+{
     if (argc < 1) {
         std::cerr << "Usage: " << argv[0] << " <pe> <pe_size>" << std::endl;
         return 1;
@@ -214,7 +214,7 @@ int run_main(int argc, char* argv[]) {
     MPI_Comm_rank(MPI_COMM_WORLD, &pe);
     MPI_Comm_size(MPI_COMM_WORLD, &pe_size);
     int status = ACLSHMEM_SUCCESS;
-    
+
     aclInit(nullptr);
     int device_id = pe % g_npu;
     aclrtSetDevice(device_id);
@@ -224,16 +224,16 @@ int run_main(int argc, char* argv[]) {
     for (int iter = 0; iter < STRESS_LOOP_COUNT; ++iter) {
 #endif
 
-    uint64_t inst1_id = 1;
-    std::vector<int> inst1_devices = {0, 1, 2, 3};
-    status = uid_multi_instance_create(pe, inst1_devices, inst1_id);
+        uint64_t inst1_id = 1;
+        std::vector<int> inst1_devices = {0, 1, 2, 3};
+        status = uid_multi_instance_create(pe, inst1_devices, inst1_id);
 
-    uint64_t inst2_id = 2;
-    std::vector<int> inst2_devices = {0, 2};
-    status = uid_multi_instance_create(pe, inst2_devices, inst2_id);
-    status = uid_multi_instance_destroy(pe, inst2_devices, inst2_id);
+        uint64_t inst2_id = 2;
+        std::vector<int> inst2_devices = {0, 2};
+        status = uid_multi_instance_create(pe, inst2_devices, inst2_id);
+        status = uid_multi_instance_destroy(pe, inst2_devices, inst2_id);
 
-    status = uid_multi_instance_destroy(pe, inst1_devices, inst1_id);
+        status = uid_multi_instance_destroy(pe, inst1_devices, inst1_id);
 
 #ifdef STRESS_LOOP_COUNT
         if (status != ACLSHMEM_SUCCESS) {
@@ -242,10 +242,10 @@ int run_main(int argc, char* argv[]) {
         }
     }
     if (pe == 0) {
-        std::cout << "[STRESS] " << STRESS_LOOP_COUNT << " iterations, "
-                  << fail_count << " failures" << std::endl;
+        std::cout << "[STRESS] " << STRESS_LOOP_COUNT << " iterations, " << fail_count << " failures" << std::endl;
     }
-    if (fail_count > 0) status = ACLSHMEM_INNER_ERROR;
+    if (fail_count > 0)
+        status = ACLSHMEM_INNER_ERROR;
 #endif
 
     aclrtResetDevice(device_id);
@@ -263,7 +263,8 @@ int run_main(int argc, char* argv[]) {
 #endif
 
 #ifdef RUN_WITH_MPI
-int run_main(int argc, char* argv[]) {
+int run_main(int argc, char* argv[])
+{
     if (argc < 1) {
         std::cerr << "Usage: " << argv[0] << " <pe> <pe_size>" << std::endl;
         return 1;
@@ -275,20 +276,23 @@ int run_main(int argc, char* argv[]) {
     MPI_Comm_rank(MPI_COMM_WORLD, &pe);
     MPI_Comm_size(MPI_COMM_WORLD, &pe_size);
     int status = ACLSHMEM_SUCCESS;
-    
+
     aclInit(nullptr);
     int device_id = pe % g_npu;
     aclrtSetDevice(device_id);
-    
+
     uint64_t local_mem_size = 1024 * 1024 * 1024;
-    aclshmemx_init_attr_t attributes = {
-        pe, pe_size, "", local_mem_size, {0, ACLSHMEM_DATA_OP_MTE, 120, 120, 120}};
-    
+    aclshmemx_init_attr_t attributes{};
+    attributes.my_pe = pe;
+    attributes.n_pes = pe_size;
+    attributes.local_mem_size = local_mem_size;
+    attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_MTE;
+    attributes.timeout_config.sync_timeout_us = 5000000;
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &attributes);
 
     if (status != ACLSHMEM_SUCCESS) {
-        std::cout << "[ERROR] pe " << pe << ": demo run failed!" << std::endl;
-        aclrtResetDevice(pe);
+        std::cout << "[ERROR] pe " << pe << ": SHMEM initialization failed, ret=" << status << std::endl;
+        aclrtResetDevice(device_id);
         aclFinalize();
         MPI_Finalize();
         return 1;
@@ -296,7 +300,7 @@ int run_main(int argc, char* argv[]) {
     std::cout << "pe " << pe << ": shmem init SUCCESS" << std::endl;
 
     status = shmem_finalize();
-    aclrtResetDevice(pe);
+    aclrtResetDevice(device_id);
     aclFinalize();
     MPI_Finalize();
     if (status != ACLSHMEM_SUCCESS) {
@@ -310,8 +314,9 @@ int run_main(int argc, char* argv[]) {
 #endif
 
 #ifdef RUN_WITH_DEFAULT
-int32_t test_set_attr(int32_t my_pe, int32_t n_pes, uint64_t local_mem_size, const char *ip_port,
-                       aclshmemx_uniqueid_t *default_flag_uid, aclshmemx_init_attr_t *attributes)
+int32_t test_set_attr(
+    int32_t my_pe, int32_t n_pes, uint64_t local_mem_size, const char* ip_port, aclshmemx_uniqueid_t* default_flag_uid,
+    aclshmemx_init_attr_t* attributes)
 {
     size_t ip_len = 0;
     if (ip_port != nullptr) {
@@ -323,24 +328,24 @@ int32_t test_set_attr(int32_t my_pe, int32_t n_pes, uint64_t local_mem_size, con
         }
     }
 
-    int attr_version = (1 << 16) + sizeof(aclshmemx_init_attr_t);
+    int attr_version = ACLSHMEM_INIT_ATTR_VERSION;
     attributes->my_pe = my_pe;
     attributes->n_pes = n_pes;
     attributes->ip_port[ip_len] = '\0';
     attributes->local_mem_size = local_mem_size;
-    attributes->option_attr = {attr_version, ACLSHMEM_DATA_OP_MTE, DEFAULT_TIMEOUT, 
-                               DEFAULT_TIMEOUT, DEFAULT_TIMEOUT};
-    attributes->comm_args = reinterpret_cast<void *>(default_flag_uid);
+    attributes->option_attr = {attr_version, ACLSHMEM_DATA_OP_MTE, DEFAULT_TIMEOUT, DEFAULT_TIMEOUT, DEFAULT_TIMEOUT};
+    attributes->comm_args = reinterpret_cast<void*>(default_flag_uid);
 
     return ACLSHMEM_SUCCESS;
 }
 
-int run_main(int argc, char* argv[]) {
+int run_main(int argc, char* argv[])
+{
     if (argc < 3) {
         std::cerr << "Usage: " << argv[0] << " <pe> <pe_size>" << std::endl;
         return 1;
     }
-    
+
     int device_id = atoi(argv[1]);
     int pe_size = atoi(argv[2]);
     std::string ipport = argv[3];
@@ -355,10 +360,10 @@ int run_main(int argc, char* argv[]) {
     int status = ACLSHMEM_SUCCESS;
     aclInit(nullptr);
     aclrtSetDevice(device_id);
-    
+
     uint64_t local_mem_size = 1024 * 1024 * 1024;
     test_set_attr(pe, pe_size, local_mem_size, ipport.c_str(), &default_flag_uid, &attributes);
-      
+
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
 
     if (status != ACLSHMEM_SUCCESS) {
@@ -382,15 +387,20 @@ int run_main(int argc, char* argv[]) {
 }
 #endif
 
-int main(int main_argc, char* main_argv[]) {
+int main(int main_argc, char* main_argv[])
+{
     int status = ACLSHMEM_SUCCESS;
-    #ifdef RUN_WITH_DEFAULT
-        status = run_main(main_argc, main_argv);
-    #elif defined(RUN_WITH_UNIQUEID) || defined(RUN_WITH_UNIQUEID_MULTI_INSTANCE) || defined(RUN_WITH_MPI)|| defined(RUN_UNIQUEID_WITH_DEFAULT)
-        status = run_main(main_argc, main_argv);
-    #else
-        std::cerr << "Error: Please define one of RUN_WITH_UNIQUEID/RUN_WITH_UNIQUEID_MULTI_INSTANCE/RUN_WITH_MPI/RUN_WITH_DEFAULT/RUN_UNIQUEID_WITH_DEFAULT" << std::endl;
-        return 1;
-    #endif
+#ifdef RUN_WITH_DEFAULT
+    status = run_main(main_argc, main_argv);
+#elif defined(RUN_WITH_UNIQUEID) || defined(RUN_WITH_UNIQUEID_MULTI_INSTANCE) || defined(RUN_WITH_MPI) || \
+    defined(RUN_UNIQUEID_WITH_DEFAULT)
+    status = run_main(main_argc, main_argv);
+#else
+    std::cerr
+        << "Error: Please define one of "
+           "RUN_WITH_UNIQUEID/RUN_WITH_UNIQUEID_MULTI_INSTANCE/RUN_WITH_MPI/RUN_WITH_DEFAULT/RUN_UNIQUEID_WITH_DEFAULT"
+        << std::endl;
+    return 1;
+#endif
     return status;
 }

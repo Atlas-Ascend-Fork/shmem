@@ -253,9 +253,17 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_
  *         initialization fails with ACLSHMEM_NOT_SUPPORTED instead of silently creating independent queues.
  *         Keeping it disabled works on old and new runtimes alike. reserved must be all zero
  *         (ACLSHMEM_INVALID_PARAM otherwise).
+ * @note Set attributes->timeout_config.sync_timeout_us for the collective/software-local sync timeout
+ *       in microseconds. Start with aclshmemx_init_attr_t attr{} to preserve the layout defaults. Zero means
+ * unspecified (disabled before the first successful init; the frozen value afterwards). Explicit values must fit in
+ * uint32_t ([1, ACLSHMEM_SYNC_TIMEOUT_MAX_US]). A conflicting explicit value while any instance is alive returns
+ * ACLSHMEM_NOT_SUPPORTED. Failed initialization does not publish the value; finalizing the last instance disables
+ * timeout checks. Hardware SyncAll is not interrupted. RoCE team synchronization and its signal/CQ polling use this
+ * threshold; standalone quiet and ordinary point-to-point waits keep their existing behavior. Configure each PE before
+ * initialization. A timeout traps on the device. Check the error returned by host stream synchronization.
  *       - The attribute layout is selected by attributes->option_attr.version, written by the header's
  *         default member initializer. Do not overwrite option_attr wholesale. Historical values
- *         {0, 0x00010018, 0x00010078, 0x000100B8} are interpreted as the legacy 120-byte layout and
+ *         {0, 0x00010018, 0x00010078, 0x000100B8, 0x00010200} are interpreted as the legacy 120-byte layout and
  *         runtime_config is ignored (all DEFAULT); unknown version values are rejected with
  *         ACLSHMEM_INVALID_PARAM.
  *       - The effective shared-jetty mode is fixed for the process from the first

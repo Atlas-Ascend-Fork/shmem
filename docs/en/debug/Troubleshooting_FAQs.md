@@ -260,6 +260,88 @@ The RDMA V2 connection setup listening port of Ascend 950PR&950DT products is au
 
 #### A: Ensure that the operator calling the preceding APIs runs only on AIVs
 
+### Synchronization timeout report SHMEM_SYNC_TIMEOUT
+
+#### Q: How do I interpret and handle `SHMEM_SYNC_TIMEOUT`?
+
+#### A: Configure the threshold before initialization; checks are disabled by default
+
+Set `attr.timeout_config.sync_timeout_us`, for example to `5000000` for 5 seconds,
+on each PE and check the initialization result. The field is `uint32_t`; positive
+values must fit in `[1, ACLSHMEM_SYNC_TIMEOUT_MAX_US]` (`UINT32_MAX` microseconds,
+approximately 71 minutes 35 seconds). Zero is unspecified: it disables checks for
+the first instance and inherits the frozen process value for subsequent instances.
+A conflicting explicit threshold while an instance is alive returns
+`ACLSHMEM_NOT_SUPPORTED`. Failed initialization does not publish a new value;
+finalizing the last instance restores the disabled default. Rebuild the library
+and device kernels together.
+
+Software synchronization signal polling and local barriers support these checks,
+including RoCE team-sync signal/CQ waits and the public interfaces' RoCE fallback.
+Standalone quiet and ordinary point-to-point waits retain their existing behavior.
+Software checks cannot interrupt blocked memory access, hardware event waits,
+blocked RDMA submission or hardware `SyncAll` barriers.
+
+Each core starts timing on entry to the internal synchronization operation; its
+signal waits and internal software barriers share that start. The public entry's
+software local barrier and the barrier after a RoCE fallback use separate timers.
+RoCE team-sync starts timing on the core executing that operation. `elapsed_us`
+therefore measures the reporting operation, not the total public API duration.
+The threshold is not a shared budget for all operations or a strict upper bound
+on exit or Host notification latency. Failed polls are checked in batches; the
+internal interval is not printed.
+
+| Fields | Meaning |
+| --- | --- |
+| instance, team, pe | Instance, team handle and reporting world PE within the instance; instance is 0 without multi-instance support. |
+| core_type, core | 1=AIV, 2=AIC, 0=unknown; core is logical `GetBlockIdx()`, not a physical core ID. |
+| generation, round, slot, peer | Team generation, internal round starting at 0, signal slot and remote world PE. |
+| expected, observed | Expected/observed signal, or completion target/progress for a RoCE CQ wait. |
+| elapsed_us, timeout_us | Reporting operation's elapsed time and configured threshold, in microseconds. |
+| algorithm | Internal diagnostic identifier, including 0 for a standalone software local barrier and 5 for RoCE team-sync. |
+| wait_core, local_round | Logical AIV and local round awaited by a software barrier; peer is then the local PE. |
+| qp, qp_peer | RoCE QP index and associated world PE; this PE may differ from the incoming signal peer. |
+| submitted, completed, cq_target | RoCE submission position, completion progress and current completion target; these are queue positions, not bytes. |
+
+Logs print numeric phases rather than enum names:
+
+| Value | Enum | Location |
+| --- | --- | --- |
+| 0 | LOCAL_ENTER | Entry local barrier. |
+| 1 | LOCAL_PUBLISH | Local barrier after publishing the synchronization generation; this does not send a remote signal. |
+| 2 | LOCAL_EXIT | Exit or internal-round local barrier. |
+| 3 | SEND | Synchronization signal submission; this marker does not guarantee interruption of blocked hardware submission. |
+| 4 | WAIT | Waiting for a peer's synchronization signal. |
+| 5 | CQ_WAIT | RoCE completion queue wait; expected/observed are target/progress. |
+
+First identify the instance, team, PE and logical core, then use algorithm/phase
+to locate the operation. Use peer for remote signal waits and wait_core/local_round
+for software local barriers. Check expected/observed against elapsed_us/timeout_us;
+generation and round describe different synchronization levels. Unknown or
+inapplicable fields are -1.
+
+The following is an illustrative format example, not a fault-test record. It uses
+an explicitly configured 60-second threshold:
+
+```text
+SHMEM_SYNC_TIMEOUT instance=0 team=0 pe=0 core_type=1 core=1 algorithm=3 phase=4 generation=1 round=0 slot=0 peer=1 wait_core=-1 local_round=-1 expected=1 observed=0 elapsed_us=60000508 timeout_us=60000000
+```
+
+PE0/AIV1 waited for PE1's signal 1 but observed 0. After printing, the device
+executes `trap()` instead of returning success. Check stream/device synchronization
+errors and terminate or recreate the communication context; do not reuse failed
+state. Device log delivery, error codes and notification latency depend on the
+runtime. Check participant arrival, team, generation and call order. Software
+missing-core tests do not establish hardware barrier timeout coverage.
+
+Disabled checks still require configuration reads and template dispatch at operation
+entry; outer software barriers and the collective can do this separately. The
+disabled signal loop adds no failure counter or timeout clock check. Enabled checks
+also initialize contexts, update diagnostics and count failures, reading the clock
+every 1024 unsuccessful polls. Functional UTs do not establish performance overhead;
+no performance comparison for this revision is available. See the
+[device API reference](../../zh/api/device_api.rst) for cost and validation boundaries.
+
 ## Debugging
 
 ### Build issues

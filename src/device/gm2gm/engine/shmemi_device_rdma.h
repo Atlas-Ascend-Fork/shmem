@@ -13,6 +13,7 @@
 #include "kernel_operator.h"
 #include "device/shmem_def.h"
 #include "utils/shmemi_kernel_debug.h"
+#include "utils/shmemi_roce_sync_timeout.h"
 
 enum class aclshmemi_rdma_backend_t : uint32_t { IN_DIE = 0, XSCALE, HNS_1825 };
 
@@ -151,7 +152,8 @@ ACLSHMEM_DEVICE __gm__ aclshmemi_rdma_info* aclshmemi_qp_info_fetch();
 template <typename T>
 ACLSHMEM_DEVICE void aclshmemi_roce_write(
     __gm__ T* dst, __gm__ T* src, uint32_t pe, uint32_t qp_idx, uint64_t message_len,
-    AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32, uint32_t sync_id);
+    AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32, uint32_t sync_id,
+    aclshmemi_roce_sync_timeout_t* timeout = nullptr);
 
 /**
  * @brief Asynchronous RDMA READ function.
@@ -182,7 +184,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_read(
  */
 ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
     uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32,
-    uint32_t sync_id);
+    uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout = nullptr);
 
 /**
  * @brief RDMA Quiet function for all QPs of a PE. This synchronous function ensures all previous RDMA WQEs

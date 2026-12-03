@@ -630,7 +630,9 @@
     |参数/返回值|方向|含义|
     |-|-|-|
     |attributes|[in]|初始化属性（`InitAttr` 类型），包含 `my_rank`（本地 PE 索引，满足 `0 <= my_rank < n_ranks`）、`n_ranks`（PE 总数）、`local_mem_size`（每个 PE 分配的内存大小，字节）等字段|
-    |返回值|[out]|成功返回 0，失败返回 -1|
+    |返回值|[out]|成功返回 0，失败返回非零错误码。同步超时阈值与存活实例的配置冲突时返回 `ACLSHMEM_NOT_SUPPORTED`（-100）。|
+
+    使用 `if ret != 0` 检查初始化失败。
 
 2. **aclshmem_finalize** — 销毁共享内存模块，释放所有资源。
 
@@ -1532,7 +1534,7 @@
 
     绑定层接受 0 至 `2**32 - 1` 的数量整数。`-1`、`2**32` 等值会在调用原生 setter 前抛出 `TypeError`。三个 `RuntimeConfig` 数量属性赋值时采用相同转换规则；可表示的值会被保存，其引擎范围在初始化时校验。
 
-    使用数量字段时，请保留 `InitAttr().option_attr.version` 的默认值。已识别的历史版本（包括 0）会使整个 `runtime_config` 被忽略，数量使用进程预设；未知版本使初始化返回 `ACLSHMEM_INVALID_PARAM`。
+    使用数量字段时，请保留 `InitAttr().option_attr.version` 的默认值。120 字节旧布局（含版本值 0）使用进程预设。184 字节的格式 2 保留 `runtime_config`，512 字节的格式 3 还包含 `timeout_config`。未知版本使初始化返回 `ACLSHMEM_INVALID_PARAM`。
 
     `attributes.runtime_config` 的 `sdma_qp_num`、`udma_qp_num`、`rdma_qp_num` 默认均为 0，继承相应进程预设（初始为 1）。非零值只覆盖本实例，不改变预设，与 setter 调用和属性赋值的先后顺序无关。所有数量字段都参与校验，包括未启用引擎的字段；非 RDMA v2 构建要求 `rdma_qp_num=0`。越界报错，不自动缩减。通过 `option_attr.data_op_engine_type` 单独选择启用的引擎。各 PE 必须使用相同有效数量与引擎掩码。
 
@@ -1938,6 +1940,8 @@
     |-|-|-|
     |返回值|-|无返回值|
 
+    上述四个阻塞同步和 barrier 接口在执行失败时抛出 `RuntimeError`，包括配置了超时且设备触发超时的情况。
+
 86. **aclshmemx_barrier_on_stream** — 将指定 team 的 barrier 排入 ACL Stream。
 
     ```python
@@ -2109,10 +2113,19 @@
     |comm_args|[in]|引导参数存储的整数地址，默认 0。仅接受地址范围内的非负整数，拒绝 bool|
     |option_attr|[in]|``OptionalAttr`` 可选属性配置|
     |runtime_config|[in]|`RuntimeConfig`：本实例三种数量请求及 UDMA shared-jetty 模式；数量默认 0 表示继承进程预设。|
+    |timeout_config|[in]|`TimeoutConfig`，通过 `sync_timeout_us` 设置同步超时阈值，单位为微秒。|
     |instance_id|[in]|多实例 ID，绑定层仅接受 0 到 254 范围内的非 bool 整数，默认 0|
 
     ``my_pe`` 与 ``my_rank`` 指向同一字段，``n_pes`` 与 ``n_ranks`` 同理。
     ``set_comm_args(address, owner)`` 设置地址并保留可选的 Python owner。直接写入 ``comm_args`` 会清除对象中原先保留的 owner。初始化调用使用进入时的属性副本，并将当时的 owner 保留到调用返回。
+
+    ```python
+    attr = InitAttr()
+    attr.timeout_config.sync_timeout_us = 5_000_000
+    ```
+
+    保留默认布局版本并填写其余初始化属性。阈值范围为 1 到 `2**32 - 1`。0 表示首次初始化时关闭超时检测，后续实例继承进程中的有效阈值。
+    有存活实例时，若显式设置的阈值与当前配置冲突，底层 Python 绑定 `aclshmem_init`、`aclshmemx_init_attr` 和 `aclshmemx_init_attr_with_buffers` 返回 `ACLSHMEM_NOT_SUPPORTED`（-100）。高层 `shmem.core.init_attr` 抛出 `AclshmemError`，错误消息包含 `ret=-100`。
 
 5. **TeamConfig** 类 — Team 配置。
 

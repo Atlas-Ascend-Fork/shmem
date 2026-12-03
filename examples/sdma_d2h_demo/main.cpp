@@ -254,7 +254,7 @@ int32_t set_attr(
         }
     }
 
-    int attr_version = (1 << 16) + sizeof(aclshmemx_init_attr_t);
+    int attr_version = ACLSHMEM_INIT_ATTR_VERSION;
     attributes->my_pe = my_pe;
     attributes->n_pes = n_pes;
     attributes->ip_port[ip_len] = '\0';

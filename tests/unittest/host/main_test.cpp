@@ -70,6 +70,11 @@ int32_t test_set_attr(
 
 void test_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* st)
 {
+    test_init(rank_id, n_ranks, local_mem_size, st, 0);
+}
+
+void test_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* st, uint32_t sync_timeout_us)
+{
     *st = nullptr;
     int status = 0;
     if (n_ranks != (n_ranks & (~(static_cast<unsigned int>(n_ranks) - 1)))) {
@@ -88,6 +93,7 @@ void test_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* s
 
     test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes);
 
+    attributes.timeout_config.sync_timeout_us = sync_timeout_us;
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
 
     EXPECT_EQ(status, 0);
@@ -157,7 +163,7 @@ void test_multi_instance_init(int pe_id, int n_pes, uint64_t local_mem_size, acl
 
 static int32_t test_transport_init_with_va_gap(
     int rank_id, int n_ranks, uint64_t local_mem_size, data_op_engine_type_t engine, size_t va_gap_size,
-    aclrtStream* st, void** va_gap)
+    aclrtStream* st, void** va_gap, uint32_t sync_timeout_us = 0)
 {
     *st = nullptr;
     *va_gap = nullptr;
@@ -181,6 +187,7 @@ static int32_t test_transport_init_with_va_gap(
     test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes);
 
     attributes.option_attr.data_op_engine_type = engine;
+    attributes.timeout_config.sync_timeout_us = sync_timeout_us;
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
 
     EXPECT_EQ(status, 0);
@@ -190,8 +197,14 @@ static int32_t test_transport_init_with_va_gap(
 
 int32_t test_rdma_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* st)
 {
+    return test_rdma_init(rank_id, n_ranks, local_mem_size, st, 0);
+}
+
+int32_t test_rdma_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* st, uint32_t sync_timeout_us)
+{
     void* va_gap = nullptr;
-    return test_transport_init_with_va_gap(rank_id, n_ranks, local_mem_size, ACLSHMEM_DATA_OP_ROCE, 0, st, &va_gap);
+    return test_transport_init_with_va_gap(
+        rank_id, n_ranks, local_mem_size, ACLSHMEM_DATA_OP_ROCE, 0, st, &va_gap, sync_timeout_us);
 }
 
 int32_t test_rdma_init_with_va_gap(

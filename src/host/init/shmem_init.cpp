@@ -16,6 +16,7 @@
 #include <sstream>
 #include <functional>
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -112,6 +113,7 @@ static shm::transport::UdmaQpConfig g_udma_qp_config{};
 static shm::transport::TransportOptions::RdmaQpConfig g_rdma_qp_config{};
 static shm::transport::SdmaQpConfig g_sdma_qp_config{};
 static bool g_qp_config_frozen = false;
+static uint32_t g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
 
 // Instance context used to store global_resources
 struct aclshmem_context {
@@ -163,12 +165,16 @@ constexpr int32_t LEGACY_VERSION_OPTIONAL_ATTR_SIZE = (1 << 16) + 24;       // o
 constexpr int32_t LEGACY_VERSION_INIT_ATTR_120 = (1 << 16) + 120;           // old helpers, sizeof(attr)
 constexpr int32_t LEGACY_VERSION_STALE_RECOMPILED_HELPER = (1 << 16) + 184; // unfixed helper vs new header
 
-// Classify option_attr.version and decode runtime_config. Legacy versions announce a 120-byte
-// attr, so the tail is never read there (out of bounds); they yield all-DEFAULT.
+constexpr int32_t LEGACY_VERSION_RECOMPILED_HELPER_512 = (1 << 16) + 512;
+
+// The 184-byte layout carries runtime_config only.
+constexpr int32_t LEGACY_VERSION_RUNTIME_CONFIG = (2 << 16) + 184;
+
 static int32_t decode_runtime_config(const aclshmemx_init_attr_t* attributes, aclshmem_runtime_config_t* request)
 {
+    *request = aclshmem_runtime_config_t{};
     const int32_t version = attributes->option_attr.version;
-    if (version == ACLSHMEM_INIT_ATTR_VERSION) {
+    if (version == ACLSHMEM_INIT_ATTR_VERSION || version == LEGACY_VERSION_RUNTIME_CONFIG) {
         const aclshmem_runtime_config_t& config = attributes->runtime_config;
         if (static_cast<uint32_t>(config.udma_shared_jetty) > static_cast<uint32_t>(ACLSHMEM_CONFIG_ENABLED)) {
             SHM_LOG_ERROR(
@@ -176,7 +182,8 @@ static int32_t decode_runtime_config(const aclshmemx_init_attr_t* attributes, ac
                 << static_cast<uint32_t>(config.udma_shared_jetty));
             return ACLSHMEM_INVALID_PARAM;
         }
-        if (!std::all_of(config.reserved, config.reserved + 8, [](uint32_t value) { return value == 0; })) {
+        if (!std::all_of(
+                std::begin(config.reserved), std::end(config.reserved), [](uint32_t value) { return value == 0; })) {
             SHM_LOG_ERROR("runtime_config.reserved must be all zero for unknown slots.");
             return ACLSHMEM_INVALID_PARAM;
         }
@@ -184,30 +191,55 @@ static int32_t decode_runtime_config(const aclshmemx_init_attr_t* attributes, ac
         return ACLSHMEM_SUCCESS;
     }
     if (version == LEGACY_VERSION_MEMSET || version == LEGACY_VERSION_OPTIONAL_ATTR_SIZE ||
-        version == LEGACY_VERSION_INIT_ATTR_120 || version == LEGACY_VERSION_STALE_RECOMPILED_HELPER) {
-        if (version == LEGACY_VERSION_STALE_RECOMPILED_HELPER) {
+        version == LEGACY_VERSION_INIT_ATTR_120 || version == LEGACY_VERSION_STALE_RECOMPILED_HELPER ||
+        version == LEGACY_VERSION_RECOMPILED_HELPER_512) {
+        if (version == LEGACY_VERSION_STALE_RECOMPILED_HELPER || version == LEGACY_VERSION_RECOMPILED_HELPER_512) {
             SHM_LOG_WARN(
-                "option_attr.version " << std::hex << version << std::dec
-                                       << " looks like a stale helper recomputed against the new header; "
-                                          "interpreting the attributes as the legacy 120-byte layout and ignoring "
-                                          "runtime_config. Assign option_attr field-wise so the header's default "
-                                          "version survives.");
+                "Stale helper version "
+                << std::hex << version << std::dec
+                << " is interpreted as the legacy 120-byte layout; appended configurations are ignored. "
+                   "Preserve the version written by the header's default member initializer.");
         }
-        *request = aclshmem_runtime_config_t{};
         return ACLSHMEM_SUCCESS;
     }
     SHM_LOG_ERROR(
-        "Unsupported option_attr.version: " << std::hex << version << std::dec << "; expected " << std::hex
-                                            << ACLSHMEM_INIT_ATTR_VERSION << std::dec
-                                            << " or a historical value. Do not overwrite option_attr wholesale; the "
-                                               "version is written by the header's default member initializer.");
+        "Unsupported option_attr.version: "
+        << std::hex << version << std::dec
+        << "; preserve the version written by the header's default member initializer.");
     return ACLSHMEM_INVALID_PARAM;
 }
 
-// Resolve and validate the effective shared-jetty mode for this request, honoring the frozen
-// process-level config. The result is only computed into *effective_enabled; the caller commits
-// it into g_udma_qp_config after initialization succeeds (a failed attempt leaves no trace).
-// Must be called with g_aclshmem_ctx_mutex held.
+// Called with g_aclshmem_ctx_mutex held. The result is published only after initialization succeeds.
+static int32_t resolve_sync_timeout(const aclshmemx_init_attr_t* attributes, uint32_t& effective_timeout_us)
+{
+    effective_timeout_us = g_sync_timeout_us;
+    if (attributes->option_attr.version != ACLSHMEM_INIT_ATTR_VERSION) {
+        return ACLSHMEM_SUCCESS;
+    }
+    if (!std::all_of(std::begin(attributes->reserved), std::end(attributes->reserved), [](uint64_t value) {
+            return value == 0;
+        })) {
+        SHM_LOG_ERROR("init attributes reserved slots must be all zero.");
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    const auto& timeout = attributes->timeout_config;
+    if (timeout.struct_size != sizeof(aclshmem_timeout_config_t) ||
+        !std::all_of(
+            std::begin(timeout.reserved), std::end(timeout.reserved), [](uint32_t value) { return value == 0; })) {
+        SHM_LOG_ERROR("timeout_config has an unsupported struct_size or nonzero reserved slots.");
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    if (timeout.sync_timeout_us != 0) {
+        effective_timeout_us = timeout.sync_timeout_us;
+    }
+    if (g_qp_config_frozen && effective_timeout_us != g_sync_timeout_us) {
+        SHM_LOG_ERROR("Runtime sync timeout conflicts with the frozen process configuration.");
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+// Resolve shared-jetty mode against the frozen process configuration while holding g_aclshmem_ctx_mutex.
 static int32_t apply_runtime_config(const aclshmem_runtime_config_t& request, bool& effective_enabled)
 {
     const aclshmem_config_state_t state = request.udma_shared_jetty;
@@ -1483,7 +1515,11 @@ static int32_t aclshmemi_init_attr_impl(
     RuntimeQpCounts counts;
     const RuntimeQpCounts presets{g_sdma_qp_config.qpNum, g_udma_qp_config.qpNum, g_rdma_qp_config.qpNum};
     uint32_t aiv_count = 0;
+    uint32_t sync_timeout_effective = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
     int32_t local_config_status = preparation_status;
+    if (local_config_status == ACLSHMEM_SUCCESS) {
+        local_config_status = resolve_sync_timeout(attributes, sync_timeout_effective);
+    }
     if (local_config_status == ACLSHMEM_SUCCESS) {
         local_config_status = shm::QueryVectorCoreCount(aiv_count);
     }
@@ -1497,7 +1533,7 @@ static int32_t aclshmemi_init_attr_impl(
         local_config_status = ACLSHMEM_NOT_SUPPORTED;
     }
 #endif
-    // Every PE joins bootstrap even when its local count is invalid. No transport resources
+    // Every PE joins bootstrap even when its local timeout or count is invalid. No transport resources
     // are created until the collective gate has accepted every PE's configuration.
     ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_init(bootstrap_flags, attributes));
     bootstrap_initialized = true;
@@ -1578,7 +1614,7 @@ static int32_t aclshmemi_init_attr_impl(
     // still-unpublished process default.
     ACLSHMEM_CHECK_RET(init_manager->bind_aclshmem_entity(
         attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity,
-        rdma_qp_config_for_entity, counts.sdma));
+        rdma_qp_config_for_entity, counts.sdma, sync_timeout_effective));
     entity_bound = true;
     ACLSHMEM_CHECK_RET(init_manager->init_device_state());
     device_state_initialized = true;
@@ -1623,9 +1659,11 @@ static int32_t aclshmemi_init_attr_impl(
     // Phase 2: publish the effective mode exactly when the freeze takes effect, so a failed
     // attempt never leaks its configuration.
     g_udma_qp_config.sharedJettyEnabled = shared_jetty_effective;
+    g_sync_timeout_us = sync_timeout_effective;
     SHM_LOG_INFO(
         "runtime config applied: udma_shared_jetty request="
-        << static_cast<uint32_t>(runtime_config_request.udma_shared_jetty) << ", effective=" << shared_jetty_effective);
+        << static_cast<uint32_t>(runtime_config_request.udma_shared_jetty) << ", effective=" << shared_jetty_effective
+        << ", sync_timeout_us=" << sync_timeout_effective);
     g_qp_config_frozen = true;
     init_abort_guard.release();
     attr_guard.release();
@@ -1750,6 +1788,7 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
         g_udma_qp_config = shm::transport::UdmaQpConfig{};
         g_sdma_qp_config = shm::transport::SdmaQpConfig{};
         g_qp_config_frozen = false;
+        g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
     }
     return firstCleanupStatus;
 }

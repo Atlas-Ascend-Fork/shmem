@@ -20,6 +20,7 @@ This file provides device-side collective synchronization implementations, ensur
 #define _DEVICE_GM2GM_ACLSHMEMI_DEVICE_CC_H_
 
 #include <cstdint>
+#include "utils/shmemi_sync_timeout.h"
 
 #include "kernel_operator.h"
 
@@ -94,10 +95,14 @@ ACLSHMEM_DEVICE __gm__ aclshmemx_sync_bit* aclshmemi_get_core_sync_counter()
     return (__gm__ aclshmemx_sync_bit*)aclshmemi_get_state()->core_sync_counter;
 }
 
-ACLSHMEM_DEVICE void aclshmemi_sync_core_soft()
+template <bool EnableTimeout>
+ACLSHMEM_DEVICE void aclshmemi_sync_core_soft_impl(aclshmemi_sync_context_t<EnableTimeout> context)
 {
     if ASCEND_IS_AIC {
         return;
+    }
+    if constexpr (EnableTimeout) {
+        context.peer = aclshmemi_get_state()->mype;
     }
     MSTX_FUSE_SCOPE_START();
     int32_t cur_block_idx = AscendC::GetBlockIdx();
@@ -119,8 +124,13 @@ ACLSHMEM_DEVICE void aclshmemi_sync_core_soft()
         int32_t next = (cur_block_idx + shift) % block_dim;
 
         aclshmemi_signal_set((__gm__ int32_t*)(sync_pool + next * core_sync_stride + offset), count);
-        aclshmemi_signal_wait_until_eq_for_barrier(
-            (__gm__ int32_t*)(sync_pool + cur_block_idx * core_sync_stride + offset), count);
+        const int32_t slot = cur_block_idx * core_sync_stride + offset;
+        if constexpr (EnableTimeout) {
+            context.local_round = offset;
+            context.wait_core = (cur_block_idx - shift + block_dim) % block_dim;
+            context.slot = slot;
+        }
+        aclshmemi_sync_wait((__gm__ int32_t*)(sync_pool + slot), count, context);
 
         shift *= SHIFT_MULTIPLIER;
         offset++;
@@ -131,14 +141,45 @@ ACLSHMEM_DEVICE void aclshmemi_sync_core_soft()
     MSTX_CROSS_CORE_BARRIER_REPORT(block_dim);
 }
 
+// An independently timed local barrier selects its timeout mode once on entry.
+ACLSHMEM_DEVICE void aclshmemi_sync_core_soft(
+    int32_t team = -1, aclshmemi_sync_phase_t phase = aclshmemi_sync_phase_t::LOCAL_ENTER)
+{
+    if ASCEND_IS_AIC {
+        return;
+    }
+    const uint32_t timeout_us = aclshmemi_get_sync_timeout_us();
+    if (timeout_us == 0) {
+        aclshmemi_sync_context_t<false> context(aclshmemi_sync_algorithm_t::LOCAL, -1, 0);
+        aclshmemi_sync_core_soft_impl(context);
+    } else {
+        aclshmemi_sync_timeout_t context(aclshmemi_sync_algorithm_t::LOCAL, team, timeout_us);
+        context.phase = phase;
+        aclshmemi_sync_core_soft_impl(context);
+    }
+}
+
 /* Level 1: sync between vec cores (within a device) */
-template <bool IS_AIV_ONLY>
-ACLSHMEM_DEVICE void aclshmemi_sync_core()
+template <bool IS_AIV_ONLY, bool EnableTimeout>
+ACLSHMEM_DEVICE void aclshmemi_sync_core(aclshmemi_sync_context_t<EnableTimeout>& context)
 {
 #ifdef __CCE_AICORE_ENABLE_MIX__
     AscendC::SyncAll<IS_AIV_ONLY>();
 #else
-    aclshmemi_sync_core_soft();
+    aclshmemi_sync_core_soft_impl(context);
+#endif
+}
+
+template <bool IS_AIV_ONLY>
+ACLSHMEM_DEVICE void aclshmemi_sync_core(
+    int32_t team = -1, aclshmemi_sync_phase_t phase = aclshmemi_sync_phase_t::LOCAL_ENTER)
+{
+#ifdef __CCE_AICORE_ENABLE_MIX__
+    (void)team;
+    (void)phase;
+    AscendC::SyncAll<IS_AIV_ONLY>();
+#else
+    aclshmemi_sync_core_soft(team, phase);
 #endif
 }
 
@@ -346,9 +387,10 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v2(aclshmem_team_t team)
  * respectively.
  *  Performs better than Group Dissemination Sync at small scale (eg. 8 ranks).
  */
-template <bool IS_AIV_ONLY = true>
-ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
+template <bool IS_AIV_ONLY, bool EnableTimeout>
+ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3_impl(aclshmem_team_t team_idx, uint32_t timeout_us)
 {
+    aclshmemi_sync_context_t<EnableTimeout> timeout(aclshmemi_sync_algorithm_t::V3, team_idx, timeout_us);
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_idx];
     int32_t vec_id = AscendC::GetBlockIdx();
     // V3 has a fixed local-barrier sequence, so AIVs can use the full worker
@@ -368,7 +410,10 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
     int32_t count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
     auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
 
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    if constexpr (EnableTimeout) {
+        timeout.generation = count;
+    }
+    aclshmemi_sync_core<IS_AIV_ONLY>(timeout);
 
     if ASCEND_IS_AIV {
         // Only the first k AIVs participate in remote polling. Without this
@@ -381,8 +426,13 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
                 } else {
                     // read remote
                     int32_t remote_pe = start + i * stride;
-                    aclshmemi_signal_wait_until_eq_for_barrier(
-                        (__gm__ int32_t*)aclshmem_ptr(sync_pool, remote_pe), count);
+                    if constexpr (EnableTimeout) {
+                        timeout.phase = aclshmemi_sync_phase_t::WAIT;
+                        timeout.round = 0;
+                        timeout.slot = 0;
+                        timeout.peer = remote_pe;
+                    }
+                    aclshmemi_sync_wait((__gm__ int32_t*)aclshmem_ptr(sync_pool, remote_pe), count, timeout);
                 }
             }
         }
@@ -397,9 +447,23 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
 #endif
     }
 
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    if constexpr (EnableTimeout) {
+        timeout.phase = aclshmemi_sync_phase_t::LOCAL_EXIT;
+    }
+    aclshmemi_sync_core<IS_AIV_ONLY>(timeout);
     MSTX_FUSE_SCOPE_END();
     MSTX_BARRIER_NPU_REPORT(size, vec_size);
+}
+
+template <bool IS_AIV_ONLY = true>
+ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
+{
+    const uint32_t timeout_us = aclshmemi_get_sync_timeout_us();
+    if (timeout_us == 0) {
+        aclshmemi_sync_npu_v3_impl<IS_AIV_ONLY, false>(team_idx, 0);
+    } else {
+        aclshmemi_sync_npu_v3_impl<IS_AIV_ONLY, true>(team_idx, timeout_us);
+    }
 }
 
 /** K-ary dissemination sync (push mode).
@@ -408,9 +472,10 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v3(aclshmem_team_t team_idx)
  *  polls only local GM. It reuses the v3 per-team sync pool and counter, so no
  *  additional symmetric memory is required.
  */
-template <bool IS_AIV_ONLY = true>
-ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
+template <bool IS_AIV_ONLY, bool EnableTimeout>
+ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4_impl(aclshmem_team_t team_idx, uint32_t timeout_us)
 {
+    aclshmemi_sync_context_t<EnableTimeout> timeout(aclshmemi_sync_algorithm_t::V4, team_idx, timeout_us);
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_idx];
     int32_t vec_id = AscendC::GetBlockIdx();
     // AIC and AIV must derive identical radices and local-barrier round counts.
@@ -464,21 +529,30 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
     if ASCEND_IS_AIV {
         dcci_cacheline((__gm__ uint8_t*)sync_counter);
     }
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    aclshmemi_sync_core<IS_AIV_ONLY>(timeout);
     if ASCEND_IS_AIV {
         if (vec_id == 0) {
             count = aclshmemi_load((__gm__ int32_t*)sync_counter) + 1;
             aclshmemi_signal_set((__gm__ int32_t*)sync_counter, count);
         }
     }
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    if constexpr (EnableTimeout) {
+        timeout.phase = aclshmemi_sync_phase_t::LOCAL_PUBLISH;
+    }
+    aclshmemi_sync_core<IS_AIV_ONLY>(timeout);
     if ASCEND_IS_AIV {
         count = aclshmemi_load((__gm__ int32_t*)sync_counter);
     }
     auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
 
+    if constexpr (EnableTimeout) {
+        timeout.generation = count;
+    }
     int32_t pow_k = 1;
     for (int32_t round = 0; round < phases; round++) {
+        if constexpr (EnableTimeout) {
+            timeout.round = round;
+        }
         if ASCEND_IS_AIV {
             for (int32_t i = vec_id + 1; i <= slot_stride; i += vec_size) {
                 int32_t shift = i * pow_k;
@@ -488,6 +562,11 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
                 int32_t to_nbr_idx = (my_pe_in_team + shift) % size;
                 int32_t to_pe = team->pe_mapping[to_nbr_idx];
                 int32_t slot = round * slot_stride + (i - 1);
+                if constexpr (EnableTimeout) {
+                    timeout.phase = aclshmemi_sync_phase_t::SEND;
+                    timeout.slot = slot;
+                    timeout.peer = to_pe;
+                }
                 aclshmemi_signal_set((__gm__ int32_t*)aclshmem_ptr(sync_pool + slot, to_pe), count);
             }
             for (int32_t i = vec_id + 1; i <= slot_stride; i += vec_size) {
@@ -496,10 +575,18 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
                     break;
                 }
                 int32_t slot = round * slot_stride + (i - 1);
-                aclshmemi_signal_wait_until_eq_for_barrier((__gm__ int32_t*)(sync_pool + slot), count);
+                if constexpr (EnableTimeout) {
+                    timeout.phase = aclshmemi_sync_phase_t::WAIT;
+                    timeout.slot = slot;
+                    timeout.peer = team->pe_mapping[(my_pe_in_team - shift + size) % size];
+                }
+                aclshmemi_sync_wait((__gm__ int32_t*)(sync_pool + slot), count, timeout);
             }
         }
-        aclshmemi_sync_core<IS_AIV_ONLY>();
+        if constexpr (EnableTimeout) {
+            timeout.phase = aclshmemi_sync_phase_t::LOCAL_EXIT;
+        }
+        aclshmemi_sync_core<IS_AIV_ONLY>(timeout);
         pow_k *= k;
     }
 
@@ -510,9 +597,20 @@ ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
 }
 
 template <bool IS_AIV_ONLY = true>
+ACLSHMEM_DEVICE void aclshmemi_sync_npu_v4(aclshmem_team_t team_idx)
+{
+    const uint32_t timeout_us = aclshmemi_get_sync_timeout_us();
+    if (timeout_us == 0) {
+        aclshmemi_sync_npu_v4_impl<IS_AIV_ONLY, false>(team_idx, 0);
+    } else {
+        aclshmemi_sync_npu_v4_impl<IS_AIV_ONLY, true>(team_idx, timeout_us);
+    }
+}
+
+template <bool IS_AIV_ONLY = true>
 ACLSHMEM_DEVICE void aclshmemi_sync_algo(aclshmem_team_t team_idx)
 {
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    aclshmemi_sync_core<IS_AIV_ONLY>(team_idx);
 
     __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
     aclshmemx_team_t* team_ptr = device_state->team_pools[team_idx];
@@ -546,14 +644,14 @@ ACLSHMEM_DEVICE void aclshmemi_sync_algo(aclshmem_team_t team_idx)
                 aclshmemi_roce_team_sync<char, true>(team_ptr, reinterpret_cast<__ubuf__ char*>(copy_ub), sync_id);
             }
         }
-        aclshmemi_sync_core<IS_AIV_ONLY>();
+        aclshmemi_sync_core<IS_AIV_ONLY>(team_idx, aclshmemi_sync_phase_t::LOCAL_EXIT);
     }
 }
 
 template <bool IS_AIV_ONLY = true>
 ACLSHMEM_DEVICE void aclshmemi_barrier_algo(aclshmem_team_t team_idx)
 {
-    aclshmemi_sync_core<IS_AIV_ONLY>();
+    aclshmemi_sync_core<IS_AIV_ONLY>(team_idx);
     if ASCEND_IS_AIV {
         if (AscendC::GetBlockIdx() == 0) {
             aclshmemi_quiet();

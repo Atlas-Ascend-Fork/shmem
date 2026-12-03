@@ -46,7 +46,7 @@ int32_t test_set_attr(int32_t my_pe, int32_t n_pes, uint64_t local_mem_size, con
         }
     }
 
-    int attr_version = (1 << 16) + sizeof(aclshmemx_init_attr_t);
+    int attr_version = ACLSHMEM_INIT_ATTR_VERSION;
     attributes->my_pe = my_pe;
     attributes->n_pes = n_pes;
     attributes->ip_port[ip_len] = '\0';
@@ -136,10 +136,20 @@ int run_main() {
     aclrtSetDevice(pe);
     uint64_t local_mem_size = 1024 * 1024 * 1024;
     // Create attributes. If the MPI is used, `ipport` is not required.
-    aclshmemx_init_attr_t attributes = {
-        pe, pe_size, "", local_mem_size, {0, ACLSHMEM_DATA_OP_MTE, 120, 120, 120}};
+    aclshmemx_init_attr_t attributes{};
+    attributes.my_pe = pe;
+    attributes.n_pes = pe_size;
+    attributes.local_mem_size = local_mem_size;
+    attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_MTE;
+    attributes.timeout_config.sync_timeout_us = 5000000; // 5 seconds
     // Initialization
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &attributes);
+    if (status != ACLSHMEM_SUCCESS) {
+        aclrtResetDevice(pe);
+        aclFinalize();
+        MPI_Finalize();
+        return 1;
+    }
 
     /*
     Your task
@@ -150,7 +160,7 @@ int run_main() {
     aclrtResetDevice(pe);
     aclFinalize();
     MPI_Finalize();
-    return 0;
+    return status == ACLSHMEM_SUCCESS ? 0 : 1;
 }
 ```
 ## ACLSHMEMX_INIT_WITH_UNIQUEID

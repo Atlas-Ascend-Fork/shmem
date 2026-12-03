@@ -177,13 +177,18 @@ The UID `addr` comes from `SHMEM_UID_SESSION_ID` or `SHMEM_UID_SOCK_IFNAME`; `ma
 | `ip_port` | Default: `tcp://host:port` or `tcp6://[host]:port`, port > 1024 |
 | `comm_args` | Default/UID: `aclshmemx_uniqueid_t*`; MPI: `MPI_Comm*` |
 | `instance_id` | The multiple-instance identifier, default 0 |
-| `option_attr.version` | Discriminates the attribute layout (the default member initialization in the header file writes `0x000200B8`, format 2 / 184 bytes; do not overwrite `option_attr` as a whole, see Section 3.3.2) |
+| `option_attr.version` | Discriminates the attribute layout (the default member initialization in the header file writes `0x00030200`, format 3 / 512 bytes; do not overwrite `option_attr` as a whole, see Section 3.3.2) |
 | `option_attr.data_op_engine_type` | Bitwise OR of transport paths (see the table below) |
 | `option_attr.shm_init_timeout` | The `connMaxRetry` passed to `CreateStore` (implemented as the retry count, see [config_store_bootstrap.md §10.1](config_store_bootstrap.md#101-timeout-summary)) |
 | `option_attr.control_operation_timeout` | Converted to `SmemGroupOption.timeoutMs` |
 | `option_attr.sockFd` | The pre-bound socket of rank 0 |
 | `runtime_config.udma_shared_jetty` | The three-state switch of the UDMA shared jetty (`ACLSHMEM_CONFIG_DEFAULT/DISABLED/ENABLED`), process-level configuration, see Section 3.3.2 |
-| `runtime_config.reserved` | Reserved slots, must be all zeros |
+| `runtime_config.sdma_qp_num / udma_qp_num / rdma_qp_num` | QP counts requested for this initialization. Zero inherits the process preset |
+| `runtime_config.reserved` | 8 reserved slots, must be all zeros |
+| `timeout_config.struct_size` | Size of the separate timeout configuration, currently 64; set by value initialization |
+| `timeout_config.sync_timeout_us` | Synchronization threshold in microseconds; 0 means unspecified: disabled for the first instance, inherited for subsequent instances |
+| `timeout_config.reserved` | 14 reserved slots, must be all zeros |
+| `reserved` | 33 general `uint64_t` reserved slots (264 bytes), all zero; total size 512 bytes and alignment 8 bytes on supported 64-bit platforms |
 
 **Transport path flags**
 
@@ -230,7 +235,7 @@ For details, see [multi_instance.md](multi_instance.md).
 - `aclshmemx_init_status()` must return `ACLSHMEM_STATUS_NOT_INITIALIZED` (`is_aclshmem_created == false`); repeated init is prohibited
 - `aclshmemx_set_log_level(ERROR_LEVEL)`; `SHMEM_LOG_LEVEL` can override it
 - `check_attr`: the PE range, `local_mem_size`, non-zero timeout, and the `data_op_engine_type` bitmask
-- `decode_runtime_config`: discriminates the attribute layout by `option_attr.version` — historical values {0, 0x00010018, 0x00010078, 0x000100B8} are interpreted with the 120-byte legacy prefix (runtime_config is treated as all DEFAULT), `0x000200B8` reads the 184-byte layout and verifies the three-state enums and the all-zero reserved, and other values are rejected (`INVALID_PARAM`)
+- `decode_runtime_config`: discriminates the attribute layout by `option_attr.version` — historical values {0, 0x00010018, 0x00010078, 0x000100B8, 0x00010200} are interpreted with the 120-byte legacy prefix (runtime_config is treated as all DEFAULT), `0x000200B8` reads the old 184-byte layout with shared jetty, QP count requests and optional sparse QP configurations, requiring all 8 reserved words to be zero; `0x00030200` reads the current 512-byte layout including the 64-byte `timeout_config`, checking the three-state enums, `struct_size`, both configuration reserved arrays, and all 33 outer reserved slots for zero, preserving existing field offsets. Old layouts do not read missing tail fields; other layouts are rejected (`INVALID_PARAM`). Reserved slots permit future extensions without changing the total size, but older libraries still reject unknown nonzero settings; new-header applications are not guaranteed to work with older libraries
 - `apply_runtime_config`: merges the three states into `g_udma_qp_config.sharedJettyEnabled` (an explicit conflict during the freeze period returns `NOT_SUPPORTED`, and DEFAULT adopts the frozen value); when the effective value is enabled, load libhcomm on demand and verify the channel config API; return `NOT_SUPPORTED` if they are missing
 
 #### 3.3.3 Bootstrap Loading

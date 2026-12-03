@@ -167,10 +167,11 @@ ACLSHMEM_DEVICE void aclshmemi_rdma_dump_sq_wqe(
 template <typename T>
 ACLSHMEM_DEVICE void aclshmemi_roce_write(
     __gm__ T* dst, __gm__ T* src, uint32_t pe, uint32_t qp_idx, uint64_t message_len,
-    AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32, uint32_t sync_id,
+    aclshmemi_roce_sync_timeout_t* timeout)
 {
     aclshmemi_roce_write<T, ACLSHMEMI_K_RDMA_BACKEND>(
-        dst, src, pe, qp_idx, message_len, ub_local64, ub_local32, sync_id);
+        dst, src, pe, qp_idx, message_len, ub_local64, ub_local32, sync_id, timeout);
 }
 
 template <typename T>
@@ -193,7 +194,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_write_reduce(
 
 ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
     uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t> ub_local64, AscendC::LocalTensor<uint32_t> ub_local32,
-    uint32_t sync_id)
+    uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     __gm__ aclshmemi_rdma_info* rdma_info = aclshmemi_qp_info_fetch();
     uint32_t qp_num = rdma_info->qp_num;
@@ -207,8 +208,18 @@ ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
     sq_head.SetGlobalBuffer(reinterpret_cast<__gm__ uint32_t*>(sq_pi_addr));
     dcci_cachelines((__gm__ uint8_t*)sq_pi_addr, 8);
     uint32_t cur_head = sq_head.GetValue(0);
-    uint32_t status =
-        aclshmemi_roce_poll_cq<ACLSHMEMI_K_RDMA_BACKEND>(pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id);
+    if (timeout != nullptr) {
+        timeout->qp = qp_idx;
+        timeout->qp_peer = pe;
+        timeout->submitted = cur_head;
+        timeout->completed = -1;
+        timeout->cq_target = cur_head;
+    }
+    uint32_t status = aclshmemi_roce_poll_cq<ACLSHMEMI_K_RDMA_BACKEND>(
+        pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id, timeout);
+    if (timeout != nullptr && status == 0U) {
+        timeout->completed = cur_head; // poll_cq reached its target successfully.
+    }
     if (status != 0U) {
         ACLSHMEM_DEBUG_FUNC(
             aclshmemi_kernel_printf, "RDMA quiet failed: pe=%u, qp_idx=%u, status=%u, backend=%u\n", pe, qp_idx, status,
@@ -228,9 +239,16 @@ ACLSHMEM_DEVICE void aclshmemi_roce_quiet(
     }
 }
 
-template <typename T, bool ALLOW_MTE>
-ACLSHMEM_DEVICE void aclshmemi_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T* buf, uint32_t sync_id)
+template <typename T, bool ALLOW_MTE, bool EnableTimeout>
+ACLSHMEM_DEVICE void aclshmemi_roce_team_sync_impl(
+    aclshmemx_team_t* team, __ubuf__ T* buf, uint32_t sync_id, uint32_t timeout_us)
 {
+    aclshmemi_roce_sync_context_t<EnableTimeout> timeout(
+        aclshmemi_roce_sync_algorithm_t::ROCE, team->team_idx, timeout_us);
+    aclshmemi_roce_sync_timeout_t* timeout_ptr = nullptr;
+    if constexpr (EnableTimeout) {
+        timeout_ptr = &timeout;
+    }
     __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
     int my_pe = device_state->team_pools[ACLSHMEM_TEAM_WORLD]->mype;
 
@@ -246,6 +264,9 @@ ACLSHMEM_DEVICE void aclshmemi_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T
     auto sync_pool = aclshmemi_get_team_sync_pool(team->team_idx, count);
     aclshmemi_store((__gm__ int32_t*)sync_counter, count);
     dcci_cacheline((__gm__ uint8_t*)sync_counter);
+    if constexpr (EnableTimeout) {
+        timeout.generation = count;
+    }
     while (shift < size) {
         int next_pe_in_team = (my_pe_in_team + shift) % size;
         int next_pe = start + next_pe_in_team * stride;
@@ -253,24 +274,54 @@ ACLSHMEM_DEVICE void aclshmemi_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T
         // access stays within this team's sync array, regardless of team size.
         auto dst = (__gm__ int32_t*)(sync_pool + round);
 
+        if constexpr (EnableTimeout) {
+            timeout.round = round;
+            timeout.slot = round;
+            timeout.phase = aclshmemi_roce_sync_phase_t::SEND;
+            timeout.peer = next_pe;
+            timeout.qp = -1;
+            timeout.qp_peer = -1;
+            timeout.submitted = -1;
+            timeout.completed = -1;
+            timeout.cq_target = -1;
+        }
         if constexpr (ALLOW_MTE) {
             uint8_t transport = device_state->topo_list[next_pe];
             if (transport & ACLSHMEM_TRANSPORT_MTE) {
                 aclshmemi_signal_set((__gm__ int32_t*)aclshmem_ptr(dst, next_pe), count);
             } else if (transport & ACLSHMEM_TRANSPORT_ROCE) {
-                aclshmemi_highlevel_signal_set(dst, (__gm__ int32_t*)sync_counter, next_pe, buf, sync_id);
+                aclshmemi_highlevel_signal_set(dst, (__gm__ int32_t*)sync_counter, next_pe, buf, sync_id, timeout_ptr);
             } else {
                 ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "No reachable MTE or RoCE transport for team sync.\n");
                 return;
             }
         } else {
-            aclshmemi_highlevel_signal_set(dst, (__gm__ int32_t*)sync_counter, next_pe, buf, sync_id);
+            aclshmemi_highlevel_signal_set(dst, (__gm__ int32_t*)sync_counter, next_pe, buf, sync_id, timeout_ptr);
         }
 
-        aclshmemi_signal_wait_until_eq_for_barrier(dst, count);
+        if constexpr (EnableTimeout) {
+            timeout.phase = aclshmemi_roce_sync_phase_t::WAIT;
+            timeout.peer = start + (my_pe_in_team - shift + size) % size * stride;
+        }
+        if constexpr (EnableTimeout) {
+            aclshmemi_roce_sync_wait(dst, count, timeout);
+        } else {
+            (void)aclshmemi_signal_wait_until_eq_for_barrier(dst, count);
+        }
 
         shift *= SHIFT_MULTIPLIER;
         ++round;
+    }
+}
+
+template <typename T, bool ALLOW_MTE>
+ACLSHMEM_DEVICE void aclshmemi_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T* buf, uint32_t sync_id)
+{
+    const uint32_t timeout_us = aclshmemi_get_sync_timeout_us();
+    if (timeout_us == 0) {
+        aclshmemi_roce_team_sync_impl<T, ALLOW_MTE, false>(team, buf, sync_id, 0);
+    } else {
+        aclshmemi_roce_team_sync_impl<T, ALLOW_MTE, true>(team, buf, sync_id, timeout_us);
     }
 }
 

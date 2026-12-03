@@ -442,6 +442,19 @@ int32_t aclshmem_set_conf_store_tls_info(bool enable, std::string& tls_info)
 {
     return aclshmemx_set_conf_store_tls(enable, tls_info.c_str(), tls_info.size());
 }
+
+void run_blocking_collective(aclshmem_team_t team, const char* name)
+{
+    int status;
+    {
+        py::gil_scoped_release release;
+        // The legacy Host sync wrappers also use the blocking barrier path.
+        status = aclshmem_barrier(team);
+    }
+    if (status != ACLSHMEM_SUCCESS) {
+        throw std::runtime_error(std::string(name) + " failed, ret=" + std::to_string(status));
+    }
+}
 } // namespace
 } // namespace shm
 
@@ -496,6 +509,9 @@ void DefineShmemAttr(py::module_& m)
 
     py::class_<shm::RuntimeConfigWrapper>(m, "RuntimeConfig", R"(
 Runtime configuration carried by InitAttr.runtime_config.
+Keep the default InitAttr().option_attr.version to use runtime_config and timeout_config.
+Format 2 (184 bytes) retains runtime_config only. The historical 120-byte layout, including
+version zero, uses process count presets. An unrecognized version returns ACLSHMEM_INVALID_PARAM.
 
 sdma_qp_num, udma_qp_num and rdma_qp_num request counts for this initialization.
 Zero inherits the process preset (initially 1); a positive value overrides it without changing it.
@@ -537,6 +553,17 @@ no concurrency protection to the queue index advance.)")
         .def_readwrite(
             "rdma_qp_config", &shm::RuntimeConfigWrapper::rdma,
             "RdmaQpConfig or None; object held until init returns.");
+
+    py::class_<aclshmem_timeout_config_t>(m, "TimeoutConfig", R"(
+sync_timeout_us is a uint32 microsecond threshold for collective/software-local and RoCE team synchronization.
+Zero is unspecified (timeout checks disabled initially, the frozen value for later instances). Positive values
+must be in 1..2**32-1 and match the frozen value while instances are alive.
+Failed initialization does not publish it; the last finalize disables timeout checks.
+
+struct_size identifies the layout; reserved fields must remain zero.)")
+        .def(py::init([]() { return new aclshmem_timeout_config_t{}; }))
+        .def_readwrite("struct_size", &aclshmem_timeout_config_t::struct_size)
+        .def_readwrite("sync_timeout_us", &aclshmem_timeout_config_t::sync_timeout_us);
 
     py::enum_<aclshmemx_net_layer_t>(m, "NetLayer")
         .value("LAYER_0", ACLSHMEM_NET_LAYER_0)
@@ -624,6 +651,13 @@ Assigning comm_args directly clears the retained owner. Zero requests a null arg
         .def_property(
             "runtime_config", [](shm::InitAttrWrapper& self) -> shm::RuntimeConfigWrapper& { return self.runtime; },
             [](shm::InitAttrWrapper& self, const shm::RuntimeConfigWrapper& value) { self.runtime = value; },
+            py::return_value_policy::reference_internal)
+        .def_property(
+            "timeout_config",
+            [](shm::InitAttrWrapper& self) -> aclshmem_timeout_config_t& { return self.native().timeout_config; },
+            [](shm::InitAttrWrapper& self, const aclshmem_timeout_config_t& value) {
+                self.native().timeout_config = value;
+            },
             py::return_value_policy::reference_internal);
 
     py::class_<aclshmemx_buffer_optional_attr_t, std::shared_ptr<aclshmemx_buffer_optional_attr_t>>(
@@ -797,7 +831,7 @@ Initialize share memory module.
 Arguments:
     attributes(InitAttr): attributes used to init shmem.
 Returns:
-    returns zero on success. On error, -1 is returned.
+    Zero on success, or a nonzero error code. A conflicting timeout returns -100 (ACLSHMEM_NOT_SUPPORTED).
     )");
 
     m.def(
@@ -1250,29 +1284,21 @@ Returns:
 
     m.def(
         "aclshmem_barrier",
-        [](const py::object& team) {
-            aclshmem_team_t team_id = shm::ValidateLiveTeamId(team);
-            py::gil_scoped_release release;
-            aclshmem_barrier(team_id);
-        },
-        py::arg("team"), R"(Block until all PEs in the specified team reach the barrier.)");
+        [](const py::object& team) { shm::run_blocking_collective(shm::ValidateLiveTeamId(team), "aclshmem_barrier"); },
+        py::arg("team"), R"(Block until all PEs in the team reach the barrier. Raise RuntimeError on failure.)");
 
     m.def(
-        "aclshmem_barrier_all", &aclshmem_barrier_all, py::call_guard<py::gil_scoped_release>(),
-        R"(Block until all PEs in the world team reach the barrier.)");
+        "aclshmem_barrier_all", []() { shm::run_blocking_collective(ACLSHMEM_TEAM_WORLD, "aclshmem_barrier_all"); },
+        R"(Block until all PEs in the world team reach the barrier. Raise RuntimeError on failure.)");
 
     m.def(
         "aclshmem_sync",
-        [](const py::object& team) {
-            aclshmem_team_t team_id = shm::ValidateLiveTeamId(team);
-            py::gil_scoped_release release;
-            aclshmem_sync(team_id);
-        },
-        py::arg("team"), R"(Synchronize all PEs in the specified team.)");
+        [](const py::object& team) { shm::run_blocking_collective(shm::ValidateLiveTeamId(team), "aclshmem_sync"); },
+        py::arg("team"), R"(Synchronize all PEs in the team. Raise RuntimeError on failure.)");
 
     m.def(
-        "aclshmem_sync_all", &aclshmem_sync_all, py::call_guard<py::gil_scoped_release>(),
-        R"(Synchronize all PEs in the world team.)");
+        "aclshmem_sync_all", []() { shm::run_blocking_collective(ACLSHMEM_TEAM_WORLD, "aclshmem_sync_all"); },
+        R"(Synchronize all PEs in the world team. Raise RuntimeError on failure.)");
 
     m.def(
         "aclshmemx_barrier_on_stream",

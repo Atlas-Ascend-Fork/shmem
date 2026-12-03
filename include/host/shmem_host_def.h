@@ -277,6 +277,22 @@ static_assert(offsetof(aclshmem_runtime_config_t, rdma_qp_config) == 24, "RDMA r
 static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 32, "Runtime reserved ABI offset");
 
 /**
+ * @struct aclshmem_timeout_config_t
+ * @brief Timeout configuration appended to the initialization attributes.
+ *
+ * struct_size identifies this configuration layout and must equal sizeof(aclshmem_timeout_config_t).
+ * sync_timeout_us is the collective/software-local and RoCE team synchronization threshold in
+ * microseconds. Zero means unspecified: checks are disabled initially, and later instances inherit
+ * the frozen process value. Explicit thresholds must match while any instance is initialized.
+ * All reserved entries must be zero; future timeout settings may use these slots.
+ */
+typedef struct aclshmem_timeout_config {
+    uint32_t struct_size = sizeof(aclshmem_timeout_config);
+    uint32_t sync_timeout_us = 0;
+    uint32_t reserved[14] = {};
+} aclshmem_timeout_config_t;
+
+/**
  * @struct aclshmemx_init_attr_t
  * @brief Mandatory parameter for attributes used for initialization.
  *
@@ -293,15 +309,18 @@ static_assert(offsetof(aclshmem_runtime_config_t, reserved) == 32, "Runtime rese
  * flags.
  * - aclshmem_runtime_config_t runtime_config: Shared mode and per-initialization QP counts; see
  *   aclshmem_runtime_config_t.
- *   The attribute layout (whether runtime_config is read) is selected by option_attr.version, so callers must not
- *   overwrite option_attr wholesale and clobber the version written by the default member initializer.
+ * - aclshmem_timeout_config_t timeout_config: Timeout thresholds; see aclshmem_timeout_config_t.
+ * - uint64_t reserved[33]: General extension space; all entries must be zero. Keeps the total size
+ *   at 512 bytes with 8-byte alignment on supported 64-bit platforms.
+ *   The attribute layout (whether appended configurations are read) is selected by option_attr.version, so callers must
+ * not overwrite option_attr wholesale and clobber the version written by the default member initializer.
  */
 typedef struct aclshmemx_init_attr_t {
     int my_pe;
     int n_pes;
     char ip_port[ACLSHMEM_MAX_IP_PORT_LEN] = {};
     uint64_t local_mem_size;
-    aclshmem_init_optional_attr_t option_attr = {(2 << 16) + sizeof(aclshmemx_init_attr_t),
+    aclshmem_init_optional_attr_t option_attr = {(3 << 16) + sizeof(aclshmemx_init_attr_t),
                                                  ACLSHMEM_DATA_OP_MTE,
                                                  DEFAULT_TIMEOUT,
                                                  DEFAULT_TIMEOUT,
@@ -310,14 +329,18 @@ typedef struct aclshmemx_init_attr_t {
     void* comm_args = nullptr;
     uint64_t instance_id = 0;
     aclshmem_runtime_config_t runtime_config = {};
+    aclshmem_timeout_config_t timeout_config = {};
+    uint64_t reserved[33] = {};
 } aclshmemx_init_attr_t;
 #define shmem_init_attr_t aclshmemx_init_attr_t
 
-/// \brief Format-2 marker written by the default member initializer of
+/// \brief Format-3 marker written by the default member initializer of
 /// aclshmemx_init_attr_t::option_attr.version (high 16 bits: format number, low 16 bits: total
-/// attribute byte size). Historical values {0, (1<<16)+24, (1<<16)+120, (1<<16)+184} are decoded
-/// as the legacy 120-byte layout without runtime_config.
-constexpr int32_t ACLSHMEM_INIT_ATTR_VERSION = (2 << 16) + sizeof(aclshmemx_init_attr_t);
+/// attribute byte size). Historical values {0, (1<<16)+24, (1<<16)+120, (1<<16)+184, (1<<16)+512} are decoded
+/// as the legacy 120-byte layout without appended configurations. Format 2 / 184 bytes
+/// carries runtime_config, including the QP count requests. Format 3 / 512 bytes appends timeout_config
+/// and general reserved space without moving the existing fields.
+constexpr int32_t ACLSHMEM_INIT_ATTR_VERSION = (3 << 16) + sizeof(aclshmemx_init_attr_t);
 
 /**
  * @struct aclshmemx_uniqueid_t

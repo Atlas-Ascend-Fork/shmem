@@ -353,10 +353,13 @@ ACLSHMEM_DEVICE void aclshmemi_roce_xscale_cq_overrun_validation(uint32_t depth)
 }
 // This path does not validate whether target_idx is reachable; if an unsatisfiable target_idx is passed in the loop
 // will spin until the timeout fires.
+template <bool EnableTimeout>
 ACLSHMEM_DEVICE uint32_t aclshmemi_roce_xscale_poll_cq_overrun(
     uint32_t pe, uint32_t qp_idx, __gm__ aclshmemi_rdma_cq_ctx* cq_context, uint32_t target_idx,
-    AscendC::LocalTensor<uint64_t>& ub_local64, AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint64_t>& ub_local64, AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id,
+    aclshmemi_roce_sync_timeout_t* timeout)
 {
+    uint32_t timeout_failures = 0;
     auto cur_hardware_tail_addr = cq_context->tail_addr;
     dcci_cachelines((__gm__ uint8_t*)cur_hardware_tail_addr, sizeof(uint32_t));
     uint32_t cur_tail = *(__gm__ uint32_t*)(cur_hardware_tail_addr);
@@ -376,7 +379,7 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_xscale_poll_cq_overrun(
 
     ACLSHMEM_DEBUG_FUNC(aclshmemi_roce_xscale_cq_overrun_validation, depth);
 
-    while (run_cycles < ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES) {
+    while (EnableTimeout || run_cycles < ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES) {
         run_cycles++;
         dcci_cachelines((__gm__ uint8_t*)cqe_addr, sizeof(aclshmemi_xscdv_cqe64_t));
         wqn = cqe_addr->cqe.qp_id & ACLSHMEMI_XSC_CQE_QP_ID_MASK;
@@ -386,10 +389,10 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_xscale_poll_cq_overrun(
         // When checking owner_bit, expect_bit = cur_tail >> log(depth) is computed,
         // i.e. expect_bit = cur_tail >> 15. Since wqe_id is the lower 17 bits of cur_tail,
         // the two conditions are equivalent.
-        if (!aclshmemi_roce_xscale_check_cqe_owner(cqe_addr, wqe_id, depth)) {
-            continue;
-        }
-        if (wqe_id == last_wqe_id) {
+        if (!aclshmemi_roce_xscale_check_cqe_owner(cqe_addr, wqe_id, depth) || wqe_id == last_wqe_id) {
+            if constexpr (EnableTimeout) {
+                aclshmemi_roce_sync_check_cq(timeout, timeout_failures, pe, qp_idx, target_idx, cur_tail);
+            }
             continue;
         }
         // A wrap-around of the wqe_index was detected; advance the generation bit so cur_tail keeps increasing
@@ -424,6 +427,9 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_xscale_poll_cq_overrun(
             break;
         }
         last_wqe_id = wqe_id;
+        if constexpr (EnableTimeout) {
+            aclshmemi_roce_sync_check_cq(timeout, timeout_failures, pe, qp_idx, target_idx, cur_tail);
+        }
     }
 
     // When CQ overrun (ignore-overrun) mode is enabled, ringing the CQ doorbell is not required, but cur_tail still
@@ -446,19 +452,20 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_xscale_poll_cq_overrun(
 
 // This function consumes CQEs until the CQE wqe_id reaches the last WQE before target_idx. If this requirement is not
 // met within the internally set timeout period, the function is considered to have an error.
-template <>
-ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE>(
+template <bool EnableTimeout>
+ACLSHMEM_DEVICE uint32_t aclshmemi_xscale_poll_cq_impl(
     uint32_t pe, uint32_t qp_idx, uint32_t target_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
+    uint32_t timeout_failures = 0;
     __gm__ aclshmemi_rdma_info* rdma_info = aclshmemi_qp_info_fetch();
     uint32_t qp_num = rdma_info->qp_num;
     __gm__ aclshmemi_rdma_cq_ctx* cq_context =
         (__gm__ aclshmemi_rdma_cq_ctx*)(rdma_info->scq_ptr +
                                         ((uint64_t)pe * qp_num + qp_idx) * sizeof(aclshmemi_rdma_cq_ctx));
     if ((cq_context->cq_attr_flags & ACLSHMEMI_IBV_CREATE_CQ_ATTR_IGNORE_OVERRUN) != 0) {
-        return aclshmemi_roce_xscale_poll_cq_overrun(
-            pe, qp_idx, cq_context, target_idx, ub_local64, ub_local32, sync_id);
+        return aclshmemi_roce_xscale_poll_cq_overrun<EnableTimeout>(
+            pe, qp_idx, cq_context, target_idx, ub_local64, ub_local32, sync_id, timeout);
     }
     auto cq_base_addr = cq_context->buf_addr;
     auto cqe_size = cq_context->cqe_size;
@@ -482,17 +489,21 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE
     uint32_t wqn = 0;
     uint32_t target_wqe_id = (target_idx - 1U) & ACLSHMEMI_XSC_CQE_WQE_INDEX_MASK;
     bool target_reached = false;
+    uint32_t completed_sq = current_sq_tail;
 
     while (!target_reached) {
         run_cycles = 0;
         __gm__ aclshmemi_xscdv_cqe64_t* cqe_addr =
             (__gm__ aclshmemi_xscdv_cqe64_t*)(cq_base_addr + cqe_size * (cur_tail % depth));
         while (!aclshmemi_roce_xscale_check_cqe_owner(cqe_addr, cur_tail, depth) &&
-               run_cycles < ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES) {
+               (EnableTimeout || run_cycles < ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES)) {
             run_cycles++;
+            if constexpr (EnableTimeout) {
+                aclshmemi_roce_sync_check_cq(timeout, timeout_failures, pe, qp_idx, target_idx, completed_sq);
+            }
             dcci_cachelines((__gm__ uint8_t*)cqe_addr, sizeof(aclshmemi_xscdv_cqe64_t));
         }
-        if (run_cycles >= ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES) {
+        if (timeout == nullptr && run_cycles >= ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_CYCLES) {
             // timeout and not received CQE with owner bit set
             status = ACLSHMEMI_XSC_POLL_CQ_TIMEOUT_ERROR;
             ACLSHMEM_DEBUG_FUNC(aclshmemi_roce_xscale_dump_cqe, cqe_addr);
@@ -519,6 +530,10 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE
             trap();
             break;
         }
+        if constexpr (EnableTimeout) {
+            // A CQE can complete a batch of WQEs. Recover the next SQ position across WQE ID wrap.
+            completed_sq += ((cqe_wqe_id - completed_sq) & ACLSHMEMI_XSC_CQE_WQE_INDEX_MASK) + 1U;
+        }
         target_reached = cqe_wqe_id == target_wqe_id;
     }
 
@@ -531,6 +546,17 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE
         pe, qp_idx, cur_tail, ub_local64, ub_local32, sync_id);
 
     return status;
+}
+
+template <>
+ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE>(
+    uint32_t pe, uint32_t qp_idx, uint32_t target_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
+{
+    if (timeout == nullptr) {
+        return aclshmemi_xscale_poll_cq_impl<false>(pe, qp_idx, target_idx, ub_local64, ub_local32, sync_id, nullptr);
+    }
+    return aclshmemi_xscale_poll_cq_impl<true>(pe, qp_idx, target_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 ACLSHMEM_DEVICE __gm__ uint8_t* aclshmemi_roce_xscale_fill_wqe_ctrl_seg(
@@ -663,7 +689,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell<aclshmemi_rdma_backend_t::X
 template <aclshmemi_rdma_opcode_t OP_CODE>
 ACLSHMEM_DEVICE void aclshmemi_xscale_post_send_read_write(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     constexpr int XSCALE_POLL_CQ_THRESHOLD = 16;
     constexpr uint32_t ACLSHMEMI_XSCDV_WRITE_READ_DS_DATA_NUM = 2;
@@ -691,9 +717,12 @@ ACLSHMEM_DEVICE void aclshmemi_xscale_post_send_read_write(
     auto sq_ci_addr = sq_context->tail_addr;
     dcci_cachelines((__gm__ uint8_t*)sq_ci_addr, 8);
     uint32_t cur_tail = (*(__gm__ uint32_t*)(sq_ci_addr));
+    if (timeout != nullptr) {
+        timeout->submitted = cur_head;
+    }
     if ((cur_head + XSCALE_POLL_CQ_THRESHOLD) % depth == (depth + cur_tail) % depth) {
         uint32_t ret = aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::XSCALE>(
-            pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id);
+            pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id, timeout);
         if (ret) {
             ACLSHMEM_DEBUG_FUNC(
                 aclshmemi_kernel_printf,
@@ -1148,19 +1177,19 @@ ACLSHMEM_DEVICE void aclshmemi_rdma_xscdv_post_send_atomic(
 template <>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send<aclshmemi_rdma_backend_t::XSCALE, aclshmemi_rdma_opcode_t::OP_RDMA_WRITE>(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     aclshmemi_xscale_post_send_read_write<aclshmemi_rdma_opcode_t::OP_RDMA_WRITE>(
-        wr, pe, qp_idx, ub_local64, ub_local32, sync_id);
+        wr, pe, qp_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 template <>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send<aclshmemi_rdma_backend_t::XSCALE, aclshmemi_rdma_opcode_t::OP_RDMA_READ>(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     aclshmemi_xscale_post_send_read_write<aclshmemi_rdma_opcode_t::OP_RDMA_READ>(
-        wr, pe, qp_idx, ub_local64, ub_local32, sync_id);
+        wr, pe, qp_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 /*

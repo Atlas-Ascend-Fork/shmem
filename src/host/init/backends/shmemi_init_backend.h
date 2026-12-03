@@ -73,7 +73,8 @@ public:
         aclshmemx_init_attr_t* attr, aclshmem_device_host_state_t* state, aclshmemi_bootstrap_handle_t* handle,
         std::unique_ptr<shm::UserBufferHeapInput> user_buffer_heap_input,
         const shm::transport::UdmaQpConfig& udma_qp_config,
-        const shm::transport::TransportOptions::RdmaQpConfig& rdma_qp_config, uint32_t sdma_qp_num);
+        const shm::transport::TransportOptions::RdmaQpConfig& rdma_qp_config, uint32_t sdma_qp_num,
+        uint32_t sync_timeout_us);
     void* get_buffer_ptr(const void* local_ptr);
     int release_aclshmem_entity(uint64_t instance_id);
     int get_qp_num(uint64_t instance_id, data_op_engine_type_t engine, uint32_t* out);

@@ -11,6 +11,7 @@
 #define ACLSHMEM_RDMA_DEVICE_BACKEND_BASE_H
 
 #include "device/shmem_def.h"
+#include "utils/shmemi_roce_sync_timeout.h"
 #include "gm2gm/engine/shmemi_device_rdma.h"
 #include "shmemi_device_common.h"
 
@@ -127,7 +128,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell(
 template <aclshmemi_rdma_backend_t B, aclshmemi_rdma_opcode_t OP_CODE>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id);
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout = nullptr);
 
 /**
  * @brief Ring CQ DB for RDMA operation
@@ -160,7 +161,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_cq_doorbell(
 template <aclshmemi_rdma_backend_t B>
 ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq(
     uint32_t pe, uint32_t qp_idx, uint32_t target_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id);
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout = nullptr);
 
 /*
  *  =====================================================================================================
@@ -265,7 +266,8 @@ ACLSHMEM_DEVICE void aclshmemi_roce_commit_rma_wqes(
 template <typename T, aclshmemi_rdma_backend_t B>
 ACLSHMEM_DEVICE void aclshmemi_roce_write(
     __gm__ T* dst, __gm__ T* src, uint32_t pe, uint32_t qp_idx, uint64_t message_len,
-    AscendC::LocalTensor<uint64_t>& ub_local64, AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint64_t>& ub_local64, AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id,
+    aclshmemi_roce_sync_timeout_t* timeout = nullptr)
 {
     aclshmemi_rdma_send_wr wr = {};
     wr.remote_addr = (__gm__ uint8_t*)dst;
@@ -273,7 +275,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_write(
     wr.message_len = message_len;
 
     aclshmemi_roce_post_send<B, aclshmemi_rdma_opcode_t::OP_RDMA_WRITE>(
-        wr, pe, qp_idx, ub_local64, ub_local32, sync_id);
+        wr, pe, qp_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 /**

@@ -40,7 +40,8 @@ else()
     set(UT_LIBRARIES "")
 endif()
 
-target_link_libraries(aclshmem_unittest PRIVATE ${UT_LIBRARIES} aclshmem_unittest_device gtest gmock gcov aclshmem_unittest_include shmem_utils)
+target_link_libraries(aclshmem_unittest PRIVATE ${UT_LIBRARIES} aclshmem_unittest_device aclshmem_sync_timeout_test_device gtest gmock gcov aclshmem_unittest_include shmem_utils)
+
 
 # MPI tests execute directly under mpiexec; they must not fork initialized MPI ranks.
 if(TARGET aclshmem_bootstrap_mpi)

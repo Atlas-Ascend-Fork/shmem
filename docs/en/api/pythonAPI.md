@@ -625,7 +625,9 @@
     |Parameter/Return Value|Direction|Meaning|
     |-|-|-|
     |attributes|[in]|Initialization attributes (`InitAttr`), including `my_rank` (local PE index satisfying `0 <= my_rank < n_ranks`), `n_ranks` (total number of PEs), and `local_mem_size` (memory allocated to each PE in bytes)|
-    |Return Value|[out]|Result code. Success: 0. Failure: -1.|
+    |Return Value|[out]|Zero on success or a nonzero error code. A threshold that conflicts with a live instance returns `ACLSHMEM_NOT_SUPPORTED` (-100).|
+
+    Check initialization failure with `if ret != 0`.
 
 2. **aclshmem_finalize** — Destroy the shared memory module and release all resources.
     ```python
@@ -1460,7 +1462,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     The binding accepts count integers from 0 through `2**32 - 1`. Values such as `-1` and `2**32` raise `TypeError` before the native setter is called. The same conversion applies when assigning the three `RuntimeConfig` count properties; representable values are stored, and their engine ranges are checked during initialization.
 
-    Keep the default `InitAttr().option_attr.version` to use these count fields. Recognized legacy versions, including zero, ignore the entire `runtime_config` and use process count presets; an unrecognized version makes initialization return `ACLSHMEM_INVALID_PARAM`.
+    Keep the default `InitAttr().option_attr.version` to use these count fields. The historical 120-byte layout, including version zero, uses process presets. Format 2 (184 bytes) retains `runtime_config`. Format 3 (512 bytes) also includes `timeout_config`. An unrecognized version returns `ACLSHMEM_INVALID_PARAM`.
 
     `attributes.runtime_config.sdma_qp_num`, `udma_qp_num` and `rdma_qp_num` default to zero, inheriting their process presets (initially 1). A nonzero count overrides only this instance without changing its preset, regardless of setter/attribute assignment order. All count fields are validated, including those of disabled engines. A build without RDMA v2 requires `rdma_qp_num=0`. Invalid counts fail without automatic reduction. Select engines separately with `option_attr.data_op_engine_type`. All PEs must agree on effective counts and the engine mask.
 
@@ -1845,6 +1847,8 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |-|-|-|
     |Return Value|-|No return value|
 
+    The four blocking sync and barrier functions above raise `RuntimeError` on execution failure, including a configured device timeout.
+
 86. **aclshmemx_barrier_on_stream** — Enqueue a barrier for a specified team on an ACL stream.
 
     ```python
@@ -2017,10 +2021,19 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |comm_args|[in]|Integer address of the bootstrap argument storage. Defaults to 0. Accepts nonnegative integers within the address range and rejects bool values|
     |option_attr|[in]|`OptionalAttr` optional attribute configurations|
     |runtime_config|[in]|`RuntimeConfig`: per-instance count requests and UDMA shared-jetty mode; zero counts inherit process presets.|
+    |timeout_config|[in]|`TimeoutConfig`. Set `sync_timeout_us` to configure the synchronization timeout in microseconds.|
     |instance_id|[in]|Multi-instance ID; the binding accepts only non-bool integers from 0 to 254. The default is 0.|
 
     `my_pe` and `my_rank` name the same field, as do `n_pes` and `n_ranks`.
     `set_comm_args(address, owner)` sets the address and retains an optional Python owner. Assigning `comm_args` directly clears the previous owner held by the object. Initialization uses a copy of the attributes taken at entry and retains the owner from that copy until the call returns.
+
+    ```python
+    attr = InitAttr()
+    attr.timeout_config.sync_timeout_us = 5_000_000
+    ```
+
+    Keep the default layout version and fill in the remaining initialization attributes. Explicit thresholds range from 1 to `2**32 - 1`. Zero disables detection for the first instance and inherits the effective process threshold for later instances.
+    While an instance is alive, an explicit conflicting threshold causes the low-level Python bindings `aclshmem_init`, `aclshmemx_init_attr`, and `aclshmemx_init_attr_with_buffers` to return `ACLSHMEM_NOT_SUPPORTED` (-100). The high-level `shmem.core.init_attr` raises `AclshmemError` with `ret=-100` in the message.
 
 5. **TeamConfig** class — Team configurations
 

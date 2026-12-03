@@ -57,6 +57,8 @@ rank 0: 广播 uid                              // 库不负责广播
 
 完整样例见 `examples/init`。多 instance 见 [multi_instance.md](multi_instance.md)。
 
+同步阈值通过 `timeout_config.sync_timeout_us` 配置，类型为 `uint32_t`，单位为微秒。0 表示未指定：首次关闭超时检测，后续实例继承进程冻结值。生效值经每实例 extra context 中的内部设备配置区传递，公开设备状态结构不增加字段；设备按当前实例读取。最后一个实例释放后恢复关闭状态。
+
 ### 1.4 初始化状态
 
 | `aclshmemx_init_status()` | 含义 |
@@ -177,13 +179,18 @@ UID 的 `addr` 来自 `SHMEM_UID_SESSION_ID` 或 `SHMEM_UID_SOCK_IFNAME`；`magi
 | `ip_port` | Default：`tcp://host:port` 或 `tcp6://[host]:port`，端口 > 1024 |
 | `comm_args` | Default/UID：`aclshmemx_uniqueid_t*`；MPI：`MPI_Comm*` |
 | `instance_id` | 多 instance 标识，默认 0 |
-| `option_attr.version` | 属性布局判别（头文件默认成员初始化写入 `0x000200B8`，格式 2 / 184 字节；勿整体覆盖 `option_attr`，见 §3.3.2） |
+| `option_attr.version` | 属性布局判别（头文件默认成员初始化写入 `0x00030200`，格式 3 / 512 字节；勿整体覆盖 `option_attr`，见 §3.3.2） |
 | `option_attr.data_op_engine_type` | 传输通路位或（见下表） |
 | `option_attr.shm_init_timeout` | 传入 `CreateStore` 的 `connMaxRetry`（实现为重试次数，见 [config_store_bootstrap.md §10.1](config_store_bootstrap.md#101-超时汇总)） |
 | `option_attr.control_operation_timeout` | 转为 `SmemGroupOption.timeoutMs` |
 | `option_attr.sockFd` | rank 0 预绑定 socket |
 | `runtime_config.udma_shared_jetty` | UDMA shared jetty 三态开关（`ACLSHMEM_CONFIG_DEFAULT/DISABLED/ENABLED`），进程级配置，见 §3.3.2 |
-| `runtime_config.reserved` | 预留槽，必须全零 |
+| `runtime_config.sdma_qp_num / udma_qp_num / rdma_qp_num` | 本次初始化请求的 QP 数，0 继承进程预设值 |
+| `runtime_config.reserved` | 8 个预留槽，必须全零 |
+| `timeout_config.struct_size` | 独立超时配置大小，当前为 64；值初始化自动填写 |
+| `timeout_config.sync_timeout_us` | 同步阈值，微秒；0 未指定，首次关闭，后续继承冻结值 |
+| `timeout_config.reserved` | 14 个预留槽，必须全零 |
+| `reserved` | 33 个 `uint64_t` 通用预留槽（264 字节），必须全零；在支持的 64 位平台上，总大小 512 字节、对齐 8 字节 |
 
 **传输通路标志**
 
@@ -230,7 +237,7 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 - `aclshmemx_init_status()` 须为 `ACLSHMEM_STATUS_NOT_INITIALIZED`（`is_aclshmem_created == false`），禁止重复 init
 - `aclshmemx_set_log_level(ERROR_LEVEL)`；`SHMEM_LOG_LEVEL` 可覆盖
 - `check_attr`：PE 范围、`local_mem_size`、超时非 0、`data_op_engine_type` bitmask
-- `decode_runtime_config`：按 `option_attr.version` 判别属性布局——历史值 {0, 0x00010018, 0x00010078, 0x000100B8} 按 120 字节旧前缀解释（runtime_config 视为全 DEFAULT），`0x000200B8` 读 184 字节布局并校验三态枚举与 reserved 全零，其余拒绝（`INVALID_PARAM`）
+- `decode_runtime_config`：按 `option_attr.version` 判别属性布局——历史值 {0, 0x00010018, 0x00010078, 0x000100B8, 0x00010200} 按 120 字节旧前缀解释（runtime_config 视为全 DEFAULT），`0x000200B8` 读旧 184 字节布局，读取 runtime_config 中的 shared jetty、QP 数及可选的稀疏 QP 配置，并要求 8 个保留字全零；`0x00030200` 读当前 512 字节布局（包含 64 字节 `timeout_config`），校验三态枚举、`struct_size`、两组配置 reserved 及尾部 33 个通用预留槽全零，已有字段偏移不变。旧布局不读取新尾部，其余布局拒绝（`INVALID_PARAM`）。预留槽可维持将来布局大小，旧库仍会拒绝其不认识的非零配置，不保证新应用对旧库的前向兼容
 - `apply_runtime_config`：三态合并进 `g_udma_qp_config.sharedJettyEnabled`（冻结期显式冲突返回 `NOT_SUPPORTED`，DEFAULT 采纳冻结值）；生效开启时按需加载 libhcomm 并校验 channel config API，缺失则 `NOT_SUPPORTED`
 
 #### 3.3.3 Bootstrap 加载

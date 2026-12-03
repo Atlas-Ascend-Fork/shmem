@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <cstdlib>
+#include <unistd.h>
 #include <mpi.h>
 #include <gtest/gtest.h>
 #include "acl/acl.h"
@@ -150,6 +151,56 @@ void CheckFailureAndRetry(bool application_owned, bool explicit_world = false)
 TEST(MpiBootstrapTest, ApplicationOwnedFailureAndRetry) { CheckFailureAndRetry(true); }
 TEST(MpiBootstrapTest, LibraryOwnedFailureAndRetry) { CheckFailureAndRetry(false); }
 TEST(MpiBootstrapTest, LibraryOwnedExplicitWorldFailureAndRetry) { CheckFailureAndRetry(false, true); }
+
+TEST(MpiBootstrapTest, TimeoutConfigurationFailureOnOneRank)
+{
+    int rank = 0, ranks = 0;
+    ASSERT_TRUE(ReadLauncherGroup(rank, ranks));
+    alarm(90);
+    const char* first_device = std::getenv("SHMEM_UT_FIRST_DEVICE");
+    const int device = rank + (first_device == nullptr ? 0 : std::atoi(first_device));
+    ASSERT_EQ(MPI_Init(nullptr, nullptr), MPI_SUCCESS);
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+
+    aclshmemx_init_attr_t attr{};
+    attr.my_pe = rank;
+    attr.n_pes = ranks;
+    attr.local_mem_size = 64ULL << 20;
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_MTE;
+    if (rank == 1) {
+        attr.timeout_config.struct_size = 0;
+    }
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &attr), ACLSHMEM_INVALID_PARAM);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+
+    MPI_Comm self = MPI_COMM_SELF;
+    aclshmemx_init_attr_t existing{};
+    existing.my_pe = 0;
+    existing.n_pes = 1;
+    existing.local_mem_size = attr.local_mem_size;
+    existing.option_attr.data_op_engine_type = attr.option_attr.data_op_engine_type;
+    existing.comm_args = &self;
+    existing.timeout_config.sync_timeout_us = rank == 0 ? 5000000U : 6000000U;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &existing), ACLSHMEM_SUCCESS);
+
+    attr.timeout_config.struct_size = sizeof(aclshmem_timeout_config_t);
+    attr.timeout_config.sync_timeout_us = 5000000U;
+    attr.instance_id = 1;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &attr), ACLSHMEM_NOT_SUPPORTED);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
+    void* block = aclshmem_malloc(64);
+    ASSERT_NE(block, nullptr);
+    aclshmem_free(block);
+    EXPECT_EQ(aclshmem_team_sync(ACLSHMEM_TEAM_WORLD), ACLSHMEM_SUCCESS);
+
+    ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(MPI_Barrier(MPI_COMM_WORLD), MPI_SUCCESS);
+    EXPECT_EQ(MPI_Finalize(), MPI_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+    alarm(0);
+}
 
 TEST(MpiBootstrapTest, LibraryOwnedFailureWithoutRetry)
 {

@@ -222,7 +222,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell_from_cache<aclshmemi_rdma_b
 template <aclshmemi_rdma_opcode_t OP_CODE>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send_read_write(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     __gm__ aclshmemi_rdma_info* rdma_info = aclshmemi_qp_info_fetch();
     uint32_t qp_num = rdma_info->qp_num;
@@ -242,8 +242,12 @@ ACLSHMEM_DEVICE void aclshmemi_roce_post_send_read_write(
 
     // Poll CQ if send queue is full
     dcci_cachelines((__gm__ uint8_t*)sq_ci_addr, 8);
+    if (timeout != nullptr) {
+        timeout->submitted = cur_head;
+    }
     if ((cur_head + 10) % depth == (*(__gm__ uint32_t*)(sq_ci_addr)) % depth) {
-        aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE>(pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id);
+        aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE>(
+            pe, qp_idx, cur_head, ub_local64, ub_local32, sync_id, timeout);
     }
     ACLSHMEM_DEBUG_FUNC(aclshmemi_rdma_debug_ensure_sq_capacity, sq_context, pe, qp_idx, 1U);
 
@@ -276,19 +280,19 @@ ACLSHMEM_DEVICE void aclshmemi_roce_post_send_read_write(
 template <>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send<aclshmemi_rdma_backend_t::IN_DIE, aclshmemi_rdma_opcode_t::OP_RDMA_WRITE>(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     aclshmemi_roce_post_send_read_write<aclshmemi_rdma_opcode_t::OP_RDMA_WRITE>(
-        wr, pe, qp_idx, ub_local64, ub_local32, sync_id);
+        wr, pe, qp_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 template <>
 ACLSHMEM_DEVICE void aclshmemi_roce_post_send<aclshmemi_rdma_backend_t::IN_DIE, aclshmemi_rdma_opcode_t::OP_RDMA_READ>(
     aclshmemi_rdma_send_wr& wr, uint32_t pe, uint32_t qp_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
     aclshmemi_roce_post_send_read_write<aclshmemi_rdma_opcode_t::OP_RDMA_READ>(
-        wr, pe, qp_idx, ub_local64, ub_local32, sync_id);
+        wr, pe, qp_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 template <>
@@ -332,11 +336,12 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_cq_doorbell<aclshmemi_rdma_backend_t::I
     AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(sync_id);
 }
 
-template <>
-ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE>(
+template <bool EnableTimeout>
+ACLSHMEM_DEVICE uint32_t aclshmemi_in_die_poll_cq_impl(
     uint32_t pe, uint32_t qp_idx, uint32_t target_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
-    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
 {
+    uint32_t timeout_failures = 0;
     __gm__ aclshmemi_rdma_info* rdma_info = aclshmemi_qp_info_fetch();
 
     uint32_t qp_num = rdma_info->qp_num;
@@ -368,10 +373,14 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE
         __gm__ aclshmemi_cqe_ctx* cqe_addr =
             (__gm__ aclshmemi_cqe_ctx*)(cq_base_addr + cqe_size * (cur_tail & (depth - 1)));
         // Bound each CQE readiness wait independently, as on HNS_1825.
-        const uint64_t start_cycles = static_cast<uint64_t>(AscendC::GetSystemCycle());
+        const uint64_t start_cycles = !EnableTimeout ? static_cast<uint64_t>(AscendC::GetSystemCycle()) : 0;
         uint32_t cqe_byte4 = *(__gm__ uint32_t*)cqe_addr;
         bool cqe_ready = ((cqe_byte4 & (1 << shift_width)) != 0) != ((cur_tail & depth) != 0);
-        while (!cqe_ready && static_cast<uint64_t>(AscendC::GetSystemCycle()) - start_cycles < POLL_CQ_TIMEOUT_CYCLES) {
+        while (!cqe_ready && (EnableTimeout || static_cast<uint64_t>(AscendC::GetSystemCycle()) - start_cycles <
+                                                   POLL_CQ_TIMEOUT_CYCLES)) {
+            if constexpr (EnableTimeout) {
+                aclshmemi_roce_sync_check_cq(timeout, timeout_failures, pe, qp_idx, target_idx, current_sq_tail);
+            }
             dcci_cachelines((__gm__ uint8_t*)cqe_addr, 32);
             cqe_byte4 = *(__gm__ uint32_t*)cqe_addr;
             cqe_ready = ((cqe_byte4 & (1 << shift_width)) != 0) != ((cur_tail & depth) != 0);
@@ -418,6 +427,17 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE
     ub_local32.SetValue(0, current_sq_tail);
     aclshmemi_roce_write_ub_to_gm_with_sync(sq_context->tail_addr, ub_local32, sizeof(uint32_t), sync_id);
     return poll_status;
+}
+
+template <>
+ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE>(
+    uint32_t pe, uint32_t qp_idx, uint32_t target_idx, AscendC::LocalTensor<uint64_t>& ub_local64,
+    AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id, aclshmemi_roce_sync_timeout_t* timeout)
+{
+    if (timeout == nullptr) {
+        return aclshmemi_in_die_poll_cq_impl<false>(pe, qp_idx, target_idx, ub_local64, ub_local32, sync_id, nullptr);
+    }
+    return aclshmemi_in_die_poll_cq_impl<true>(pe, qp_idx, target_idx, ub_local64, ub_local32, sync_id, timeout);
 }
 
 /*

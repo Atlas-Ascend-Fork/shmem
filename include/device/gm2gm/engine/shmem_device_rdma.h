@@ -968,12 +968,16 @@ ACLSHMEM_DEVICE void aclshmemx_roce_qp_quiet(
  * @brief RDMA Team Sync function. Performs a synchronization operation on the specified team,
  * ensuring all PEs in the team reach the sync point before proceeding.
  * This is a collective operation that uses RDMA-based dissemination algorithm.
+ * Call once from one AIV per participating PE. On a configured synchronization
+ * timeout, the kernel traps. Check the Host synchronization status of the
+ * stream that executed the kernel.
  *        WARNING: This interface reads UB buffer and sync_id from device_state->rdma_config.
  *        If aclshmemx_set_rdma_config is not called to configure device_state's buf and sync_id,
  *        or if multiple concurrent operations share the same rdma_config, resource conflicts
  *        may occur. Use the overload with explicit buf and sync_id parameters for concurrent scenarios.
  *
  * @param team              [in] Pointer to the team on which to perform synchronization.
+ * @return 0 on normal completion.
  */
 ACLSHMEM_DEVICE int aclshmemx_roce_team_sync(aclshmemx_team_t* team);
 #define aclshmemx_roce_sync aclshmemx_roce_team_sync
@@ -988,7 +992,9 @@ ACLSHMEM_DEVICE int aclshmemx_roce_team_sync(aclshmemx_team_t* team);
  * @param team              [in] Pointer to the team on which to perform synchronization.
  * @param buf               [in] Pointer on local UB, available space larger than 128 Bytes.
  * @param sync_id           [in] ID used to Sync S\\MTE3 Event.
- * @return 0 on success, non-zero on failure.
+ * @return 0 on normal completion.
+ * @note The one-AIV-per-PE and timeout contract is the same as for the overload
+ *       that takes only a team. A timeout terminates the kernel.
  */
 template <typename T>
 ACLSHMEM_DEVICE int aclshmemx_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T* buf, uint32_t sync_id);
@@ -997,6 +1003,7 @@ ACLSHMEM_DEVICE int aclshmemx_roce_team_sync(aclshmemx_team_t* team, __ubuf__ T*
  * @brief RDMA Sync All function. Performs a synchronization operation on all PEs
  * (ACLSHMEM_TEAM_WORLD), ensuring all PEs reach the sync point before proceeding.
  * Equivalent to aclshmemx_roce_team_sync with ACLSHMEM_TEAM_WORLD team.
+ * See aclshmemx_roce_team_sync for the participation and timeout contract.
  *        WARNING: This interface reads UB buffer and sync_id from device_state->rdma_config.
  *        If aclshmemx_set_rdma_config is not called to configure device_state's buf and sync_id,
  *        or if multiple concurrent operations share the same rdma_config, resource conflicts
@@ -1008,6 +1015,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_sync_all();
  * @brief RDMA Sync All function with explicit UB buffer and sync_id. Performs a synchronization
  * operation on all PEs (ACLSHMEM_TEAM_WORLD), ensuring all PEs reach the sync point before proceeding.
  * Equivalent to aclshmemx_roce_team_sync with ACLSHMEM_TEAM_WORLD team.
+ * See aclshmemx_roce_team_sync for the participation and timeout contract.
  *        This version allows the caller to explicitly provide UB buffer and sync_id, avoiding resource
  *        conflicts with the default rdma_config in device_state.
  *
@@ -1022,6 +1030,7 @@ ACLSHMEM_DEVICE void aclshmemx_roce_sync_all(__ubuf__ T* buf, uint32_t sync_id);
  * ensuring all previous RDMA operations are completed and all PEs in the team
  * reach the barrier point before proceeding. This function first performs a quiet
  * operation on all QPs for all PEs in the team, then performs a sync operation.
+ * See aclshmemx_roce_team_sync for participation and timeout behavior of the sync phase.
  *        WARNING: This interface reads UB buffer and sync_id from device_state->rdma_config.
  *        If aclshmemx_set_rdma_config is not called to configure device_state's buf and sync_id,
  *        or if multiple concurrent operations share the same rdma_config, resource conflicts
@@ -1036,6 +1045,7 @@ ACLSHMEM_DEVICE int aclshmemx_roce_barrier(aclshmemx_team_t* team);
  * on the specified team, ensuring all previous RDMA operations are completed and all PEs in the team
  * reach the barrier point before proceeding. This function first performs a quiet operation on all QPs
  * for all PEs in the team, then performs a sync operation.
+ * See aclshmemx_roce_team_sync for participation and timeout behavior of the sync phase.
  *        This version allows the caller to explicitly provide UB buffer and sync_id, avoiding resource
  *        conflicts with the default rdma_config in device_state.
  *

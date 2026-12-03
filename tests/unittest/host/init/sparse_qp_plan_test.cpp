@@ -113,7 +113,7 @@ TEST(TestSparseQpPlan, PeerAllocationFailureStopsBeforePlanExchange)
     }
 }
 
-TEST(TestSparseQpPlan, LegacySnapshotDoesNotReadPast120ByteObject)
+TEST(TestSparseQpPlan, LegacySnapshotDoesNotReadPastCallerObject)
 {
     const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     void* memory = mmap(nullptr, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -133,6 +133,25 @@ TEST(TestSparseQpPlan, LegacySnapshotDoesNotReadPast120ByteObject)
         EXPECT_EQ(snapshot.runtime_config.udma_qp_config, nullptr);
         EXPECT_EQ(snapshot.runtime_config.rdma_qp_config, nullptr);
     }
+    constexpr size_t runtime_prefix_size = offsetof(aclshmemx_init_attr_t, timeout_config);
+    aclshmemx_init_attr_t source{};
+    source.option_attr.version = (2 << 16) + runtime_prefix_size;
+    aclshmem_udma_qp_config_t udma{};
+    aclshmem_rdma_qp_config_t rdma{};
+    source.runtime_config.udma_qp_num = 2;
+    source.runtime_config.udma_qp_config = &udma;
+    source.runtime_config.rdma_qp_config = &rdma;
+    source.timeout_config.sync_timeout_us = 123;
+    auto* runtime_prefix = prefix + 120 - runtime_prefix_size;
+    std::memcpy(runtime_prefix, &source, runtime_prefix_size);
+    aclshmemx_init_attr_t snapshot{};
+    ASSERT_EQ(
+        shm::SnapshotInitAttr(*reinterpret_cast<const aclshmemx_init_attr_t*>(runtime_prefix), snapshot),
+        ACLSHMEM_SUCCESS);
+    EXPECT_EQ(snapshot.runtime_config.udma_qp_num, 2U);
+    EXPECT_EQ(snapshot.runtime_config.udma_qp_config, nullptr);
+    EXPECT_EQ(snapshot.runtime_config.rdma_qp_config, nullptr);
+    EXPECT_EQ(snapshot.timeout_config.sync_timeout_us, 0U);
     EXPECT_EQ(munmap(memory, page * 2), 0);
 }
 } // namespace

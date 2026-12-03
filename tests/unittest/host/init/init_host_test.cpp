@@ -48,8 +48,15 @@ void exception_report_test_callback(void* exception_info) { (void)exception_info
 } // namespace shm
 
 static_assert(sizeof(aclshmem_init_optional_attr_t) == 24, "Unexpected init optional attr ABI change");
+static_assert(sizeof(aclshmem_timeout_config_t) == 64, "Unexpected timeout config ABI change");
+static_assert(offsetof(aclshmemx_init_attr_t, comm_args) == 104, "Existing fields must not move");
+static_assert(offsetof(aclshmemx_init_attr_t, instance_id) == 112, "Existing fields must not move");
+static_assert(offsetof(aclshmemx_init_attr_t, runtime_config) == 120, "Runtime config must not move");
+static_assert(offsetof(aclshmemx_init_attr_t, timeout_config) == 184, "Timeout config must be appended");
 static_assert(sizeof(aclshmem_runtime_config_t) == 64, "Unexpected runtime config ABI change");
-static_assert(sizeof(aclshmemx_init_attr_t) == 184, "Unexpected init attr ABI change");
+static_assert(offsetof(aclshmemx_init_attr_t, reserved) == 248, "General reserved space must be appended");
+static_assert(sizeof(aclshmemx_init_attr_t) == 512, "Unexpected init attr ABI change");
+static_assert(alignof(aclshmemx_init_attr_t) == 8, "Preserve the init attr alignment");
 static_assert(sizeof(aclshmemx_net_layer_t) == sizeof(uint32_t), "Unexpected netLayer ABI width");
 static_assert(alignof(aclshmem_runtime_config_t) == 8, "Unexpected runtime alignment");
 static_assert(offsetof(aclshmem_runtime_config_t, sdma_qp_num) == 4, "Unexpected SDMA count offset");
@@ -662,15 +669,21 @@ TEST(TestInitAPI, TestSetUdmaQpNumBeforeInit)
 
 // =============================== runtime_config UT ===============================
 
-// 纯布局回归：值初始化的 attr 自动带格式 2 version 与全 DEFAULT runtime_config。
+// 纯布局回归：值初始化的 attr 自动带格式 3 version、全 DEFAULT 配置与全零预留区。
 TEST(TestInitAPI, TestRuntimeConfigAttrVersionDefault)
 {
     aclshmemx_init_attr_t attr{};
-    EXPECT_EQ(attr.option_attr.version, (2 << 16) + 184);
+    EXPECT_EQ(attr.option_attr.version, (3 << 16) + 512);
+    EXPECT_TRUE(
+        std::all_of(std::begin(attr.reserved), std::end(attr.reserved), [](uint64_t value) { return value == 0; }));
     EXPECT_EQ(attr.runtime_config.sdma_qp_num, 0U);
     EXPECT_EQ(attr.runtime_config.udma_qp_num, 0U);
     EXPECT_EQ(attr.runtime_config.rdma_qp_num, 0U);
     EXPECT_EQ(attr.runtime_config.udma_shared_jetty, ACLSHMEM_CONFIG_DEFAULT);
+    EXPECT_EQ(attr.timeout_config.sync_timeout_us, 0U);
+    EXPECT_EQ(attr.timeout_config.struct_size, sizeof(aclshmem_timeout_config_t));
+    EXPECT_TRUE(std::all_of(
+        attr.timeout_config.reserved, attr.timeout_config.reserved + 14, [](uint32_t value) { return value == 0; }));
     EXPECT_TRUE(std::all_of(
         attr.runtime_config.reserved, attr.runtime_config.reserved + 8, [](uint32_t value) { return value == 0; }));
 }
@@ -1205,7 +1218,7 @@ TEST(TestInitAPI, TestRuntimeQpCountRelayTwoPe)
 #endif
 }
 
-// 解码拒绝：未知 version（格式号 >2、格式 2 但尺寸不符、负数、垃圾值）。校验发生在 bootstrap
+// 解码拒绝：未知 version（格式号 >3、已知格式但尺寸不符、负数、垃圾值）。校验发生在 bootstrap
 // 之前，回环地址不会被触碰；设备操作放在 fork 子进程中按公式选卡，避免主进程执行 aclrt 接口
 // 后毒害后续子进程的 setdevice（issue #276）。
 void test_runtime_config_rejects_unknown_version(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
@@ -1215,7 +1228,9 @@ void test_runtime_config_rejects_unknown_version(int rank_id, int /*n_ranks*/, u
     EXPECT_EQ(aclrtSetDevice(device_id), 0);
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
 
-    for (int32_t bad_version : {0x00030000, (2 << 16) + 24, -1, 0x7FFFFFFF}) {
+    for (int32_t bad_version :
+         {0x00040000, (2 << 16) + 24, (3 << 16) + 184, (3 << 16) + 248, (3 << 16) + 504, (4 << 16) + 512,
+          (5 << 16) + 512, -1, 0x7FFFFFFF}) {
         aclshmemx_init_attr_t attr{};
         test_set_attr(rank_id, 1, local_mem_size, "tcp://127.0.0.1:0", &attr);
         attr.option_attr.version = bad_version;
@@ -1235,7 +1250,7 @@ TEST(TestInitAPI, TestRuntimeConfigRejectsUnknownVersion)
     test_mutil_task(test_runtime_config_rejects_unknown_version, local_mem_size, process_count);
 }
 
-// 解码拒绝：格式 2 下 reserved 必须全零。
+// 解码拒绝：当前格式下 reserved 必须全零。
 void test_runtime_config_rejects_non_zero_reserved(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
 {
     uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;
@@ -1297,10 +1312,13 @@ void test_runtime_config_legacy_versions_init(int rank_id, int /*n_ranks*/, uint
     EXPECT_EQ(aclrtSetDevice(device_id), 0);
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
 
-    for (int32_t legacy_version : {0, (1 << 16) + 24, (1 << 16) + 120, (1 << 16) + 184}) {
+    for (int32_t legacy_version :
+         {0, (1 << 16) + 24, (1 << 16) + 120, (1 << 16) + 184,
+          static_cast<int32_t>((1 << 16) + sizeof(aclshmemx_init_attr_t))}) {
         aclshmemx_init_attr_t attr{};
         test_set_attr(rank_id, 1, local_mem_size, test_global_ipport, &attr);
         attr.option_attr.version = legacy_version;
+        attr.timeout_config.sync_timeout_us = UINT32_MAX; // Legacy layouts must not read the tail.
         EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS)
             << "legacy version=" << legacy_version;
         EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
@@ -1318,7 +1336,7 @@ TEST(TestInitAPI, TestRuntimeConfigLegacyVersionsInitAsDefault)
     test_mutil_task(test_runtime_config_legacy_versions_init, local_mem_size, process_count);
 }
 
-// 格式 2 + 显式 DISABLED：格式 2 接受路径（DEFAULT 全链路由存量 UT 隐式覆盖）。
+// 格式 3 + 显式 DISABLED：格式 3 接受路径（DEFAULT 全链路由存量 UT 隐式覆盖）。
 void test_runtime_config_explicit_disabled_init(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
 {
     uint32_t device_id = rank_id % test_gnpu_num + test_first_npu;

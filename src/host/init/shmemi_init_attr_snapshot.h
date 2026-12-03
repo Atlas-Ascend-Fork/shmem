@@ -17,9 +17,14 @@ namespace shm {
 inline int32_t SnapshotInitAttr(const aclshmemx_init_attr_t& input, aclshmemx_init_attr_t& output)
 {
     output = aclshmemx_init_attr_t{};
-    const size_t size = input.option_attr.version == ACLSHMEM_INIT_ATTR_VERSION ?
-                            sizeof(input) :
-                            offsetof(aclshmemx_init_attr_t, runtime_config);
+    constexpr size_t runtime_prefix_size = offsetof(aclshmemx_init_attr_t, timeout_config);
+    constexpr int32_t runtime_prefix_version = (2 << 16) + runtime_prefix_size;
+    size_t size = offsetof(aclshmemx_init_attr_t, runtime_config);
+    if (input.option_attr.version == ACLSHMEM_INIT_ATTR_VERSION) {
+        size = sizeof(input);
+    } else if (input.option_attr.version == runtime_prefix_version) {
+        size = runtime_prefix_size;
+    }
     if (memcpy_s(&output, sizeof(output), &input, size) != EOK) {
         return ACLSHMEM_INVALID_PARAM;
     }

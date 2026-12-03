@@ -31,4 +31,16 @@ static_assert(alignof(aclshmemi_device_quiet_state_t) == 8, "Private quiet state
 static_assert(offsetof(aclshmemi_device_quiet_state_t, rdma_active_qp_offsets) == 8, "Quiet offsets ABI");
 static_assert(offsetof(aclshmemi_device_quiet_state_t, rdma_active_qp_indices) == 16, "Quiet indices ABI");
 
+// Private per-instance configuration, appended to the public state in extra context.
+// Keep quiet at offset zero so existing completion-mask readers keep the same address.
+typedef struct {
+    aclshmemi_device_quiet_state_t quiet;
+    std::uint32_t sync_timeout_us;
+} aclshmemi_device_runtime_config_t;
+
+static_assert(offsetof(aclshmemi_device_runtime_config_t, quiet) == 0, "Preserve the quiet trailer prefix");
+static_assert(
+    offsetof(aclshmemi_device_runtime_config_t, sync_timeout_us) == 24, "Preserve the private timeout offset");
+static_assert(sizeof(aclshmemi_device_runtime_config_t) == 32, "Private runtime trailer size");
+
 #endif
