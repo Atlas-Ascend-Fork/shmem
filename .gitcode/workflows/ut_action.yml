@@ -58,10 +58,8 @@ jobs:
           export repo_name=${{env.repo_name}}
           export pr_id=${{ env.MERGE_ID }}
           export task_name=${{ inputs.task_name }}
-          chown -R root:root /usr/local/Ascend/cann-9.0.0
-          chmod -R go-w /usr/local/Ascend/cann-9.0.0/lib64
           bash -x $WORKSPACE/ut.sh
     if: "${{ default() }}"
     runs-on: ['self-hosted','npu=2','smoke=204']
     container:
-      image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/ubuntu:24.04.CANN900.arm.260730
+      image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.image_version }}

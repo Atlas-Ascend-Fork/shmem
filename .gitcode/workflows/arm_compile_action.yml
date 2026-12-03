@@ -76,4 +76,4 @@ jobs:
     if: "${{ default() }}"
     runs-on: [self-hosted, arch=arm64, spec=xlarge]
     container:
-      image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/ubuntu:24.04.CANN900.arm.260730
+      image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.image_version }}
