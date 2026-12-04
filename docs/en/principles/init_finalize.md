@@ -163,7 +163,7 @@ The UID `addr` comes from `SHMEM_UID_SESSION_ID` or `SHMEM_UID_SOCK_IFNAME`; `ma
 | Parameter | Meaning | Unit / Description |
 |------|------|-------------|
 | `shm_init_timeout` | The upper limit for **non-PE 0** clients to connect to PE 0 when Default is used with a valid `ip_port` | The API field name indicates a timeout (seconds), default 120; the Config Store **implementation** uses it as the **retry count** of `ConnectToPeerServer` (`sleep(1)` on each failure), which is about N seconds at worst. For details, see [config_store_bootstrap.md §10.1](config_store_bootstrap.md#101-timeout-summary) |
-| `control_operation_timeout` | The upper limit for waiting in barrier/allgather | Seconds |
+| `control_operation_timeout` | Wait limit for each Config Store read during barrier or allgather in Default / UID mode | Integer seconds, default 120, valid range 1 to 2147483 inclusive |
 | UID / Default→UID `timeOut` | The same connection-establishment semantics as `shm_init_timeout` | Fixed `DEFAULT_TIMEOUT` (120), used as the retry count |
 | UID / Default→UID `timeControlOut` | The timeout of control-plane collectives | Seconds (×1000 → `timeoutMs`) |
 | Acclink packet reception | `ACC_LINK_RECV_TIMEOUT` | Seconds (1800, constant) |
@@ -234,7 +234,7 @@ For details, see [multi_instance.md](multi_instance.md).
 
 - `aclshmemx_init_status()` must return `ACLSHMEM_STATUS_NOT_INITIALIZED` (`is_aclshmem_created == false`); repeated init is prohibited
 - `aclshmemx_set_log_level(ERROR_LEVEL)`; `SHMEM_LOG_LEVEL` can override it
-- `check_attr`: the PE range, `local_mem_size`, non-zero timeout, and the `data_op_engine_type` bitmask
+- `check_attr` validates the PE range, `local_mem_size`, and the `data_op_engine_type` bitmask. All modes require nonzero `shm_init_timeout` and `control_operation_timeout`. UID and Default (including UID fallback) also limit both values to 2147483 seconds. Violating either rule returns `ACLSHMEM_INVALID_VALUE` before bootstrap.
 - `decode_runtime_config`: discriminates the attribute layout by `option_attr.version` — historical values {0, 0x00010018, 0x00010078, 0x000100B8, 0x00010200} are interpreted with the 120-byte legacy prefix (runtime_config is treated as all DEFAULT), `0x000200B8` reads the old 184-byte layout with shared jetty, QP count requests and optional sparse QP configurations, requiring all 8 reserved words to be zero; `0x00030200` reads the current 512-byte layout including the 64-byte `timeout_config`, checking the three-state enums, `struct_size`, both configuration reserved arrays, and all 33 outer reserved slots for zero, preserving existing field offsets. Old layouts do not read missing tail fields; other layouts are rejected (`INVALID_PARAM`). Reserved slots permit future extensions without changing the total size, but older libraries still reject unknown nonzero settings; new-header applications are not guaranteed to work with older libraries
 - `apply_runtime_config`: merges the three states into `g_udma_qp_config.sharedJettyEnabled` (an explicit conflict during the freeze period returns `NOT_SUPPORTED`, and DEFAULT adopts the frozen value); when the effective value is enabled, load libhcomm on demand and verify the channel config API; return `NOT_SUPPORTED` if they are missing
 

@@ -1504,6 +1504,16 @@ static int32_t aclshmemi_init_attr_impl(
     ACLSHMEM_CHECK_RET(
         use_user_buffer_heap ? check_user_buffer_heap_attr(attributes) : check_attr(attributes),
         "An error occurred while checking the initialization attributes. Please check the initialization parameters.");
+    if (bootstrap_flags == ACLSHMEMX_INIT_WITH_UNIQUEID || bootstrap_flags == ACLSHMEMX_INIT_WITH_DEFAULT) {
+        constexpr uint32_t max_seconds = std::numeric_limits<int32_t>::max() / 1000U;
+        const auto& options = attributes->option_attr;
+        SHM_VALIDATE_RETURN(
+            options.shm_init_timeout <= max_seconds && options.control_operation_timeout <= max_seconds,
+            "Config Store timeouts must be <= " << max_seconds
+                                                << " seconds, shm_init_timeout=" << options.shm_init_timeout
+                                                << ", control_operation_timeout=" << options.control_operation_timeout,
+            ACLSHMEM_INVALID_VALUE);
+    }
     aclshmem_runtime_config_t runtime_config_request{};
     ACLSHMEM_CHECK_RET(
         decode_runtime_config(attributes, &runtime_config_request),

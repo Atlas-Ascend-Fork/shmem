@@ -12,7 +12,7 @@
 
 In Default / UID mode, the library loads `aclshmem_bootstrap_config_store.so` and forms a **star topology centered on PE 0**:
 
-- **Each PE (including PE 0)**: Creates a `TcpConfigStore` client. Each client uses the **same API** `ConnectToPeerServer(serverIp_, serverPort_, ...)` to connect to the `serverIp:serverPort` parsed from `handle->ipport` (identical to the PE 0 listener address). `AccConnReq.rankId` is set to `my_pe`. For non-PE 0, the upper limit of connect retries comes from `shm_init_timeout`. The PE 0 client uses a fixed value of 60 (see Chapter 5 and Section 10.1).
+- **Each PE (including PE 0)**: Creates a `TcpConfigStore` client. Each client uses the **same API** `ConnectToPeerServer(serverIp_, serverPort_, ...)` to connect to the `serverIp:serverPort` parsed from `handle->ipport` (identical to the PE 0 listener address). `AccConnReq.rankId` is set to `my_pe`. On every PE, `shm_init_timeout` defaults to 120 seconds (see Chapter 5 and Section 10.1).
 - **Only PE 0 additionally starts a listener**: `AccStoreServer` accepts inbound TCP on `listenIp:listenPort` and maintains an in-memory KV table. The PE 0 client target address is **identical** to its listener address (usually the local machine IP plus port), rather than a separate connect method.
 
 After Bootstrap completes, `SmemNetGroupEngine` implements `g_boot_handle.barrier` / `allgather` on the KV table. These operations support control plane synchronization in the init phase, such as `exchange_slice` and same-order `aclshmem_malloc`. They are unrelated to the subsequent HYBM device heap connection setup.
@@ -31,9 +31,10 @@ After Bootstrap completes, `SmemNetGroupEngine` implements `g_boot_handle.barrie
 aclshmemx_init_attr()
   └─ aclshmemi_bootstrap_init()                    [shmemi_bootstrap.cpp]
        ├─ Select the plugin by flags and parse ip_port / UID
+       ├─ [Default / UID] Read shm_init_timeout and control_operation_timeout from this PE's option_attr
        ├─ dlopen("aclshmem_bootstrap_config_store.so")
        └─ aclshmemi_bootstrap_plugin_init()        [shmemi_bootstrap_config_store.cpp]
-            ├─ [UID path] Build handle->ipport / sockFd / timeout from comm_args
+            ├─ [UID path] Read the address, port, and sockFd from comm_args
             ├─ config_store_set_tls_info / set_tls_key (L316-322)
             ├─ init_config_store() → TcpConfigStore::Startup
             ├─ init_group_engine() → SmemNetGroupEngine
@@ -52,7 +53,7 @@ aclshmemx_init_attr()
 
 Default branch (L280-304 in `shmemi_bootstrap.cpp`):
 
-1. If `is_valid_ip_port_url(attr->ip_port)` is true, set `use_attr_ipport=true` and copy `ip_port`, `sockFd`, `shm_init_timeout`, and `control_operation_timeout`.
+1. If `is_valid_ip_port_url(attr->ip_port)` is true, set `use_attr_ipport=true` and copy `ip_port` and `sockFd`.
 2. Otherwise, if `is_uid_args_valid(comm_args)` is true, use the UID fallback (`use_attr_ipport=false`).
 3. Otherwise, return `ACLSHMEM_INVALID_PARAM`.
 
@@ -72,8 +73,8 @@ Default branch (L280-304 in `shmemi_bootstrap.cpp`):
 |------|------|------|
 | `handle->ipport` | `attr->ip_port` | Parsed as the listening/connection address |
 | `handle->sockFd` | `attr->option_attr.sockFd` | Pre-bound listen fd of PE 0 (-1 indicates that the library performs the bind) |
-| `handle->timeOut` | `attr->option_attr.shm_init_timeout` | Connection setup on non-PE 0: maximum retry count of `ConnectToPeerServer` (see Section 10.1) |
-| `handle->timeControlOut` | `attr->option_attr.control_operation_timeout` | Timeout of barrier/allgather (in seconds) |
+| `handle->timeOut` | `attr->option_attr.shm_init_timeout` | Connection retry setting in seconds for each PE, including PE 0 (see Section 10.1) |
+| `handle->timeControlOut` | `attr->option_attr.control_operation_timeout` | Wait limit in seconds for each GET during barrier or allgather (see Section 10.1) |
 
 Multiple instances: If `instance_id != 0`, `ip_port` is not empty, and the template port is **0**, `aclshmemi_instance_ctx_create` (`shmem_init.cpp`) calls `aclshmemi_instance_port_selection`. The function replaces the port based on `SHMEM_INSTANCE_PORT_RANGE`. Pure UID mode (empty `ip_port` and valid `comm_args`) skips this step.
 
@@ -84,7 +85,7 @@ Multiple instances: If `instance_id != 0`, `ip_port` is not empty, and the templ
 - IPv4 → `tcp://{ip}:{port}`
 - IPv6 → `tcp6://[{ip}]:{port}`
 - `handle->sockFd = uid_args->inner_sockFd`
-- `handle->timeOut = handle->timeControlOut = DEFAULT_TIMEOUT` (120). `timeControlOut` is the control plane timeout (in seconds). In the Config Store, `timeOut` is also used as the **connect retry count** (see Section 10.1)
+- `handle->timeOut` comes from the local PE's `shm_init_timeout`, and `handle->timeControlOut` comes from its `control_operation_timeout`. Both default to 120 seconds (see Section 10.1).
 
 After `handle->ipport` is written, the `serverIp_`/`serverPort_` values of **all PEs** point to the same address published by PE 0.
 
@@ -132,18 +133,18 @@ For the mapping between Figure 1 (topology) and the components in this figure, s
 ## Chapter 5: Building the Store: `init_config_store`
 
 ```cpp
-// shmemi_bootstrap_config_store.cpp:230-235
+// timeOut comes from shm_init_timeout and defaults to 120 seconds.
 if (handle->mype == 0)
-    CreateStore(ip, port, isServer=true, rankId=0, connMaxRetry=-1, sockFd);
+    CreateStore(ip, port, isServer=true, rankId=0, connMaxRetry=timeOut * 1000, sockFd);
 else
-    CreateStore(ip, port, isServer=false, rankId=mype, connMaxRetry=timeOut);
+    CreateStore(ip, port, isServer=false, rankId=mype, connMaxRetry=timeOut * 1000);
 ```
 
 | Parameter | PE 0 (`my_pe==0`) | Non-PE 0 |
 |------|-------------------|---------|
 | `isServer` | `true` (embeds `AccStoreServer`) | `false` |
 | `ConnectToPeerServer` | **Yes** (same API/target address as the other PEs) | **Yes** |
-| `connMaxRetry` | `-1` → internally **60** | `handle->timeOut` |
+| `connMaxRetry` | Calculated from PE 0's `shm_init_timeout` | Same calculation using the local PE's `shm_init_timeout` |
 | `connReq.rankId` | `0` | `mype` |
 | `sockFd` | Pre-bound listen fd or -1 | Not used (-1 is passed) |
 
@@ -186,14 +187,14 @@ connReq.rankId = rankId_   // 0 for PE 0, mype for the others
 ```
 
 - `serverIp_` / `serverPort_`: The values are the same on all PEs. They are parsed from `handle->ipport` and match the PE 0 `listenIp:listenPort`.
-- The PE 0 client connects to the **same** `serverIp:serverPort` (usually the local listener address). Non-PE 0 connects to the address published by the UID broadcast or by PE 0 in Default mode. The connect implementation and parameter structure are **identical**; only `rankId` and `retryMaxTimes` differ.
+- PE 0 starts the listener first, then connects to the same address as the other PEs. Each PE uses its own `rankId` and converts its local `shm_init_timeout` to a retry count in the same way.
 
 `ConnectToPeerServer` (`acc_tcp_server_default.cpp:532`):
 
 1. Calls `CreateSocket(peerIp)` → resolves IPv4/IPv6/hostname.
-2. Sets `TCP_NODELAY` and `TCP_SYNCNT=1` (fast connect probing).
-3. Calls `connect()` in a loop. On failure, it calls **`sleep(1)`**, with at most `maxRetryTimes` attempts.
-4. On success, it sets `SO_RCVTIMEO = ACC_LINK_RECV_TIMEOUT` (1800s) and enters `Handshake`.
+2. Creates a fresh socket for each attempt and sets `TCP_NODELAY`.
+3. When `connect()` succeeds, sets `SO_RCVTIMEO = ACC_LINK_RECV_TIMEOUT` (1800 seconds) before calling `Handshake`. Returns as soon as the handshake succeeds.
+4. If the connection or handshake fails with `errno == EINTR`, retries immediately without incrementing the counter. Otherwise, calls `usleep(1000)` (1 ms) and increments the counter. Retries stop when the counter reaches `maxRetryTimes`.
 
 ### 6.3 Two Socket Paths After the Connection Is Established
 
@@ -222,7 +223,7 @@ Note: KV service traffic uses the **established accClientLink_**. The `AccConnRe
 
 ![Socket binding, connection, and handshake](images/config_store/config_store_socket_handshake.png)
 
-*Figure 3: PE 0 listens; the clients of **each PE** set up connections through the same connect API; the connection-level handshake is shown separately for the client and the server; the KV service is independent of this.*
+*Figure 3: PE 0 listens; the clients of **each PE** set up connections through the same connect API; the connection-level handshake is shown separately for the client and the server; the KV service is independent of this. The client socket option shown in the figure should read `TCP_NODELAY`, and the retry delay after a failure other than `EINTR` should read 1 ms (see Section 6.2).*
 
 ---
 
@@ -353,25 +354,25 @@ Bootstrap wrapper: `config_store_bootstrap_allgather` requires the `recv` buffer
 
 **`shm_init_timeout` naming and implementation**
 
-The external field name and the `DEFAULT_TIMEOUT` comment in `shmem_host_def.h` both describe **an init timeout in seconds**. On the Config Store connection setup path, this value **does not undergo a seconds→count conversion** and is passed through as is:
+`shm_init_timeout` is specified in seconds and defaults to **120 seconds**.
 
 ```text
 option_attr.shm_init_timeout
   → g_boot_handle.timeOut                    [shmemi_bootstrap.cpp:289]
-  → CreateStore(..., connMaxRetry)           [shmemi_bootstrap_config_store.cpp:234]
+  → CreateStore(..., connMaxRetry = timeOut * 1000)
   → TcpConfigStore::Startup(reconnectRetryTimes)
   → ConnectToPeerServer(..., maxRetryTimes)  [acc_tcp_server_default.cpp:556]
 ```
 
-`ConnectToPeerServer` calls `connect()` inside the `timesRetried < maxRetryTimes` loop and retries after `sleep(1)` on failure. Therefore, the value **N means at most N connect attempts**. In the worst case, the connection setup window is about **N seconds** (the default 120 is numerically close to "a 120-second timeout"). However, the implementation is **an upper limit on retry counts**, not a wall-clock timer.
+For Config Store, both `shm_init_timeout` and `control_operation_timeout` must be between 1 and 2147483 seconds, inclusive. If either value is zero or exceeds the upper limit, initialization returns `ACLSHMEM_INVALID_VALUE` before bootstrap.
 
 | Configuration | Typical value | Purpose | Implementation semantics |
 |------|--------|------|----------|
-| `shm_init_timeout` | 120 by default (the API is named in seconds) | Non-PE 0 connecting to the PE 0 listener | **Retry count** → `maxRetryTimes` |
-| PE 0 client connection | Fixed 60 times | Same API, connecting to the local `serverIp:serverPort` | `connMaxRetry=-1` → `CONNECT_RETRY_MAX_TIMES` |
-| `control_operation_timeout` | User attr (seconds) | barrier/allgather | `SmemGroupOption.timeoutMs = ×1000` |
-| UID path `timeOut` | `DEFAULT_TIMEOUT` (120) | Non-PE 0 connection setup | **Retry count** (semantically different from `timeControlOut`, which is in seconds) |
-| `ACC_LINK_RECV_TIMEOUT` | 1800s | Socket `SO_RCVTIMEO` after the handshake completes | Seconds |
+| `shm_init_timeout` | 120 seconds by default | Each PE connects to the PE 0 listener | Limits connection attempts. TCP connect and handshake have no shared deadline, so elapsed time can exceed the configured value. |
+| PE 0 client connection | 120 seconds by default | Connects to the local `serverIp:serverPort` | Uses the same retry rule as the other PEs |
+| `control_operation_timeout` | 120 seconds by default | GET requests during barrier and allgather | Each GET has its own timeout. A multi-PE barrier issues one GET and an allgather issues two. |
+| UID path `timeOut` | 120 seconds by default | Connection setup on every PE | Comes from the local PE's `shm_init_timeout` |
+| `ACC_LINK_RECV_TIMEOUT` | 1800 seconds | Sets the socket's `SO_RCVTIMEO` after TCP connects and before the handshake | Limits the wait for subsequent blocking receives |
 | GET blocking | `userDef` ms in the request | Upper limit for the Server side to wait for a key to appear | Milliseconds |
 
 ### 10.2 TLS
@@ -499,13 +500,13 @@ The two sides have **mismatched barrier rounds** and cannot wait for each other.
 ### Additional steps for PE 0 only
 
 1. `CreateStore(isServer=true)` → `AccStoreServer::Startup`: `bind/listen` on `listenIp:listenPort` (this can complete **before** the client connects, making the listener ready).
-2. The client connects to the **same** `serverIp:serverPort` as the listener; `connMaxRetry` is fixed at 60 and is unrelated to `shm_init_timeout`.
+2. The client connects to the **same** `serverIp:serverPort` as the listener. Its `shm_init_timeout` defaults to 120 seconds.
 3. Optionally pre-bind a `sockFd` for the listener to reuse.
 
 ### Non-PE 0
 
 1. `CreateStore(isServer=false)`, with no listener.
-2. The target address of `ConnectToPeerServer` is **the same as** that of the PE 0 client; `connMaxRetry = timeOut` (from `shm_init_timeout` or the UID `DEFAULT_TIMEOUT`).
+2. The target address of `ConnectToPeerServer` is **the same as** that of the PE 0 client. Here too, `shm_init_timeout` defaults to 120 seconds.
 
 ### Finalize (corresponding to §11)
 
@@ -546,7 +547,7 @@ After all participating PEs finish the failed attempt, correct the configuration
 
 ## Chapter 14. Implementation notes
 
-1. **All PEs use the same client connection setup API**; PE 0 additionally holds the listener. The `connMaxRetry` of the PE 0 client is fixed at 60, and non-PE 0 uses the limit passed in through `shm_init_timeout`.
+1. **All PEs use the same client connection setup API**; PE 0 additionally holds the listener. On every PE, `shm_init_timeout` defaults to 120 seconds.
 2. **`AccTcpServer` is the name of the transport engine**; every PE has a client instance. The listener is held only by the `AccStoreServer` of PE 0.
 3. The **connection-level handshake** verifies on the accept path whether `AccConnReq.magic` / `AccConnReq.version` match `AccTcpServerOptions`; mismatches are rejected (corresponding to the "Check Magic" step in `connection_between_ranks.png` in [init_finalize.md](init_finalize.md)).
 4. **UID generation** depends on the env/ifa port binding logic; `magic` is written at UID generation time and must be byte-level identical across all PEs.

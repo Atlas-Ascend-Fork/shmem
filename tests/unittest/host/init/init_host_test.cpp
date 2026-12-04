@@ -18,6 +18,7 @@
 #include <sstream>
 #include <string>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 #include <acl/acl.h>
@@ -1821,6 +1822,36 @@ TEST(TestInitAPI, TestShmemRepeatInit)
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
     test_mutil_task(test_aclshmem_repeatedly_init, local_mem_size, process_count);
+}
+
+void test_delayed_pe_shmem_init(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    alarm(600);
+    const int device_id = rank_id % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+    ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+    aclshmemx_init_attr_t attributes{};
+    ASSERT_EQ(test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes), ACLSHMEM_SUCCESS);
+
+    attributes.option_attr.shm_init_timeout = 180;
+    attributes.option_attr.control_operation_timeout = 180;
+    if (rank_id == 1) {
+        std::this_thread::sleep_for(std::chrono::seconds(100));
+    }
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(aclrtResetDevice(device_id), ACL_SUCCESS);
+    EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+    alarm(0);
+}
+
+TEST(TestInitAPI, TestShmemInitWithDelayedPe)
+{
+    if (test_gnpu_num < 2 || test_first_rank != 0 || test_global_ranks != test_gnpu_num) {
+        GTEST_SKIP() << "At least two local PEs on a single host required";
+    }
+    test_mutil_task(test_delayed_pe_shmem_init, 1024UL * 1024UL * 1024, test_gnpu_num);
 }
 
 void test_shmem_get_uniqueid_and_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclshmemx_uniqueid_t& uid)

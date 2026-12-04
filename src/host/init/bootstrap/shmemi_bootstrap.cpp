@@ -281,6 +281,8 @@ int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr)
             SHM_LOG_ERROR("BootStrap UID Mode Must Have UID !");
             return ACLSHMEM_INVALID_PARAM;
         }
+        g_boot_handle.timeOut = attr->option_attr.shm_init_timeout;
+        g_boot_handle.timeControlOut = attr->option_attr.control_operation_timeout;
     } else if (flags & ACLSHMEMX_INIT_WITH_MPI) {
         SHM_LOG_INFO("ACLSHMEMX_INIT_WITH_MPI");
         plugin_name = BOOTSTRAP_MODULE_MPI;
@@ -291,11 +293,11 @@ int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr)
         arg = (attr != NULL) ? attr->comm_args : NULL;
         g_boot_handle.mype = attr->my_pe;
         g_boot_handle.npes = attr->n_pes;
+        g_boot_handle.timeOut = attr->option_attr.shm_init_timeout;
+        g_boot_handle.timeControlOut = attr->option_attr.control_operation_timeout;
         if (is_valid_ip_port_url(attr->ip_port)) {
             g_boot_handle.use_attr_ipport = true;
             g_boot_handle.sockFd = attr->option_attr.sockFd;
-            g_boot_handle.timeOut = attr->option_attr.shm_init_timeout;
-            g_boot_handle.timeControlOut = attr->option_attr.control_operation_timeout;
             strncpy(g_boot_handle.ipport, attr->ip_port, sizeof(g_boot_handle.ipport) - 1);
             g_boot_handle.ipport[sizeof(g_boot_handle.ipport) - 1] = '\0';
             SHM_LOG_INFO("Default bootstrap will use attr ip_port directly: " << g_boot_handle.ipport);
@@ -370,6 +372,7 @@ int aclshmemi_bootstrap_finalize()
     return status;
 }
 void aclshmemi_bootstrap_abort()
+
 {
     if (!g_boot_handle.is_bootstraped) {
         return;

@@ -45,7 +45,7 @@ constexpr const char ACLSHMEM_HCOMM_MEM_TAG[] = "aclshmem_udma";
 constexpr uint32_t ACLSHMEM_HCOMM_SINGLE_CHANNEL_NUM = 1;
 constexpr uint32_t ACLSHMEM_HCOMM_DEFAULT_QOS = 4;
 constexpr uint32_t CHANNEL_STATUS_POLL_INTERVAL_MS = 10;
-constexpr uint32_t CHANNEL_STATUS_POLL_TIMEOUT_MS = 120000;
+constexpr uint32_t CHANNEL_STATUS_POLL_TIMEOUT_MS = 600000;
 template <typename T>
 bool CheckedMultiply(T lhs, T rhs, T& result)
 {

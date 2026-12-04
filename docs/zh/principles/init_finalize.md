@@ -164,11 +164,13 @@ UID 的 `addr` 来自 `SHMEM_UID_SESSION_ID` 或 `SHMEM_UID_SOCK_IFNAME`；`magi
 
 | 参数 | 含义 | 单位 / 说明 |
 |------|------|-------------|
-| `shm_init_timeout` | Default 且 `ip_port` 合法时，**非 PE 0** client 连 PE 0 的上限 | API 字段名为超时（秒），默认 120；Config Store **实现**将其作为 `ConnectToPeerServer` **重试次数**（每次失败 `sleep(1)`），最坏约 N 秒，详见 [config_store_bootstrap.md §10.1](config_store_bootstrap.md#101-超时汇总) |
-| `control_operation_timeout` | barrier/allgather 等待上限 | 秒 |
-| UID / Default→UID `timeOut` | 同 `shm_init_timeout` 的建链语义 | 固定 `DEFAULT_TIMEOUT`（120），作重试次数 |
-| UID / Default→UID `timeControlOut` | 控制面集合通信超时 | 秒（×1000 → `timeoutMs`） |
+| `shm_init_timeout` | Default / UID 模式下各 PE 连接 rank 0 时的建链重试设置 | 整数秒，默认 120 秒，有效范围为 1 至 2147483 秒（含两端） |
+| `control_operation_timeout` | Default / UID 模式下，barrier 和 allgather 每次从 Config Store 读取键值时的等待时限 | 整数秒，默认 120 秒，有效范围为 1 至 2147483 秒（含两端） |
 | Acclink 收包 | `ACC_LINK_RECV_TIMEOUT` | 秒（1800，常量） |
+
+TCP 连接和随后的握手没有共用的截止时间，实际建链耗时可能超过 `shm_init_timeout` 配置的秒数。
+
+Config Store 的每次读取单独计时，整个集合操作可能耗时超过 `control_operation_timeout`。MPI 模式直接调用 MPI 的 barrier 和 allgather，这两项操作的等待时间由 MPI 控制。
 
 **`aclshmemx_init_attr_t` 关键字段**
 
@@ -181,8 +183,8 @@ UID 的 `addr` 来自 `SHMEM_UID_SESSION_ID` 或 `SHMEM_UID_SOCK_IFNAME`；`magi
 | `instance_id` | 多 instance 标识，默认 0 |
 | `option_attr.version` | 属性布局判别（头文件默认成员初始化写入 `0x00030200`，格式 3 / 512 字节；勿整体覆盖 `option_attr`，见 §3.3.2） |
 | `option_attr.data_op_engine_type` | 传输通路位或（见下表） |
-| `option_attr.shm_init_timeout` | 传入 `CreateStore` 的 `connMaxRetry`（实现为重试次数，见 [config_store_bootstrap.md §10.1](config_store_bootstrap.md#101-超时汇总)） |
-| `option_attr.control_operation_timeout` | 转为 `SmemGroupOption.timeoutMs` |
+| `option_attr.shm_init_timeout` | TCP 建链重试设置，取值见上方超时参数表 |
+| `option_attr.control_operation_timeout` | Config Store 单次读取的等待时限，取值见上方超时参数表 |
 | `option_attr.sockFd` | rank 0 预绑定 socket |
 | `runtime_config.udma_shared_jetty` | UDMA shared jetty 三态开关（`ACLSHMEM_CONFIG_DEFAULT/DISABLED/ENABLED`），进程级配置，见 §3.3.2 |
 | `runtime_config.sdma_qp_num / udma_qp_num / rdma_qp_num` | 本次初始化请求的 QP 数，0 继承进程预设值 |
@@ -214,7 +216,7 @@ UID 的 `addr` 来自 `SHMEM_UID_SESSION_ID` 或 `SHMEM_UID_SOCK_IFNAME`；`magi
 | `Acclink` | TCP 建链、握手（`AccConnReq` 含 `rankId`，magic/version 校验）、可选 TLS |
 | `SmemNetGroupEngine` | 键值上实现 `GroupBarrier` / `GroupAllGather` |
 
-rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetry`：PE 0 固定 60 次，非 PE 0 为 `shm_init_timeout`（重试次数）。多 instance 共享 `g_store_ref` 引用计数。Bootstrap `barrier` 用于 `exchange_slice` 同步与 `aclshmem_malloc` 同序约束。
+rank 0 `CreateStore(..., isServer=true)` 监听。各 PE client 的 `shm_init_timeout` 默认均为 120 秒。多 instance 共享 `g_store_ref` 引用计数。Bootstrap `barrier` 用于 `exchange_slice` 同步与 `aclshmem_malloc` 同序约束。
 
 **运行时产物**：`libshmem.so`、`libshmem_utils.so`、`aclshmem_bootstrap_config_store.so`、`aclshmem_bootstrap_mpi.so`。
 
@@ -236,7 +238,8 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 
 - `aclshmemx_init_status()` 须为 `ACLSHMEM_STATUS_NOT_INITIALIZED`（`is_aclshmem_created == false`），禁止重复 init
 - `aclshmemx_set_log_level(ERROR_LEVEL)`；`SHMEM_LOG_LEVEL` 可覆盖
-- `check_attr`：PE 范围、`local_mem_size`、超时非 0、`data_op_engine_type` bitmask
+- `check_attr` 校验 PE 范围、`local_mem_size` 和 `data_op_engine_type` 位掩码。
+- 所有模式均要求 `shm_init_timeout` 和 `control_operation_timeout` 非零。UID 和 Default（含 UID 回退）还要求两者均不超过 2147483 秒。违反上述条件时，初始化在进入 Bootstrap 前返回 `ACLSHMEM_INVALID_VALUE`。
 - `decode_runtime_config`：按 `option_attr.version` 判别属性布局——历史值 {0, 0x00010018, 0x00010078, 0x000100B8, 0x00010200} 按 120 字节旧前缀解释（runtime_config 视为全 DEFAULT），`0x000200B8` 读旧 184 字节布局，读取 runtime_config 中的 shared jetty、QP 数及可选的稀疏 QP 配置，并要求 8 个保留字全零；`0x00030200` 读当前 512 字节布局（包含 64 字节 `timeout_config`），校验三态枚举、`struct_size`、两组配置 reserved 及尾部 33 个通用预留槽全零，已有字段偏移不变。旧布局不读取新尾部，其余布局拒绝（`INVALID_PARAM`）。预留槽可维持将来布局大小，旧库仍会拒绝其不认识的非零配置，不保证新应用对旧库的前向兼容
 - `apply_runtime_config`：三态合并进 `g_udma_qp_config.sharedJettyEnabled`（冻结期显式冲突返回 `NOT_SUPPORTED`，DEFAULT 采纳冻结值）；生效开启时按需加载 libhcomm 并校验 channel config API，缺失则 `NOT_SUPPORTED`
 
@@ -426,10 +429,10 @@ rank 0 `CreateStore(..., isServer=true)` 监听；各 PE client 的 `connMaxRetr
 
 | 现象 | 处理 |
 |------|------|
-| init 卡在连 rank 0 | 检查 `ip_port`/UID `addr` 连通性；增大 `shm_init_timeout`（建链重试上限，默认 120≈约 120s）；详见 [config_store_bootstrap.md](config_store_bootstrap.md) §10.1 |
-| barrier/allgather 超时 | 增大 `control_operation_timeout`（秒）；确认所有 rank 已进入 init；详见 [config_store_bootstrap.md](config_store_bootstrap.md) §九 |
+| init 卡在连 rank 0 | 确认 rank 0 已监听，并检查各 PE 到 `ip_port` 或 UID `addr` 的连通性。若 rank 0 启动较晚，可在 §3.2 的有效范围内增大 `shm_init_timeout`（默认 120 秒）。详见 [Config Store 超时说明](config_store_bootstrap.md#101-超时汇总)。 |
+| barrier/allgather 超时 | 确认所有 rank 均已进入同一轮集合操作。使用 Default / UID 模式时，若各 rank 到达时间相差较大，可在 §3.2 所列范围内增大 `control_operation_timeout`（默认 120 秒）。详见 [Config Store 集合操作 §九](config_store_bootstrap.md#九smemnetgroupenginebarrier-与-allgather)。 |
 | UID 握手失败 | 确认 UID 字节级一致、`magic` 已广播 |
-| finalize barrier 超时 / 卡住 | 确认 **全体 PE 均已调用** `aclshmem_finalize`；增大 `control_operation_timeout`；详见 [config_store_bootstrap.md §11](config_store_bootstrap.md#十一finalize) |
+| finalize barrier 超时 / 卡住 | 确认全体 PE 均已调用 `aclshmem_finalize`。Default / UID 模式的 finalize barrier 沿用初始化时设置的 `control_operation_timeout`。详见 [Config Store 的 finalize 流程](config_store_bootstrap.md#十一finalize)。 |
 | 不可重复 init | 先 finalize 再 init |
 | RMA 地址异常 | 各 rank `malloc`/`free` 同序同大小（见 `malloc.png`） |
 | 仅 rank 0 调 init | 每个 PE 均须 `aclshmemx_init_attr` |

@@ -65,6 +65,10 @@ void CheckFailureAndRetry(bool application_owned, bool explicit_world = false)
         ASSERT_EQ(MPI_Comm_split(source, rank, 0, &local), MPI_SUCCESS);
         ASSERT_EQ(MPI_Intercomm_create(local, 0, source, 1 - rank, 37, &inter), MPI_SUCCESS);
         auto unsupported = attr;
+        // Both heap entry points must reach the MPI plugin's intercommunicator check.
+        constexpr uint32_t first_timeout_above_store_limit = 2147484U;
+        unsupported.option_attr.shm_init_timeout = first_timeout_above_store_limit;
+        unsupported.option_attr.control_operation_timeout = first_timeout_above_store_limit;
         unsupported.runtime_config.udma_qp_num = 4;
         unsupported.comm_args = &inter;
         EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_MPI, &unsupported), ACLSHMEM_NOT_SUPPORTED);
