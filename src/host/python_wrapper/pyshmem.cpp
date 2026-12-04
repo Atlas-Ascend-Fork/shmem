@@ -479,7 +479,7 @@ void DefineShmemAttr(py::module_& m)
     py::class_<shm::UdmaQpConfigWrapper, std::shared_ptr<shm::UdmaQpConfigWrapper>>(
         m, "UdmaQpConfig",
         "Owned configuration: layers are Q uint32/NetLayer entries. None inherits. "
-        "UDMA sparse connections are pending support. A non-None bitmap returns ACLSHMEM_NOT_SUPPORTED.")
+        "Bitmaps select established logical QPs in direct UDMA; relay rejects explicit bitmaps.")
         .def(
             py::init([](py::object bitmap, py::object layers) {
                 auto config = std::make_shared<shm::UdmaQpConfigWrapper>();

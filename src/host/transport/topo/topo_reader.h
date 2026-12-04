@@ -256,10 +256,14 @@ public:
     {}
 
     Result GetEidRoutes(uint32_t targetRank, uint32_t routeCount, std::vector<EidRoute>& routes);
+    Result GetEidRoutes(
+        uint32_t targetRank, uint32_t routeCount, const std::vector<uint32_t>& selected, std::vector<EidRoute>& routes);
     bool GetEidRoute(uint32_t targetRank, uint32_t& localEidIndex, EidData& localEidRaw, uint32_t& remoteEidIndex);
 
 private:
     Result ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, std::vector<EidRoute>& routes);
+    Result ResolveEidRoutes(
+        uint32_t targetRank, uint32_t routeCount, const std::vector<uint32_t>& selected, std::vector<EidRoute>& routes);
     bool GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route);
 
     const RootInfo& rootInfo_;

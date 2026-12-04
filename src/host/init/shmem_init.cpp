@@ -928,9 +928,11 @@ try {
     }
     aclshmem_udma_qp_config_t block{};
     ACLSHMEM_CHECK_RET(read_qp_config_block(ref, block));
+#ifdef ACLSHMEM_RELAY_SUPPORT
     if (block.qp_bitmap != nullptr) {
         return ACLSHMEM_NOT_SUPPORTED;
     }
+#endif
     ACLSHMEM_CHECK_RET(decode_qp_bitmap(
         block.qp_bitmap, block.peer_count, block.words_per_peer, N, me, effective.qpNum, effective.qpBitmap));
     if (block.qp_net_layer != nullptr) {

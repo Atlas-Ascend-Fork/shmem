@@ -843,7 +843,23 @@ TEST(TestInitAPI, TestSparseRdmaConfigRejectsSinglePeInvalidBlocks)
 #endif
 }
 
-void test_udma_sparse_config_not_supported(int rank, int ranks, uint64_t heap_size)
+TEST(TestInitAPI, TestSparseUdmaConfigRejectsSinglePeInvalidBlocks)
+{
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+    if (test_gnpu_num < 2) {
+        GTEST_SKIP() << "Two NPUs required";
+    }
+    test_mutil_task(
+        [](int rank, int ranks, uint64_t size) {
+            test_sparse_qp_config_invalid<aclshmem_udma_qp_config_t>(rank, ranks, size, ACLSHMEM_DATA_OP_UDMA);
+        },
+        16UL * 1024 * 1024, 2);
+#else
+    GTEST_SKIP() << "Direct UDMA required";
+#endif
+}
+
+void test_udma_sparse_config_asymmetric(int rank, int ranks, uint64_t heap_size)
 {
     const uint32_t device = rank % test_gnpu_num + test_first_npu;
     ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
@@ -859,23 +875,23 @@ void test_udma_sparse_config_not_supported(int rank, int ranks, uint64_t heap_si
     config.peer_count = ranks;
     config.words_per_peer = 1;
     config.qp_bitmap = words.data();
-    // A single PE supplies a plan; all participants must reject it consistently.
+    // Rank 0 selects QP0/QP2, while other PEs default to all four QPs.
     if (rank == 0) {
         attr.runtime_config.udma_qp_config = &config;
     }
-    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_NOT_SUPPORTED);
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_INVALID_VALUE);
     EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
     EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
     EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
 }
 
-TEST(TestInitAPI, TestUdmaSparseConfigNotSupported)
+TEST(TestInitAPI, TestUdmaSparseConfigRejectsAsymmetricMixedIntent)
 {
 #if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
     if (test_gnpu_num < 2) {
         GTEST_SKIP() << "Two NPUs required";
     }
-    test_mutil_task(test_udma_sparse_config_not_supported, 16UL * 1024 * 1024, 2);
+    test_mutil_task(test_udma_sparse_config_asymmetric, 16UL * 1024 * 1024, 2);
 #else
     GTEST_SKIP() << "Direct UDMA required";
 #endif
@@ -2160,3 +2176,39 @@ TEST(TestInitAPI, TestShmemxFinalizeNonexist)
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
     test_mutil_task(test_aclshmemx_finalize_nonexist, local_mem_size, process_count);
 }
+
+#if defined(ACLSHMEM_UT_ASCEND950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+static void TestSingleRankInvalidUdmaBitmap(int rank, int ranks, uint64_t local_mem_size)
+{
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), 0);
+    ASSERT_EQ(aclrtSetDevice(device), 0);
+    ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(test_set_attr(rank, ranks, local_mem_size, test_global_ipport, &attr), ACLSHMEM_SUCCESS);
+    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+    attr.runtime_config.udma_qp_num = 4;
+    const uint64_t words[] = {1, rank == 0 ? 1ULL : 0ULL};
+    aclshmem_udma_qp_config_t config{};
+    config.peer_count = 2;
+    config.words_per_peer = 1;
+    config.qp_bitmap = words;
+    attr.runtime_config.udma_qp_config = &config;
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_INVALID_VALUE);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(30));
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    EXPECT_EQ(aclrtResetDevice(device), 0);
+    EXPECT_EQ(aclFinalize(), 0);
+}
+
+TEST(TestInitAPI, TestRuntimeConfigRejectsSingleRankInvalidUdmaBitmapCollectively)
+{
+    if (test_global_ranks != 2 || test_gnpu_num < 2 || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two local ranks starting at PE 0";
+    }
+    test_mutil_task(TestSingleRankInvalidUdmaBitmap, 64UL * 1024 * 1024, 2);
+}
+#endif

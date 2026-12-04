@@ -185,10 +185,16 @@ typedef enum : uint32_t {
  * q is bit (q % 64) of word (q / 64). peer_count/words_per_peer must match.
  * The self row is zero; every other row includes QP0; bits >= Q are zero;
  * both ends must select the same q. A null bitmap requires both dimensions zero
- * and inherits the dense plan. UDMA sparse connections are pending support;
- * this version returns NOT_SUPPORTED for every non-null UDMA bitmap.
- * qp_net_layer is null to inherit, or Q readable values indexed by original q;
- * DEFAULT clears that entry. Explicit layers require direct UDMA on Ascend950.
+ * and inherits the dense plan. Explicit bitmaps require direct UDMA; relay rejects them.
+ * An unreachable peer requested by an explicit bitmap fails initialization collectively.
+ * Default direct plans may skip unreachable peers when combined with other data engines.
+ * Q is the effective instance UDMA QP count. A nonzero runtime_config.udma_qp_num
+ * specifies Q; zero inherits the process count preset. A null qp_net_layer inherits
+ * process layer entries with q < Q. A non-null array replaces the instance layer
+ * policy and must contain Q readable values indexed by original q. DEFAULT uses
+ * default routing for that q. The process policy is unchanged. Explicit arrays
+ * require direct UDMA on Ascend950 and work with or without -multi_link.
+ * -multi_link only changes automatic default routing.
  * Only established (peer,q) slots may be used by Device QP APIs. q < Q alone
  * does not imply a connection: Q=8 with bits 0/7 leaves q=1 unavailable.
  * Bad versions/backends return NOT_SUPPORTED; malformed dimensions/bitmaps return

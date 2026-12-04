@@ -57,6 +57,14 @@ inline constexpr aclshmemx_udma_op_config_t ACLSHMEMX_UDMA_OP_CONFIG_SUBMIT_DEFA
  */
 
 /**
+ * @anchor udma_qp_selection_contract
+ * @par UDMA logical QP selection
+ * QP-specific operations require a QP established for the target PE, including quiet and batch submission.
+ * For Q=4 and peer bitmap 0b0101, QP0 and QP2 are available; QP1 and QP3 are unconnected slots.
+ * Logical QP indices retain their original values. Default-QP operations and atomics require an established QP0.
+ */
+
+/**
  * @anchor udma_submit_action_contract
  * @par UDMA submit action contract
  * UDMA defer/submit overloads add operations to a caller-managed batch through
@@ -437,8 +445,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src,
 
 /**
  * @brief Direct-mode asynchronous UDMA Get on an explicitly selected QP.
- * @note qp_idx must be smaller than the UDMA QP count configured at initialization. This is checked only in debug
- *       builds; release builds require the caller to pass a valid QP index.
+ * @note qp_idx must name a QP established for pe and be smaller than the initialized UDMA QP count.
+ *       See @ref udma_qp_selection_contract. The caller must honor the sparse selection in release builds.
  * @note A single request transfers at most 256 MB. A normal return only means the WQE was submitted; call
  *       aclshmemx_udma_qp_quiet(pe, qp_idx) before reading @p dst.
  *
@@ -451,7 +459,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src,
  *                          ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE bytes. Ignored when WQE_PIPE == PIPE_S.
  * @param elem_size         [in] Number of elements transferred by this Get operation.
  * @param pe                [in] Target PE that owns src.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  * @param sync_id           [in] Hardware event ID used by the PIPE_MTE3 path. Ignored when WQE_PIPE == PIPE_S.
  */
 template <
@@ -497,7 +506,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
  *                          at least ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE bytes. Ignored when WQE_PIPE == PIPE_S.
  * @param elem_size         [in] Number of elements transferred by this Get operation.
  * @param pe                [in] Target PE that owns src.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  * @param sync_id           [in] Hardware event ID used by the PIPE_MTE3 path. Ignored when WQE_PIPE == PIPE_S.
  */
 template <
@@ -522,8 +532,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
 
 /**
  * @brief Direct-mode asynchronous UDMA Put on an explicitly selected QP.
- * @note qp_idx must be smaller than the UDMA QP count configured at initialization. This is checked only in debug
- *       builds; release builds require the caller to pass a valid QP index.
+ * @note qp_idx must name a QP established for pe and be smaller than the initialized UDMA QP count.
+ *       See @ref udma_qp_selection_contract. The caller must honor the sparse selection in release builds.
  * @note A single request transfers at most 256 MB. A normal return only means the WQE was submitted; call
  *       aclshmemx_udma_qp_quiet(pe, qp_idx) before reusing @p src or relying on remote visibility.
  *
@@ -536,7 +546,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
  *                          ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE bytes. Ignored when WQE_PIPE == PIPE_S.
  * @param elem_size         [in] Number of elements transferred by this Put operation.
  * @param pe                [in] Target PE that owns dst.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  * @param sync_id           [in] Hardware event ID used by the PIPE_MTE3 path. Ignored when WQE_PIPE == PIPE_S.
  */
 template <
@@ -584,7 +595,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
  *                          at least ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE bytes. Ignored when WQE_PIPE == PIPE_S.
  * @param elem_size         [in] Number of elements transferred by this Put operation.
  * @param pe                [in] Target PE that owns dst.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  * @param sync_id           [in] Hardware event ID used by the PIPE_MTE3 path. Ignored when WQE_PIPE == PIPE_S.
  */
 template <
@@ -1029,9 +1041,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
 
 /**
  * @brief Direct-mode asynchronous UDMA Put with remote signal update on an explicitly selected QP.
- * @note The data write and signal update are encoded in one WRITE_WITH_NOTIFY WQE on @p qp_idx. The caller must
- *       ensure qp_idx is smaller than the UDMA QP count configured at initialization. This is checked only in debug
- *       builds; release builds require the caller to pass a valid QP index.
+ * @note The data write and signal update are encoded in one WRITE_WITH_NOTIFY WQE on @p qp_idx.
+ *       Use an in-range QP established for the target PE. See @ref udma_qp_selection_contract.
  * @note A single request transfers at most 256 MB. A normal return only means the WQE was submitted; call
  *       aclshmemx_udma_qp_quiet(pe, qp_idx) or use the corresponding signal-wait protocol before reusing @p src.
  *
@@ -1042,7 +1053,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
  * @param sig_addr          [in] Symmetric address of the signal word to update on the target PE.
  * @param signal            [in] Value written to sig_addr after the data transfer.
  * @param pe                [in] Target PE that owns dst and sig_addr.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  */
 template <typename T, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
@@ -1064,7 +1076,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
  * @param sig_addr          [in] Symmetric address of the signal word to update on the target PE.
  * @param signal            [in] Value written to sig_addr after the data transfer.
  * @param pe                [in] Target PE that owns dst and sig_addr.
- * @param qp_idx            [in] QP index selected for this operation. Must be in the configured QP range.
+ * @param qp_idx            [in] QP index selected for this operation. Must be in range and established for the target
+ * PE.
  * @param buf               [in] Local UB scratch used when WQE_PIPE == PIPE_MTE3; it must provide at least
  *                          ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE bytes. Ignored when WQE_PIPE == PIPE_S.
  * @param sync_id           [in] Hardware event ID used by the PIPE_MTE3 path. Ignored when WQE_PIPE == PIPE_S.
@@ -1104,8 +1117,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_quiet(int pe);
 
 /**
  * @brief Wait for all UDMA requests submitted to one direct-mode QP of a remote PE.
- * @note qp_idx must be smaller than the UDMA QP count configured at initialization. This is checked only in debug
- *       builds; release builds require the caller to pass a valid QP index.
+ * @note Use the same in-range, established QP as the submitted requests. See @ref udma_qp_selection_contract.
  *
  * @param pe                [in] PE number of the remote PE.
  * @param qp_idx            [in] QP index whose submitted requests are to be completed.

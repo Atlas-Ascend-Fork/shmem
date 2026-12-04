@@ -1663,14 +1663,13 @@
     **稀疏建链配置**
 
     `UdmaQpConfig`、`RdmaQpConfig` 接口分别赋给 `runtime_config.udma_qp_config`、`rdma_qp_config`。
-    RDMA v2 支持稀疏建链。UDMA 稀疏建链待支持，传入非空 `qp_bitmap` 时返回 `ACLSHMEM_NOT_SUPPORTED`。
-    UDMA 支持默认建链、QP 数量配置和网络层级配置。
+    direct UDMA 和 RDMA v2 支持按 peer 的逻辑 QP 位图稀疏建链。UDMA 的显式请求若不可达，
+    所有 PE 在后续 Endpoint 交换前统一返回错误。两端均采用默认计划时，双向均不可达的对端会被跳过，单向可达则导致集体初始化失败。
 
     稀疏配置按实例保存。`qp_bitmap` 是 `n_pes` 行、每行 `ceil(Q/64)` 个 uint64 的矩阵，
     q 对应第 `q//64` 个 word 的第 `q%64` 位；自身行全零，其他行包含 QP0，尾位清零，
     双端选集必须对称。`Q` 是逻辑编号空间上界；只有当前实例与该 peer 成功建立的 q 才能用于通信。
-    例如 RDMA v2 的 Q=8、位图 0x81 只建立 q=0/7，不能使用 q=1。
-    UDMA 层级 getter 维持默认全量建链下的行为，输出仅在成功时有效。
+    例如 Q=8、位图 0x81 只建立 q=0/7。UDMA 层级 getter 查询未建立的槽返回错误，输出仅在成功时有效。
 
     以下为 RDMA v2 的双 PE 最小示例，需要可用的 RoCE 环境。使用同版本安装包，绑定设备并由两个进程运行；
     `rank` 为 0/1，两个进程使用相同的可达 bootstrap 地址。
@@ -1701,14 +1700,52 @@
         assert ash.aclshmem_finalize() == 0
     ```
 
+    以下为独立的 direct UDMA 示例。在同一主机上启动两个进程，分别设置 `RANK=0/1`，并通过 `LOCAL_RANK` 选择支持直连 UDMA 的设备。
+
+    ```python
+    import os
+    import torch
+    import torch_npu
+    import shmem as ash
+
+    rank = int(os.environ["RANK"])
+    torch.npu.set_device(int(os.environ["LOCAL_RANK"]))
+    assert ash.set_conf_store_tls(False, "") == 0  # 仅用于可信测试网络
+    attr = ash.InitAttr()
+    attr.my_rank, attr.n_ranks = rank, 2
+    attr.local_mem_size = 1024 * 1024 * 1024
+    attr.ip_port = "tcp://127.0.0.1:8669"
+    attr.option_attr.data_op_engine_type = ash.OpEngineType.UDMA
+    attr.runtime_config.udma_qp_num = 4
+    attr.runtime_config.udma_qp_config = ash.UdmaQpConfig(
+        qp_bitmap=[[0 if peer == rank else 0b0101] for peer in range(2)])
+    assert ash.aclshmemx_init_attr(ash.InitMode.DEFAULT, attr) == 0
+    try:
+        status, layer = ash.aclshmemx_get_qp_net_layer(ash.OpEngineType.UDMA, 1 - rank, 2)
+        assert status == 0  # QP2 已建立，layer 是实际选路层。
+        status, _ = ash.aclshmemx_get_qp_net_layer(ash.OpEngineType.UDMA, 1 - rank, 1)
+        assert status != 0  # QP1 是未建立的洞位。
+    finally:
+        assert ash.aclshmem_finalize() == 0
+    ```
+
+    示例中，PE0 使用 `[[0], [0b0101]]`，PE1 使用 `[[0b0101], [0]]`。
+    两端的 self 行均为零，互相对应的 peer 行均选择 QP0 和 QP2。
+    给 `qp_bitmap` 赋值时会复制输入，读取该属性也会返回副本。修改返回的列表不会改变配置。
+
     `runtime_config.*_qp_config=None` 或空配置对象均不覆盖默认计划；配置对象的
     `qp_bitmap=None` 继承 dense 计划。UDMA `qp_net_layer=None` 继承进程层级预设；
-    显式数组须恰有 Q 项，`NetLayer.DEFAULT` 清除该 q 的显式策略，层级数组仅支持 Ascend950 direct UDMA。
+    继承时只应用索引小于实例有效数量 Q 的进程级条目。显式数组须恰有 Q 项，整表覆盖本实例的选层策略，
+    `NetLayer.DEFAULT` 表示该 QP 走默认路由。进程级策略保持原值。比如启用 UDMA 后，将
+    `attr.runtime_config.udma_qp_num` 设为 3，并将
+    `ash.UdmaQpConfig(qp_net_layer=[ash.NetLayer.DEFAULT, ash.NetLayer.DEFAULT, ash.NetLayer.LAYER_1])`
+    赋给 `attr.runtime_config.udma_qp_config`，即可为本实例的 QP2 指定层 1。各 PE 的有效数量和选层策略必须一致。
+    Ascend950 直连 UDMA 在开启或关闭 `-multi_link` 的构建中均支持显式选层。该选项只改变自动默认路由。
     数组赋值/读取复制数值，runtime 持有配置对象；初始化在释放 GIL 前建立独立快照，init 返回后可修改或释放输入。
-    RDMA v2 支持显式位图。
+    显式位图支持 direct UDMA 和 RDMA v2，relay 和旧 RDMA 返回不支持。
 
-    两个存活的 RDMA v2 实例可使用不同 Q/选集，例如 A=4/{0,2}、B=8/{0,7}。初始化前设置进程预设为 8，
-    A 显式覆盖 4；B 的 Q=0 继承进程预设 8，不能用当前 A 的 getter 结果作为 B 的预设。
+    两个存活的 direct UDMA 或 RDMA v2 实例可使用不同 Q/选集，例如 A=4/{0,2}、B=8/{0,7}。初始化前设置进程预设为 8，
+    A 显式覆盖为 4，查询 A 时 getter 返回 4。B 的 Q=0 继承进程预设 8，不能用 A 的 getter 结果作为 B 的预设。
     使用不同 `instance_id` 初始化；非零实例在默认端口选择模式下须将 `ip_port` 的端口设为 0，
     并在所有 PE 设置相同的 `SHMEM_INSTANCE_PORT_RANGE=start:end`，由库分配各实例端点。Host 通过 `aclshmemx_instance_ctx_set(id)`
     选择后查询对应 Q。Device kernel 使用该版本的实例上下文接口选择同一实例，且只能访问该实例的选集。
@@ -2014,10 +2051,11 @@
     ```
 
     支持 Ascend 950PR&950DT系列产品直连 UDMA。先配置 QP 数量，再在初始化前设置策略；所有 PE 必须使用相同配置。
-    `qp_idx` 必须小于已配置的 QP 数量。layer 0 选择 MESH，layer 1 选择 CLOS；`DEFAULT` 清除该 q 的显式配置。
+    `qp_idx` 必须小于进程级 QP 数量预设。显式选层无需 `-multi_link`。layer 0 选择 MESH，layer 1 选择 CLOS；`DEFAULT` 清除该 q 的显式配置。
     未配置的 QP 使用默认选路，显式策略优先于默认分配。策略对同域 peer 生效；跨域 peer 使用可达 CLOS 路由。
-    Atlas A2系列产品/Atlas A3系列产品、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。配置在任一实例存活期间被冻结。
-    所有参与 PE 的有效多链路设置、QP 数量、显式 QP 索引及对应请求层必须一致。同一个 QP 对不同 peer 可能解析为不同的层。最后一个实例销毁后，显式策略会被清除。
+    Atlas A2系列产品/Atlas A3系列产品、relay、layer 2/3 返回 `ACLSHMEM_NOT_SUPPORTED`。
+    所有参与 PE 的自动默认路由构建设置、有效 QP 数量、显式 QP 索引及对应请求层必须一致。同一个 QP 对不同 peer 可能解析为不同的层。最后一个实例销毁后，显式策略会被清除。
+    配置在任一实例存活期间被冻结。
 
     ```python
     import shmem
@@ -2030,7 +2068,7 @@
     )
     if status != 0:
         raise RuntimeError(f"aclshmemx_set_qp_net_layer failed: {status}")
-    # 随后由所有 PE 按初始化流程调用 aclshmem_init / aclshmemx_init_attr。
+    # 集合初始化时，各 PE 先交换 setter 结果；仅当所有 PE 均成功后才进入初始化。
     ```
 
 93. **aclshmemx_get_qp_net_layer** — 初始化成功后查询指定 peer/QP 实际使用的网络层。

@@ -21,6 +21,7 @@
 #include "shmemi_host_common.h"
 #include "unittest/udma_mem_kernel.h"
 #include "unittest_main_test.h"
+#include "dl_hcomm_api.h"
 
 extern int test_gnpu_num;
 extern int test_first_npu;
@@ -31,7 +32,7 @@ extern void test_finalize(aclrtStream stream, int device_id);
 #ifndef ACLSHMEM_RELAY_SUPPORT
 extern void test_udma_qp_data_path(
     uint32_t block_dim, void* stream, uint8_t* symmetric, uint8_t* local_buffer, uint64_t* signal_words,
-    uint32_t slice_size, int32_t peer, int32_t operation);
+    uint32_t slice_size, int32_t peer, int32_t operation, uint64_t qp_mask);
 #endif
 
 constexpr size_t UDMA_TEST_MESSAGE_SIZE = 64;
@@ -949,25 +950,28 @@ void prepare_udma_qp_test_data(std::vector<uint8_t>& data, int rank_id)
     }
 }
 
-void verify_udma_qp_test_data(const std::vector<uint8_t>& data, int expected_rank)
+void verify_udma_qp_test_data(const std::vector<uint8_t>& data, int expected_rank, uint64_t mask = ~uint64_t{0})
 {
     for (uint32_t i = 0; i < data.size(); ++i) {
-        ASSERT_EQ(data[i], udma_qp_test_pattern(expected_rank, i)) << "offset=" << i;
+        const uint8_t expected =
+            (mask & (uint64_t{1} << (i / UDMA_QP_TEST_SLICE_SIZE))) != 0 ? udma_qp_test_pattern(expected_rank, i) : 0;
+        ASSERT_EQ(data[i], expected) << "offset=" << i;
     }
 }
 
 void run_udma_qp_kernel(
     aclrtStream stream, uint32_t qp_num, uint8_t* symmetric, uint8_t* local_buffer, uint64_t* signal_words, int peer,
-    UdmaQpTestOperation operation)
+    UdmaQpTestOperation operation, uint64_t mask = ~uint64_t{0})
 {
     test_udma_qp_data_path(
         qp_num, stream, symmetric, local_buffer, signal_words, UDMA_QP_TEST_SLICE_SIZE, peer,
-        static_cast<int32_t>(operation));
+        static_cast<int32_t>(operation), mask);
     ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
     aclshmemi_control_barrier_all();
 }
 
-void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_mem_size, uint32_t qp_num)
+void test_aclshmem_udma_qp_data_path(
+    int rank_id, int n_ranks, uint64_t local_mem_size, uint32_t qp_num, int sparse = 0, bool shared = false)
 {
     const int device_id = rank_id % test_gnpu_num + test_first_npu;
     aclrtStream stream = nullptr;
@@ -981,16 +985,49 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
     ASSERT_EQ(test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attributes), ACLSHMEM_SUCCESS);
     attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
     attributes.runtime_config.udma_qp_num = qp_num;
+    std::vector<uint64_t> bitmap(n_ranks, 0);
     aclshmem_udma_qp_config_t config{};
 #if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
     std::vector<uint32_t> layers(qp_num, ACLSHMEM_NET_LAYER_DEFAULT);
     config.qp_net_layer = layers.data();
 #endif
     attributes.runtime_config.udma_qp_config = &config;
+    if (sparse != 0) {
+        for (int p = 0; p < n_ranks; ++p) {
+            if (p == rank_id) {
+                continue;
+            }
+            bitmap[p] = 1;
+            if (sparse == 1) {
+                bitmap[p] |= uint64_t{1} << (qp_num - 1);
+                if ((p + rank_id) % 2 == 0) {
+                    bitmap[p] |= uint64_t{1} << 2;
+                }
+            }
+        }
+        config.peer_count = n_ranks;
+        config.words_per_peer = 1;
+        config.qp_bitmap = bitmap.data();
+    }
+    attributes.runtime_config.udma_shared_jetty = shared ? ACLSHMEM_CONFIG_ENABLED : ACLSHMEM_CONFIG_DISABLED;
+
     ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), ACLSHMEM_SUCCESS);
     uint32_t effective_q = 0;
     ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &effective_q), ACLSHMEM_SUCCESS);
     ASSERT_EQ(effective_q, qp_num);
+    if (sparse != 0) {
+        for (int peer = 0; peer < n_ranks; ++peer) {
+            if (peer == rank_id) {
+                continue;
+            }
+            for (uint32_t q = 0; q < qp_num; ++q) {
+                aclshmemx_net_layer_t layer = ACLSHMEM_NET_LAYER_DEFAULT;
+                EXPECT_EQ(
+                    aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, peer, q, &layer),
+                    (bitmap[peer] & (uint64_t{1} << q)) ? ACLSHMEM_SUCCESS : ACLSHMEM_INVALID_VALUE);
+            }
+        }
+    }
     ASSERT_NE(stream, nullptr);
 
     const size_t data_size = static_cast<size_t>(qp_num) * UDMA_QP_TEST_SLICE_SIZE;
@@ -1011,32 +1048,38 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
 
     const int next_rank = rank_id + 1 == n_ranks ? 0 : rank_id + 1;
     const int previous_rank = rank_id == 0 ? n_ranks - 1 : rank_id - 1;
+    const uint64_t next_mask = sparse ? bitmap[next_rank] : ~uint64_t{0};
+    const uint64_t previous_mask = sparse ? bitmap[previous_rank] : ~uint64_t{0};
 
     ASSERT_EQ(aclrtMemcpy(symmetric, data_size, zero_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     ASSERT_EQ(aclrtMemcpy(local_buffer, data_size, own_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
-    run_udma_qp_kernel(stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::PUT);
+    run_udma_qp_kernel(
+        stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::PUT, next_mask);
     ASSERT_EQ(aclrtMemcpy(output.data(), data_size, symmetric, data_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    verify_udma_qp_test_data(output, previous_rank);
+    verify_udma_qp_test_data(output, previous_rank, previous_mask);
 
     ASSERT_EQ(aclrtMemcpy(symmetric, data_size, own_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     ASSERT_EQ(aclrtMemcpy(local_buffer, data_size, zero_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
-    run_udma_qp_kernel(stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::GET);
+    run_udma_qp_kernel(
+        stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::GET, next_mask);
     ASSERT_EQ(aclrtMemcpy(output.data(), data_size, local_buffer, data_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    verify_udma_qp_test_data(output, next_rank);
+    verify_udma_qp_test_data(output, next_rank, next_mask);
 
     ASSERT_EQ(aclrtMemcpy(symmetric, data_size, zero_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     ASSERT_EQ(aclrtMemcpy(local_buffer, data_size, own_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     ASSERT_EQ(aclrtMemcpy(signal_words, signal_size, zero_signals.data(), signal_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
     run_udma_qp_kernel(
-        stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::PUT_SIGNAL);
+        stream, qp_num, symmetric, local_buffer, signal_words, next_rank, UdmaQpTestOperation::PUT_SIGNAL, next_mask);
     ASSERT_EQ(aclrtMemcpy(output.data(), data_size, symmetric, data_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    verify_udma_qp_test_data(output, previous_rank);
+    verify_udma_qp_test_data(output, previous_rank, previous_mask);
     ASSERT_EQ(aclrtMemcpy(output_signals.data(), signal_size, signal_words, signal_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
     for (uint32_t qp_idx = 0; qp_idx < qp_num; ++qp_idx) {
-        const uint64_t expected_signal = (static_cast<uint64_t>(previous_rank + 1) << 32) | (qp_idx + 1);
+        const uint64_t expected_signal = (previous_mask & (uint64_t{1} << qp_idx)) ?
+                                             ((static_cast<uint64_t>(previous_rank + 1) << 32) | (qp_idx + 1)) :
+                                             0;
         ASSERT_EQ(output_signals[qp_idx], expected_signal) << "qp_idx=" << qp_idx;
     }
 
@@ -1046,17 +1089,20 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
     test_finalize(stream, device_id);
 }
 
-void run_udma_qp_data_path_test(uint32_t qp_num)
+void run_udma_qp_data_path_test(uint32_t qp_num, int sparse = 0, bool shared = false)
 {
 #if defined(ACLSHMEM_UT_HCOMM_HAS_CHANNEL_NAME) && defined(ACLSHMEM_SOC_950)
     if (test_global_ranks < 2 || test_gnpu_num < 1) {
         GTEST_SKIP() << "UDMA remote data path requires at least two participating PEs";
     }
+    if (shared && (shm::DlHcommApi::LoadLibrary() != ACLSHMEM_SUCCESS || !shm::DlHcommApi::HasChannelConfigApis())) {
+        GTEST_SKIP() << "Shared jetty requires channel-config APIs in the runtime library";
+    }
     const int process_count = test_gnpu_num;
     const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
     test_mutil_task(
-        [qp_num](int rank_id, int n_ranks, uint64_t heap_size) {
-            test_aclshmem_udma_qp_data_path(rank_id, n_ranks, heap_size, qp_num);
+        [qp_num, sparse, shared](int rank_id, int n_ranks, uint64_t heap_size) {
+            test_aclshmem_udma_qp_data_path(rank_id, n_ranks, heap_size, qp_num, sparse, shared);
         },
         local_mem_size, process_count);
 #else
@@ -1297,3 +1343,10 @@ TEST(TestMemApi, TestShmemUDMAPutValueTypeCoverage)
     const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
     test_mutil_task(test_aclshmem_udma_put_value_type_coverage, local_mem_size, process_count);
 }
+
+#ifndef ACLSHMEM_RELAY_SUPPORT
+TEST(TestMemApi, TestSparseQpConfigUdma4QpDataPath) { run_udma_qp_data_path_test(4, 1); }
+TEST(TestMemApi, TestSparseQpConfigUdma8QpDataPath) { run_udma_qp_data_path_test(8, 1); }
+TEST(TestMemApi, TestSparseQpConfigUdmaQp0Only) { run_udma_qp_data_path_test(8, 2); }
+TEST(TestMemApi, TestSparseQpConfigUdmaShared) { run_udma_qp_data_path_test(4, 1, true); }
+#endif

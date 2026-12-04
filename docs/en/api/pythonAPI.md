@@ -1590,40 +1590,111 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     **Sparse connection configuration**
 
-    Assign `UdmaQpConfig` or `RdmaQpConfig` to `runtime_config.udma_qp_config` or `rdma_qp_config` to configure UDMA or RDMA for this instance. Their `qp_bitmap` property accepts a rectangular list with `n_pes` rows and `ceil(Q/64)` uint64 words per row. The self row must be zero, every other row must include QP0, tail bits beyond Q must be zero, and peer selections must be symmetric. `None` inherits the default dense plan. RDMA v2 supports sparse connections. UDMA sparse connections are pending support, and a non-null UDMA bitmap returns `ACLSHMEM_NOT_SUPPORTED`. `UdmaQpConfig.qp_net_layer` accepts Q layer values on direct UDMA on Ascend950; `None` inherits the preset and `NetLayer.DEFAULT` clears an entry. Array assignment and reads copy values; the runtime configuration holds the configuration object. Initialization takes an independent snapshot before releasing the GIL.
+    Assign `UdmaQpConfig` and `RdmaQpConfig` to `runtime_config.udma_qp_config` and `rdma_qp_config`, respectively.
+    Direct UDMA and RDMA v2 support sparse connections using a logical QP bitmap per peer. If an explicit UDMA
+    request is unreachable, all PEs return an error before endpoint exchange. With default plans on both ends,
+    peers that cannot reach each other in either direction are skipped. A one-way route fails collectively.
 
-    Sparse plans belong to an instance. A QP-specific operation requires an established
-    (peer,q) slot, not merely q<Q: Q=8 with bitmap 0x81 permits q=0/7, never q=1.
-    The UDMA layer getter retains its default dense-plan behavior; its output (including
-    the second Python tuple item) is meaningful only on success.
+    Sparse configuration belongs to the instance. `qp_bitmap` is an `n_pes`-row matrix with `ceil(Q/64)` uint64
+    words per row. Index q maps to bit `q % 64` in word `q // 64`. The self row is zero, all other rows include
+    QP0, bits beyond Q are zero, and the two ends must select the same QPs. Q is the logical index bound.
+    Communication may use only QPs established for the peer in this instance. For example, with Q=8, bitmap
+    0x81 establishes QP0 and QP7. The UDMA layer query returns an error for an unestablished slot, and the
+    layer in the returned tuple is meaningful only on success.
 
-    Set `runtime_config.udma_qp_config` or `runtime_config.rdma_qp_config` to `None`,
-    or assign an empty QP configuration object, to keep the default plan. A None bitmap inherits the dense plan. A None UDMA
-    layer array inherits the process policy; an explicit array has Q entries, and
-    NetLayer.DEFAULT clears the explicit policy for that q. Explicit layers require direct UDMA on Ascend950.
-    Runtime configuration owns the configuration object; array properties copy values.
-    Initialization snapshots the inputs before releasing the GIL. Inputs may be released or
-    modified after initialization returns.
+    The following minimal two-PE RDMA v2 example requires a working RoCE environment. Use matching packages,
+    bind the devices, and run two processes. Use rank 0 or 1 and the same reachable bootstrap address.
 
-    For a two-PE RDMA v2 example, initialize the device, construct InitAttr with
-    my_rank=rank, n_ranks=2, a shared reachable ip_port and ROCE enabled; assign
-    rdma_qp_num=8 and RdmaQpConfig(qp_bitmap=[[0 if p == rank else 0x81] for p in range(2)]).
-    Call `aclshmemx_init_attr(InitMode.DEFAULT, attr)` and check that it succeeds.
-    Verify that `aclshmemx_get_qp_num(OpEngineType.ROCE)` returns `(0, 8)`,
-    communicate only on established q=0/7, wait for completion, then finalize.
-    A working RoCE environment is required. UDMA default QP counts and layer-only configuration remain available.
+    ```python
+    import os
+    import torch_npu
+    import torch
+    import shmem as ash
 
-    Two live RDMA v2 instances can use A=4/{0,2} and B=8/{0,7}. Set process preset 8 before
-    initialization and explicitly override A to 4. B with count 0 inherits preset 8,
-    regardless of the current A getter returning 4. Use distinct instance_id values. For nonzero IDs in default port-selection mode,
-    set the ip_port port to 0 and set the same SHMEM_INSTANCE_PORT_RANGE=start:end on all PEs;
-    the library selects instance endpoints. Select the Host context with aclshmemx_instance_ctx_set(id), and use the
-    matching Device instance context. Complete queued work before switching contexts;
-    aclshmemx_finalize(id) destroys only that instance. SDMA/MTE retain their own interfaces.
+    rank = int(os.environ["RANK"])
+    torch.npu.set_device(int(os.environ["LOCAL_RANK"]))
+    assert ash.set_conf_store_tls(False, "") == 0  # Trusted test networks only.
+    attr = ash.InitAttr()
+    attr.my_rank, attr.n_ranks = rank, 2
+    attr.local_mem_size = 1024 * 1024 * 1024
+    attr.ip_port = "tcp://127.0.0.1:8669"
+    attr.option_attr.data_op_engine_type = ash.OpEngineType.ROCE
+    attr.runtime_config.rdma_qp_num = 8
+    attr.runtime_config.rdma_qp_config = ash.RdmaQpConfig(
+        qp_bitmap=[[0 if peer == rank else 0x81] for peer in range(2)])
+    assert ash.aclshmemx_init_attr(ash.InitMode.DEFAULT, attr) == 0
+    try:
+        status, q = ash.aclshmemx_get_qp_num(ash.OpEngineType.ROCE)
+        assert status == 0 and q == 8
+        # Device communication uses only established QPs 0 and 7.
+        # Wait for completion before switching instances or releasing resources.
+    finally:
+        assert ash.aclshmem_finalize() == 0
+    ```
 
-    Host libraries, Python bindings and Device kernels must use matching release headers
-    and binaries. Recompile kernels for the changed private active-QP state layout;
-    cross-version combinations of intermediate builds are unsupported.
+    The following direct UDMA example runs independently. Start two processes on the same host, set
+    `RANK` to 0 and 1 respectively, and use `LOCAL_RANK` to select devices with direct UDMA connectivity.
+
+    ```python
+    import os
+    import torch
+    import torch_npu
+    import shmem as ash
+
+    rank = int(os.environ["RANK"])
+    torch.npu.set_device(int(os.environ["LOCAL_RANK"]))
+    assert ash.set_conf_store_tls(False, "") == 0  # Trusted test networks only.
+    attr = ash.InitAttr()
+    attr.my_rank, attr.n_ranks = rank, 2
+    attr.local_mem_size = 1024 * 1024 * 1024
+    attr.ip_port = "tcp://127.0.0.1:8669"
+    attr.option_attr.data_op_engine_type = ash.OpEngineType.UDMA
+    attr.runtime_config.udma_qp_num = 4
+    attr.runtime_config.udma_qp_config = ash.UdmaQpConfig(
+        qp_bitmap=[[0 if peer == rank else 0b0101] for peer in range(2)])
+    assert ash.aclshmemx_init_attr(ash.InitMode.DEFAULT, attr) == 0
+    try:
+        status, layer = ash.aclshmemx_get_qp_net_layer(ash.OpEngineType.UDMA, 1 - rank, 2)
+        assert status == 0  # QP2 is established; layer is the route in use.
+        status, _ = ash.aclshmemx_get_qp_net_layer(ash.OpEngineType.UDMA, 1 - rank, 1)
+        assert status != 0  # QP1 is an unestablished slot.
+    finally:
+        assert ash.aclshmem_finalize() == 0
+    ```
+
+    In this example, PE0 uses `[[0], [0b0101]]` and PE1 uses `[[0b0101], [0]]`. The self rows are zero, and
+    both peer rows select QP0 and QP2. Assigning `qp_bitmap` copies the input. The getter returns a copy,
+    so changing the returned list leaves the configuration unchanged.
+
+    Setting `runtime_config.udma_qp_config` or `rdma_qp_config` to `None`, or using an empty configuration
+    object, keeps the default plan. A `None` bitmap inherits the dense plan. A `None` UDMA layer array
+    inherits process-layer entries below the effective instance count Q. An explicit array contains exactly
+    Q entries and replaces the instance policy. `NetLayer.DEFAULT` uses default routing for that QP.
+    The process policy stays unchanged. For example, with UDMA enabled, set `attr.runtime_config.udma_qp_num`
+    to 3 and assign
+    `ash.UdmaQpConfig(qp_net_layer=[ash.NetLayer.DEFAULT, ash.NetLayer.DEFAULT, ash.NetLayer.LAYER_1])`
+    to `attr.runtime_config.udma_qp_config` to select layer 1 for QP2. All PEs must agree on the effective
+    count and layer policy. Direct Ascend950 UDMA supports explicit layers with or without `-multi_link`.
+    The option only changes automatic default routing. Array properties copy values on assignment and read.
+    The runtime configuration holds the configuration object, and initialization snapshots the inputs before
+    releasing the GIL. Inputs may be modified or released after initialization returns. Explicit bitmaps
+    are supported by direct UDMA and RDMA v2. Relay and legacy RDMA reject them.
+
+    Two live direct UDMA or RDMA v2 instances may use different counts and selections, such as A=4/{0,2}
+    and B=8/{0,7}. Set the process preset to 8 before initialization and override A to 4. B with a count of
+    zero inherits the process preset of 8. Querying A returns 4, which must not be used as B's process preset.
+    Use distinct `instance_id` values.
+    For nonzero IDs in default port-selection mode, set the `ip_port` port to 0 and set the same
+    `SHMEM_INSTANCE_PORT_RANGE=start:end` on all PEs. The library selects instance endpoints.
+    Use `aclshmemx_instance_ctx_set(id)` on Host before querying the count, and use the matching Device
+    instance context API for the same release in kernels. Device kernels may use only that instance's selected
+    QPs. Finish submitting work to the relevant queues and wait for Device work to complete before switching
+    contexts. `aclshmemx_finalize(id)` destroys the specified instance. Other live instances remain usable.
+    SDMA and MTE use their own interfaces and do not use these bitmap configuration blocks.
+
+    Host libraries, Python bindings and Device kernels must use matching release headers and binaries.
+    Recompile kernels for the changed private active-QP state layout. Cross-version combinations of
+    intermediate builds are unsupported.
 
 69. **aclshmemx_get_uniqueid** — Generate a unique ID and fill an existing `UniqueId` object. One PE generates the ID and distributes its serialized form to the other PEs.
 
@@ -1920,12 +1991,12 @@ The following APIs expose the same operations as their Host counterparts. Addres
     def aclshmemx_set_qp_net_layer(engine: OpEngineType, qp_idx: int, net_layer: NetLayer) -> int
     ```
 
-    Supported by direct Ascend 950PR&950DT products UDMA. Configure the QP count first, then set policies before initialization.
-    All PEs must use the same configuration. The index must be below the configured QP count.
+    Supported by direct UDMA on Ascend 950PR and 950DT products. Configure the QP count first, then set policies before initialization.
+    The index must be below the process QP count preset. Explicit layers work with or without `-multi_link`.
     Layer 0 selects MESH, layer 1 selects CLOS, and DEFAULT clears the explicit entry.
     Unspecified QPs use default routing; explicit entries take precedence. Policies apply to same-domain peers;
-    cross-domain peers use reachable CLOS routes. Atlas A2 products/Atlas A3 products, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
-    All participating PEs must agree on the effective multi-link setting, QP count, explicit QP indices, and requested layers. The same QP can resolve to different layers for different peers. Finalizing the last instance clears the explicit policies.
+    cross-domain peers use reachable CLOS routes. Atlas A2 and Atlas A3 products, relay and layers 2/3 return `ACLSHMEM_NOT_SUPPORTED`.
+    All participating PEs must use the same automatic-default build setting, effective QP count, explicit QP indices, and requested layers. The same QP can resolve to different layers for different peers. Finalizing the last instance clears the explicit policies.
     Configuration is frozen while any instance is alive.
 
     ```python
@@ -1939,7 +2010,8 @@ The following APIs expose the same operations as their Host counterparts. Addres
     )
     if status != 0:
         raise RuntimeError(f"aclshmemx_set_qp_net_layer failed: {status}")
-    # All PEs then follow the normal aclshmem_init / aclshmemx_init_attr initialization flow.
+    # For collective initialization, have all PEs exchange local setter results.
+    # Enter initialization only if every PE succeeded.
     ```
 
 93. **aclshmemx_get_qp_net_layer** — Query the actual layer of a peer/QP after successful initialization.

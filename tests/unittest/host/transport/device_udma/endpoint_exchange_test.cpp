@@ -33,6 +33,7 @@
 
 #include "device_udma_transport_manager.h"
 #include "shmemi_host_common.h"
+#include "init/shmemi_user_buffer_heap.h"
 
 namespace shm {
 namespace transport {
@@ -42,7 +43,43 @@ class UdmaEndpointExchangeTest : public testing::Test {
 protected:
     using Descriptor = UdmaTransportManager::ExchangedEndpointDesc;
     using Exchange = UdmaTransportManager::EndpointExchange;
+    using BuildState = UdmaTransportManager::ChannelBuildState;
     using JettyStateMaps = UdmaTransportManager::JettyStateMaps;
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+    static void CheckUnreachablePeerStatus(uint32_t rank, bool explicit_bitmap)
+    {
+        UdmaTransportManager manager;
+        ConfigureManager(manager, rank, 2, 1);
+        if (explicit_bitmap) {
+            manager.qp_bitmap_ = {true, 2, 1, {1, 0}};
+        }
+        RootInfo root;
+        TopoInfo topo;
+        const std::vector<uint32_t> ids{7, 3};
+        const std::vector<std::vector<SyncEndpoint>> endpoints(2);
+        TopoQuerier querier(root, topo, rank, ids, endpoints, {}, false);
+        std::vector<int32_t> routes(2, -1);
+        const auto status = manager.PreparePeerRoutes(querier, ids[rank], ids, 2, routes);
+        EXPECT_EQ(status, explicit_bitmap ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_SUCCESS);
+        EXPECT_TRUE(manager.peer_routes_.empty());
+        EXPECT_EQ(routes, (std::vector<int32_t>{-1, -1}));
+
+        aclshmemi_bootstrap_handle_t boot{};
+        boot.bootstrap_state = &rank;
+        boot.allgather = [](const void* send, void* recv, int bytes, aclshmemi_bootstrap_handle_t* handle) -> int {
+            if (bytes != static_cast<int>(sizeof(int32_t))) {
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            const auto self = *static_cast<const uint32_t*>(handle->bootstrap_state);
+            auto* statuses = static_cast<int32_t*>(recv);
+            statuses[0] = ACLSHMEM_SUCCESS;
+            statuses[1] = ACLSHMEM_NOT_SUPPORTED;
+            statuses[self] = *static_cast<const int32_t*>(send);
+            return ACLSHMEM_SUCCESS;
+        };
+        EXPECT_EQ(aclshmemi_collective_status_gate(status, 2, &boot), ACLSHMEM_NOT_SUPPORTED);
+    }
+#endif
     void SetUp() override
     {
         saved_handle_ = g_boot_handle;
@@ -62,7 +99,10 @@ protected:
         g_boot_handle.allgather = AllGather;
         lengths_.clear();
         fail_call_ = 0;
+        observed_build_ = nullptr;
+        observed_name_addresses_.clear();
         mem_reg_endpoints_.clear();
+        destroyed_endpoints_.clear();
         channel_endpoints_.clear();
         config_create_calls_ = 0;
         config_set_int_calls_.clear();
@@ -161,7 +201,11 @@ protected:
     }
 
     static HcommResult SucceedMemUnreg(EndpointHandle, HcommMemHandle) { return 0; }
-    static HcommResult SucceedEndpointDestroy(EndpointHandle) { return 0; }
+    static HcommResult SucceedEndpointDestroy(EndpointHandle endpoint)
+    {
+        destroyed_endpoints_.push_back(endpoint);
+        return 0;
+    }
     static HcommResult SucceedChannelDestroy(const ChannelHandle*, uint32_t) { return 0; }
 
     // Shared fake handle recording for the two channel-create recorders below.
@@ -174,9 +218,16 @@ protected:
     }
 
     static HcommResult RecordChannelCreate(
-        EndpointHandle endpoint, CommEngine, HcommChannelDesc*, uint32_t count, ChannelHandle* channels)
+        EndpointHandle endpoint, CommEngine, HcommChannelDesc* descs, uint32_t count, ChannelHandle* channels)
     {
         ++legacy_channel_create_calls_;
+        if (observed_build_ != nullptr) {
+            for (uint32_t i = 0; i < count; ++i) {
+                observed_name_addresses_.emplace_back(
+                    reinterpret_cast<uintptr_t>(observed_build_->channel_names.data()),
+                    reinterpret_cast<uintptr_t>(descs[i].channelName));
+            }
+        }
         RecordChannelHandles(endpoint, count, channels);
         return 0;
     }
@@ -346,8 +397,10 @@ protected:
     static void AddRoute(
         UdmaTransportManager& manager, uint32_t peer, uint32_t local_eid, uint32_t remote_eid, uint32_t net_layer)
     {
-        manager.peer_routes_[peer].qp_routes.push_back(UdmaTransportManager::QpRoute{
-            local_eid, remote_eid, NetType::TopoFileDesc, net_layer, "instance", "plane", 1});
+        auto& routes = manager.peer_routes_[peer];
+        routes.selected_qp_indices.push_back(static_cast<uint32_t>(routes.qp_routes.size()));
+        routes.qp_routes.push_back(UdmaTransportManager::QpRoute{
+            local_eid, remote_eid, NetType::TopoFileDesc, net_layer, "instance", "plane", 1, true});
     }
 
     static void AddRemoteDescriptor(Exchange& exchange, uint32_t rank, uint32_t index, uint32_t eid)
@@ -375,6 +428,275 @@ protected:
         dst_pes = state.dst_pes;
         qp_indices = state.qp_indices;
         return result;
+    }
+
+    static void CheckSparseChannelBuild(UdmaTransportManager& manager)
+    {
+        ConfigureManager(manager, 0, 3, 4);
+        manager.qp_bitmap_ = {true, 3, 1, {0, 5, 1}};
+        AddRoute(manager, 1, 0, 0, 0);
+        AddRoute(manager, 1, 0, 0, 0);
+        AddRoute(manager, 1, 11, 21, 1);
+        AddRoute(manager, 2, 0, 0, 0);
+        auto& routes = manager.peer_routes_.at(1);
+        routes.selected_qp_indices = {0, 2};
+        routes.qp_routes[1] = {};
+        routes.qp_routes.resize(4);
+        manager.peer_routes_.at(2).qp_routes.resize(4);
+
+        // Shared jetty keys include the QP slot, so consuming a hole would add a distinct key
+        // even when its default EID matches the real QP0 route.
+        manager.shared_jetty_enabled_ = true;
+        std::vector<UdmaTransportManager::EndpointKey> keys;
+        ASSERT_EQ(manager.AppendRouteEndpointKeys(routes, keys), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(keys, (std::vector<UdmaTransportManager::EndpointKey>{{0, 0}, {11, 2}}));
+        manager.shared_jetty_enabled_ = false;
+
+        AddEndpoint(manager, 0, 1, 10);
+        AddEndpoint(manager, 11, 1, 11);
+        TransportMemoryRegion region{};
+        region.addr = 0x200000;
+        region.size = 0x4000;
+        region.flags = REG_MR_FLAG_HBM;
+        ASSERT_EQ(manager.RegisterMemoryRegion(region), ACLSHMEM_SUCCESS);
+
+        Exchange exchange;
+        exchange.max_count = 2;
+        exchange.counts = {0, 2, 1};
+        exchange.descs.resize(6);
+        AddRemoteDescriptor(exchange, 1, 0, 0);
+        AddRemoteDescriptor(exchange, 1, 1, 21);
+        AddRemoteDescriptor(exchange, 2, 0, 0);
+        BuildState state;
+        observed_name_addresses_.clear();
+        observed_build_ = &state;
+        const auto result = manager.BuildChannels(exchange, state);
+        observed_build_ = nullptr;
+        ASSERT_EQ(result, ACLSHMEM_SUCCESS);
+        EXPECT_EQ(state.dst_pes, (std::vector<uint32_t>{1, 1, 2}));
+        EXPECT_EQ(state.qp_indices, (std::vector<uint32_t>{0, 2, 0}));
+        EXPECT_EQ(channel_endpoints_, (std::vector<EndpointHandle>{Handle(10), Handle(11), Handle(10)}));
+        ASSERT_EQ(state.channel_names.size(), 3U);
+        ASSERT_EQ(observed_name_addresses_.size(), state.channel_names.size());
+        for (size_t i = 0; i < state.channel_names.size(); ++i) {
+            EXPECT_EQ(observed_name_addresses_[i].first, reinterpret_cast<uintptr_t>(state.channel_names.data()));
+            EXPECT_EQ(observed_name_addresses_[i].second, reinterpret_cast<uintptr_t>(state.channel_names[i].c_str()));
+        }
+
+        uint32_t layer = 99;
+        EXPECT_EQ(manager.GetQpNetLayer(ACLSHMEM_DATA_OP_UDMA, 1, 1, layer), ACLSHMEM_INVALID_VALUE);
+        EXPECT_EQ(layer, 99U);
+        EXPECT_EQ(manager.GetQpNetLayer(ACLSHMEM_DATA_OP_UDMA, 1, 2, layer), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(layer, 1U);
+    }
+
+    static void CheckInvalidSelectedRoute()
+    {
+        UdmaTransportManager manager;
+        ConfigureManager(manager, 0, 2, 4);
+        auto& routes = manager.peer_routes_[1];
+        routes.qp_routes.resize(4);
+        routes.selected_qp_indices = {0, 1};
+        routes.qp_routes[0].valid = true;
+        uint32_t layer = 99;
+        EXPECT_EQ(manager.GetQpNetLayer(ACLSHMEM_DATA_OP_UDMA, 1, 1, layer), ACLSHMEM_INVALID_VALUE);
+        EXPECT_EQ(layer, 99U);
+        std::vector<UdmaTransportManager::EndpointKey> keys;
+        EXPECT_EQ(manager.AppendRouteEndpointKeys(routes, keys), ACLSHMEM_INVALID_VALUE);
+        Exchange exchange;
+        BuildState state;
+        EXPECT_EQ(manager.BuildChannels(exchange, state), ACLSHMEM_INVALID_VALUE);
+        EXPECT_TRUE(state.handles.empty());
+        EXPECT_TRUE(channel_endpoints_.empty());
+        routes.selected_qp_indices = {1};
+        EXPECT_EQ(manager.BuildDirectChannels(exchange, state), ACLSHMEM_INVALID_VALUE);
+    }
+
+    static void CheckRouteFailureCleanup()
+    {
+        UdmaTransportManager manager;
+        ConfigureManager(manager, 0, 2, 2);
+        manager.qp_bitmap_ = {true, 2, 1, {0, 3}};
+        RootInfo root;
+        TopoInfo topo;
+        const std::vector<uint32_t> ids{7, 3};
+        std::vector<std::vector<SyncEndpoint>> endpoints(2);
+        for (uint32_t rank = 0; rank < 2; ++rank) {
+            for (uint32_t layer = 0; layer < 2; ++layer) {
+                const std::string port = std::to_string(rank) + "-" + std::to_string(layer);
+                SyncEndpoint ep{
+                    layer,
+                    "domain",
+                    layer == 0 ? NetType::Mesh : NetType::Clos,
+                    layer == 0 ? TopoFabric::Mesh : TopoFabric::Clos,
+                    "plane",
+                    {port},
+                    rank * 10 + layer};
+                endpoints[rank].push_back(ep);
+                if (rank == 0) {
+                    auto addr = std::make_shared<RankAddr>();
+                    addr->ports = {port};
+                    root.eidIndexToRankAddr[ep.eidIndex] = addr;
+                    root.portsToRankAddr[port] = addr;
+                }
+            }
+        }
+        topo.meshTopoEdges.push_back({7, 3, {"0-0"}, {"1-0"}});
+        topo.closTopoEdges.push_back({1, 0, 7, {"0-1"}});
+        topo.closTopoEdges.push_back({1, 0, 3, {"1-1"}});
+        TopoQuerier querier(root, topo, 0, ids, endpoints, {}, true);
+        std::vector<int32_t> route_by_peer(2, -1);
+        // Reuse the first route's prepared endpoint, then fail validation of the next route.
+        AddEndpoint(manager, 0, 1, 10);
+        // QP0 uses remote EID 10, QP1 uses EID 11, outside the supplied slot range.
+        EXPECT_EQ(manager.PreparePeerRoutes(querier, 7, ids, 11, route_by_peer), ACLSHMEM_INNER_ERROR);
+        ASSERT_EQ(manager.peer_routes_.size(), 1U);
+        const auto& routes = manager.peer_routes_.at(1);
+        EXPECT_TRUE(routes.default_route.valid);
+        ASSERT_EQ(routes.qp_routes.size(), 2U);
+        EXPECT_EQ(routes.selected_qp_indices, (std::vector<uint32_t>{0, 1}));
+        EXPECT_TRUE(routes.qp_routes[0].valid);
+        EXPECT_FALSE(routes.qp_routes[1].valid);
+        EXPECT_EQ(route_by_peer, (std::vector<int32_t>{-1, 0}));
+        EXPECT_EQ(manager.endpoint_handle_map_.size(), 1U);
+        EXPECT_TRUE(channel_endpoints_.empty());
+
+        // The owner closes the manager after a preparation error.
+        EXPECT_EQ(manager.CloseDevice(), ACLSHMEM_SUCCESS);
+        EXPECT_TRUE(manager.peer_routes_.empty());
+        EXPECT_TRUE(manager.endpoint_handle_map_.empty());
+        EXPECT_TRUE(manager.endpoint_desc_map_.empty());
+        EXPECT_TRUE(manager.endpoint_listen_port_map_.empty());
+        EXPECT_FALSE(manager.qp_bitmap_.specified);
+        EXPECT_EQ(destroyed_endpoints_, (std::vector<EndpointHandle>{Handle(10)}));
+    }
+
+    static void CheckDirectReachability(
+        const std::vector<std::vector<uint8_t>>& matrix, const std::vector<bool>& explicit_plans,
+        std::vector<uint32_t> checked_ranks = {})
+    {
+        struct Scenario {
+            const std::vector<std::vector<uint8_t>>& matrix;
+            const std::vector<bool>& explicit_plans;
+            const std::vector<int32_t>& statuses;
+            uint32_t self;
+            uint32_t first{0};
+            uint32_t calls{0};
+        };
+        const uint32_t ranks = matrix.size();
+        std::vector<int32_t> statuses(ranks, ACLSHMEM_SUCCESS);
+        for (uint32_t rank = 0; rank < ranks; ++rank) {
+            for (uint32_t peer = 0; peer < ranks; ++peer) {
+                if (peer == rank || (matrix[rank][peer] && matrix[peer][rank])) {
+                    continue;
+                }
+                if (explicit_plans[rank] || explicit_plans[peer]) {
+                    statuses[rank] = ACLSHMEM_NOT_SUPPORTED;
+                } else if (matrix[rank][peer] != matrix[peer][rank] && statuses[rank] == ACLSHMEM_SUCCESS) {
+                    statuses[rank] = ACLSHMEM_INNER_ERROR;
+                }
+            }
+        }
+        const auto failed = std::find_if(statuses.begin(), statuses.end(), [](int32_t status) { return status != 0; });
+        const auto expected = failed == statuses.end() ? ACLSHMEM_SUCCESS : *failed;
+        if (checked_ranks.empty()) {
+            for (uint32_t rank = 0; rank < ranks; ++rank) {
+                checked_ranks.push_back(rank);
+            }
+        }
+        for (uint32_t rank : checked_ranks) {
+            Scenario scenario{matrix, explicit_plans, statuses, rank};
+            g_boot_handle.npes = ranks;
+            g_boot_handle.bootstrap_state = &scenario;
+            g_boot_handle.allgather = [](const void* send, void* receive, int bytes,
+                                         aclshmemi_bootstrap_handle_t* handle) -> int32_t {
+                auto& state = *static_cast<Scenario*>(handle->bootstrap_state);
+                const uint32_t ranks = state.matrix.size();
+                if (state.calls == 0) {
+                    EXPECT_EQ(bytes, sizeof(int32_t));
+                    EXPECT_EQ(*static_cast<const int32_t*>(send), ACLSHMEM_SUCCESS);
+                    std::fill_n(static_cast<int32_t*>(receive), ranks, ACLSHMEM_SUCCESS);
+                } else if (state.first < ranks) {
+                    const uint32_t width = std::min(ranks - state.first, (8U * 1024 * 1024) / ranks);
+                    if (bytes != static_cast<int>(width)) {
+                        ADD_FAILURE() << "Unexpected reachability chunk width";
+                        return ACLSHMEM_INNER_ERROR;
+                    }
+                    auto* output = static_cast<uint8_t*>(receive);
+                    for (uint32_t peer = 0; peer < ranks; ++peer) {
+                        for (uint32_t i = 0; i < width; ++i) {
+                            output[static_cast<size_t>(peer) * width + i] =
+                                state.matrix[peer][state.first + i] | (state.explicit_plans[peer] ? 2U : 0U);
+                        }
+                    }
+                    EXPECT_EQ(std::memcmp(send, output + static_cast<size_t>(state.self) * width, width), 0);
+                    state.first += width;
+                } else {
+                    EXPECT_EQ(bytes, sizeof(int32_t));
+                    EXPECT_EQ(*static_cast<const int32_t*>(send), state.statuses[state.self]);
+                    std::copy(state.statuses.begin(), state.statuses.end(), static_cast<int32_t*>(receive));
+                }
+                ++state.calls;
+                return ACLSHMEM_SUCCESS;
+            };
+            UdmaTransportManager manager;
+            ConfigureManager(manager, rank, ranks, 4);
+            manager.qp_bitmap_.specified = explicit_plans[rank];
+            std::vector<int32_t> local(ranks, -1);
+            for (uint32_t peer = 0; peer < ranks; ++peer) {
+                if (matrix[rank][peer]) {
+                    local[peer] = 0;
+                    AddRoute(manager, peer, 0, 0, 0);
+                }
+            }
+            EXPECT_EQ(manager.ConfirmDirectReachability(local), expected);
+            EXPECT_EQ(scenario.first, ranks);
+            const uint32_t chunk_size = std::min(ranks, (8U * 1024 * 1024) / ranks);
+            EXPECT_EQ(scenario.calls, 2U + (ranks + chunk_size - 1) / chunk_size);
+        }
+    }
+
+    void CheckGroupedSparseChannels()
+    {
+        InstallChannelConfigApis();
+        UdmaTransportManager manager;
+        ConfigureManager(manager, 0, 3, 4);
+        EnableSharedJetty(manager);
+        SetLocalEndpointGroups(manager, {{0, 0}, {1, 0}, {2, 2}});
+        for (uint32_t peer : {1U, 2U}) {
+            for (uint32_t q = 0; q < 4; ++q) {
+                AddRoute(manager, peer, q == 2 ? 2 : 1, peer == 1 ? 20 + q : 30 + q, 1);
+            }
+            auto& plan = manager.peer_routes_[peer];
+            plan.selected_qp_indices = peer == 1 ? std::vector<uint32_t>{0, 2} : std::vector<uint32_t>{0};
+            for (uint32_t q : {1U, 3U}) {
+                plan.qp_routes[q] = {};
+            }
+            if (peer == 2) {
+                plan.qp_routes[2] = {};
+            }
+        }
+        AddEndpointWithSlot(manager, 0, 0, 10);
+        AddEndpointWithSlot(manager, 2, 2, 12);
+        TransportMemoryRegion region{};
+        region.addr = 0x200000;
+        region.size = 0x4000;
+        region.flags = REG_MR_FLAG_HBM;
+        ASSERT_EQ(manager.RegisterMemoryRegion(region), ACLSHMEM_SUCCESS);
+        Exchange exchange;
+        exchange.max_count = 2;
+        exchange.counts = {0, 2, 1};
+        exchange.descs.resize(6);
+        AddRemoteDescriptorWithSlot(exchange, 1, 0, 20, 0);
+        AddRemoteDescriptorWithSlot(exchange, 1, 1, 22, 2);
+        AddRemoteDescriptorWithSlot(exchange, 2, 0, 30, 0);
+        BuildState state;
+        ASSERT_EQ(manager.BuildChannels(exchange, state), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(state.qp_indices, (std::vector<uint32_t>{0, 2, 0}));
+        EXPECT_EQ(channel_endpoints_, (std::vector<EndpointHandle>{Handle(10), Handle(12), Handle(10)}));
+        std::vector<UdmaTransportManager::EndpointKey> keys;
+        ASSERT_EQ(manager.AppendRouteEndpointKeys(manager.peer_routes_.at(1), keys), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(keys, (std::vector<UdmaTransportManager::EndpointKey>{{0, 0}, {2, 2}}));
     }
 
     static bool BuildSyncEndpointsForTest(
@@ -436,8 +758,61 @@ protected:
     inline static std::vector<EndpointHandle> channel_create_with_config_endpoints_;
     inline static size_t legacy_channel_create_calls_{0};
     inline static uintptr_t next_handle_{1000};
+    inline static std::vector<EndpointHandle> destroyed_endpoints_;
+    inline static BuildState* observed_build_{nullptr};
+    inline static std::vector<std::pair<uintptr_t, uintptr_t>> observed_name_addresses_;
     inline static std::vector<uint8_t> peer_endpoint_blob_;
 };
+
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+TEST_F(UdmaEndpointExchangeTest, BuildsOnlySelectedChannelsAndQueriesSelectedLayers)
+{
+    UdmaTransportManager manager;
+    CheckSparseChannelBuild(manager);
+}
+
+TEST_F(UdmaEndpointExchangeTest, RejectsSelectedHoleBeforeCreatingChannels) { CheckInvalidSelectedRoute(); }
+
+TEST_F(UdmaEndpointExchangeTest, CleansPreparedStateAfterInvalidPeerRoute) { CheckRouteFailureCleanup(); }
+
+TEST_F(UdmaEndpointExchangeTest, MixedBitmapModesRejectUnreachablePeerCollectively)
+{
+    CheckUnreachablePeerStatus(0, false);
+    CheckUnreachablePeerStatus(1, true);
+}
+
+#endif
+
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+TEST_F(UdmaEndpointExchangeTest, SparseReachabilityHonorsExplicitRequestsAcrossAllRanks)
+{
+    for (const auto& matrix :
+         {std::vector<std::vector<uint8_t>>{{0, 1}, {1, 0}},
+          {{0, 1}, {0, 0}},
+          {{0, 0}, {0, 0}},
+          {{0, 1, 1}, {1, 0, 1}, {0, 1, 0}}}) {
+        const size_t count = matrix.size();
+        CheckDirectReachability(matrix, std::vector<bool>(count, false));
+        CheckDirectReachability(matrix, std::vector<bool>(count, true));
+        std::vector<bool> mixed(count, true);
+        mixed[0] = false;
+        CheckDirectReachability(matrix, mixed);
+    }
+}
+
+TEST_F(UdmaEndpointExchangeTest, SparseReachabilityChecksFirstMiddleAndLastChunks)
+{
+    constexpr uint32_t ranks = 4097;
+    constexpr uint32_t middle = 2047;
+    constexpr uint32_t last = ranks - 1;
+    std::vector<std::vector<uint8_t>> matrix(ranks, std::vector<uint8_t>(ranks, 0));
+    matrix[0][middle] = matrix[middle][0] = 1;
+    matrix[middle][last] = 1;
+    CheckDirectReachability(matrix, std::vector<bool>(ranks, false), {0, middle, last});
+}
+
+TEST_F(UdmaEndpointExchangeTest, SparseChannelsPreserveSharedEndpointGrouping) { CheckGroupedSparseChannels(); }
+#endif
 
 TEST_F(UdmaEndpointExchangeTest, AcceptsBoundaryAndRejectsNextEndpoint)
 {

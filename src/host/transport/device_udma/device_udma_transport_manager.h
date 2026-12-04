@@ -142,10 +142,12 @@ private:
         std::string net_instance_id{};
         std::string plane_id{};
         size_t port_count{};
+        bool valid{false}; // Host-only marker; unselected logical QP slots remain invalid.
     };
     struct PeerRouteInfo {
         QpRoute default_route{};
         std::vector<QpRoute> qp_routes{};
+        std::vector<uint32_t> selected_qp_indices{};
     };
     // Per-fill bookkeeping: jetty-key dedup, per-state peer groups (for the summary log), the
     // fill-twice defense table, and the per-state qp registry backing the bind-time split check.
@@ -162,6 +164,10 @@ private:
     void BuildLocalEndpointGroups(const RootInfo& root_info, const TopoInfo& topo_info);
     bool CreateEndpoint(const EndpointKey& key, const std::array<uint8_t, 16>& target_eid_raw);
     Result PrepareOpenDevice(uint32_t device_id, uint32_t rank_count);
+    Result PreparePeerRoutes(
+        TopoQuerier& topo_querier, uint32_t local_id, const std::vector<uint32_t>& local_id_list,
+        uint32_t max_eid_count, std::vector<int32_t>& local_route_by_peer);
+    Result ConfirmDirectReachability(const std::vector<int32_t>& local_route_by_peer);
     // Allgather the local HCOMM endpoint descriptors into `exchange`.
     Result ExchangeEndpointDescriptors(EndpointExchange& exchange) const;
     // Locate dst_pe's exchanged endpoint descriptor matching remote_key, or nullptr if absent.
@@ -242,7 +248,7 @@ private:
     void FreeQueueStateBuffers();
     // Distinct local endpoint keys this peer's channels egress on: one per QP route on the direct
     // build, the default route otherwise. Shared by the grouping log's expected/actual sides.
-    void AppendRouteEndpointKeys(const PeerRouteInfo& routes, std::vector<EndpointKey>& keys) const;
+    Result AppendRouteEndpointKeys(const PeerRouteInfo& routes, std::vector<EndpointKey>& keys) const;
     // Log the expected grouping (peers per local endpoint key) next to the actual one (peers per
     // queue state), so a mismatch between the two is visible without correlating per-slot DEBUG lines.
     void PrintSharedJettyGrouping(
@@ -271,6 +277,7 @@ private:
     uint32_t rank_id_{0};
     uint32_t rank_count_{1};
     uint32_t qp_num_{1};
+    QpBitmapConfig qp_bitmap_{};
     // Runtime shared-jetty switch, read from TransportOptions::udmaQpConfig in OpenDevice
     // (was the ACLSHMEM_UDMA_SHARED_JETTY_SUPPORT compile-time option).
     bool shared_jetty_enabled_{false};

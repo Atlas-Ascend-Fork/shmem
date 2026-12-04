@@ -153,6 +153,7 @@ typedef enum : uint32_t {
  * @brief Set or clear the process-wide UDMA routing policy for one logical QP.
  *
  * @note Supported by direct UDMA on Ascend950. Use this API to configure each QP's network layer at runtime.
+ *       Explicit layers work with or without -multi_link. This option only changes automatic default routing.
  *       A2/A3 and relay do not support this setter.
  * @note Call after configuring the process QP count preset and before ACLSHMEM initialization.
  *       Repeated calls for the same QP replace the previous value. Pass ACLSHMEM_NET_LAYER_DEFAULT to remove that
@@ -163,21 +164,87 @@ typedef enum : uint32_t {
  *       switched CLOS, including raw layer-0 CLOS routes. Same-domain peers without a candidate for an explicitly
  *       requested layer fail route preparation. Cross-domain peers ignore explicit layer requests and select
  *       reachable CLOS routes, so one QP may resolve to different effective layers for different peers.
- * @note An instance with a smaller UDMA count omits higher policy entries from its effective configuration;
- *       those entries remain in the process policy. Clear out-of-range entries before lowering the process preset.
+ * @note To configure only the UDMA QP count for an instance, set a nonzero value in
+ *       attributes->runtime_config.udma_qp_num. No call to aclshmemx_set_qp_num is needed for that case.
+ *       A zero value inherits the process preset. The instance count leaves the preset unchanged.
+ *       This setter validates qp_idx against the process preset, so set the preset high enough for any
+ *       QP index you want to configure explicitly. At initialization, only policy entries with indices
+ *       below the effective instance count apply. Higher entries remain in the process policy.
+ *       Clear out-of-range entries before lowering the process preset.
+ *       To select layers for one instance, pass a qp_net_layer array through runtime_config.udma_qp_config.
+ *       The array replaces the instance's inherited policy and has one entry per effective logical QP.
+ *       DEFAULT uses default routing for that QP. A null array inherits the process policy within the
+ *       effective QP range. The process policy is unchanged. See aclshmem_udma_qp_config_t.
  * @note All participating PEs must use the same effective QP count, explicit QP index set and requested layers.
  *       Use the same automatic-default build setting across PEs. Configuration is frozen while any instance is alive.
  *       Finalizing the last instance clears explicit entries; configure them again before the next init cycle.
  *
+ * To set only the instance's UDMA QP count, use prepared attributes with UDMA enabled.
+ * Every participating PE uses the same count and calls the collective initialization.
  * @code
- * // Configure the desired QP layers before initialization.
- * // Execute the same configuration on every participating PE before initialization.
- * aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0);
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
- * // QP1 uses default route selection. Clearing QP2 restores its default route selection too.
- * aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_DEFAULT);
- * aclshmemx_init_attr(...);
+ * attributes->runtime_config.udma_qp_num = 3;
+ * int ret = aclshmemx_init_attr(bootstrap_flags, attributes);
+ * if (ret != ACLSHMEM_SUCCESS) {
+ *     return ret;
+ * }
+ * @endcode
+ *
+ * To set the instance's QP count and layers together, use prepared attributes with UDMA enabled.
+ * Each participating PE supplies the same effective count and layer policy. Initialization validates
+ * the native configuration and checks the effective policy collectively. Keep the block and array
+ * readable and unchanged until initialization returns.
+ * @code
+ * const uint32_t layers[] = {
+ *     ACLSHMEM_NET_LAYER_DEFAULT, ACLSHMEM_NET_LAYER_DEFAULT, ACLSHMEM_NET_LAYER_1};
+ * aclshmem_udma_qp_config_t config{};
+ * config.qp_net_layer = layers;
+ * auto instance_attributes = *attributes;
+ * instance_attributes.runtime_config.udma_qp_num = 3;
+ * instance_attributes.runtime_config.udma_qp_config = &config;
+ * int ret = aclshmemx_init_attr(bootstrap_flags, &instance_attributes);
+ * if (ret != ACLSHMEM_SUCCESS) {
+ *     return ret;
+ * }
+ * @endcode
+ *
+ * To configure a network layer for QP2 before initialization, first set the process-wide
+ * UDMA QP count preset to 3. Both setters operate on the local process.
+ * @code
+ * int ret = aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
+ * if (ret != ACLSHMEM_SUCCESS) {
+ *     return ret;
+ * }
+ * ret = aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
+ * if (ret != ACLSHMEM_SUCCESS) {
+ *     return ret;
+ * }
+ * @endcode
+ *
+ * When using the process-wide setters, run ConfigureQpLayers on every participating PE before
+ * calling aclshmemx_init_attr. Each PE
+ * must report its local result through the application's existing process coordination mechanism,
+ * even if a setter fails. If any PE reports an error, all PEs must skip initialization.
+ * Once all PEs have confirmed success, all participating PEs call aclshmemx_init_attr with
+ * their prepared attributes.
+ *
+ * @code
+ * int ConfigureQpLayers()
+ * {
+ *     int ret = aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 3);
+ *     if (ret != ACLSHMEM_SUCCESS) {
+ *         return ret;
+ *     }
+ *     ret = aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 0, ACLSHMEM_NET_LAYER_0);
+ *     if (ret != ACLSHMEM_SUCCESS) {
+ *         return ret;
+ *     }
+ *     ret = aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_1);
+ *     if (ret != ACLSHMEM_SUCCESS) {
+ *         return ret;
+ *     }
+ *     // QP1 uses default routing. Clearing QP2 restores its default routing too.
+ *     return aclshmemx_set_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, 2, ACLSHMEM_NET_LAYER_DEFAULT);
+ * }
  * @endcode
  *
  * @param engine              [in] Data operation engine; only direct UDMA on Ascend950 is supported.

@@ -631,5 +631,39 @@ TEST_F(UdmaRouteTest, RuntimeCountsAcrossDomains)
     }
 }
 
+TEST_F(UdmaRouteTest, RejectsMalformedSelectedIndicesBeforeResolvingRoutes)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {}, true);
+    for (const std::vector<uint32_t>& selected : {std::vector<uint32_t>{}, {0, 4}, {2, 0}, {0, 0}}) {
+        std::vector<EidRoute> routes(4);
+        EXPECT_EQ(querier.GetEidRoutes(1, 4, selected, routes), ACLSHMEM_INVALID_VALUE);
+        EXPECT_TRUE(routes.empty());
+    }
+}
+
+TEST_F(UdmaRouteTest, SparseSelectionKeepsOriginalOrdinal)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    Add(NetType::Clos, "clos-a", 1, 11, 1, 1, 1);
+    Add(NetType::Clos, "clos-b", 2, 12, 1, 1, 1);
+    TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {{1, 1}, {2, 1}}, true);
+    std::vector<EidRoute> dense, sparse;
+    ASSERT_EQ(querier.GetEidRoutes(1, 4, dense), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(querier.GetEidRoutes(1, 4, std::vector<uint32_t>{0, 2}, sparse), ACLSHMEM_SUCCESS);
+    ASSERT_EQ(sparse.size(), 4U);
+    EXPECT_EQ(sparse[2].localEidIndex, dense[2].localEidIndex);
+    EXPECT_EQ(sparse[2].remoteEidIndex, dense[2].remoteEidIndex);
+}
+
+TEST_F(UdmaRouteTest, SparseSelectionDoesNotResolveUnselectedLayer)
+{
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {{2, 1}}, true);
+    std::vector<EidRoute> routes;
+    EXPECT_EQ(querier.GetEidRoutes(1, 4, std::vector<uint32_t>{0}, routes), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(querier.GetEidRoutes(1, 4, std::vector<uint32_t>{0, 2}, routes), ACLSHMEM_INVALID_VALUE);
+}
+
 } // namespace
 } // namespace shm::transport

@@ -884,9 +884,13 @@ enum class UdmaQpTestOperation : int32_t {
 };
 
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAQpDataPathTest(
-    GM_ADDR symmetric, GM_ADDR local_buffer, GM_ADDR signal_words, uint32_t slice_size, int32_t peer, int32_t operation)
+    GM_ADDR symmetric, GM_ADDR local_buffer, GM_ADDR signal_words, uint32_t slice_size, int32_t peer, int32_t operation,
+    uint64_t qp_mask)
 {
     const uint32_t qp_idx = AscendC::GetBlockIdx();
+    if ((qp_mask & (uint64_t{1} << qp_idx)) == 0) {
+        return;
+    }
     const uint64_t slice_offset = static_cast<uint64_t>(qp_idx) * slice_size;
 
     AscendC::TPipe pipe;
@@ -911,10 +915,10 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAQpDataPa
 
 void test_udma_qp_data_path(
     uint32_t block_dim, void* stream, uint8_t* symmetric, uint8_t* local_buffer, uint64_t* signal_words,
-    uint32_t slice_size, int32_t peer, int32_t operation)
+    uint32_t slice_size, int32_t peer, int32_t operation, uint64_t qp_mask)
 {
     UDMAQpDataPathTest<<<block_dim, nullptr, stream>>>(
-        symmetric, local_buffer, reinterpret_cast<uint8_t*>(signal_words), slice_size, peer, operation);
+        symmetric, local_buffer, reinterpret_cast<uint8_t*>(signal_words), slice_size, peer, operation, qp_mask);
 }
 #endif
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAHighLevelPutSignalTest(

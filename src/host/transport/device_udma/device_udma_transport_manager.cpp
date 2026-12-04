@@ -31,6 +31,7 @@
 #include "shmemi_host_common.h"
 #include "../host_device/shmemi_host_device_constant.h"
 #include "init/shmemi_init.h"
+#include "init/shmemi_user_buffer_heap.h"
 #include "device_udma_transport_manager.h"
 
 namespace shm {
@@ -346,7 +347,7 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
     uint32_t device_id = 0;
     const auto local_status = [&]() -> Result {
         try {
-            if (options.udmaQpConfig.qpBitmap.specified) {
+            if (ACLSHMEM_UDMA_RELAY_ENABLED && options.udmaQpConfig.qpBitmap.specified) {
                 return ACLSHMEM_NOT_SUPPORTED;
             }
             const uint32_t qp_num = options.udmaQpConfig.qpNum;
@@ -385,6 +386,7 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
             rank_count_ = options.rankCount;
             role_ = options.role;
             qp_num_ = qp_num;
+            qp_bitmap_ = options.udmaQpConfig.qpBitmap;
             shared_jetty_enabled_ = options.udmaQpConfig.sharedJettyEnabled;
             net_layer_policy_ = options.udmaQpConfig.netLayerPolicy;
             default_multi_link_enabled_ = options.udmaQpConfig.defaultMultiLinkEnabled;
@@ -567,7 +569,10 @@ Result UdmaTransportManager::GetQpNetLayer(
         return ACLSHMEM_NOT_SUPPORTED;
     }
     const auto peer_it = peer_routes_.find(peer);
-    if (peer_it == peer_routes_.end() || qp_idx >= peer_it->second.qp_routes.size()) {
+    if (peer_it == peer_routes_.end() || qp_idx >= peer_it->second.qp_routes.size() ||
+        !peer_it->second.qp_routes[qp_idx].valid ||
+        !std::binary_search(
+            peer_it->second.selected_qp_indices.begin(), peer_it->second.selected_qp_indices.end(), qp_idx)) {
         return ACLSHMEM_INVALID_VALUE;
     }
     net_layer = peer_it->second.qp_routes[qp_idx].net_layer;
@@ -950,7 +955,7 @@ Result UdmaTransportManager::BindQueueStateAddr(
     return ACLSHMEM_SUCCESS;
 }
 
-void UdmaTransportManager::AppendRouteEndpointKeys(const PeerRouteInfo& routes, std::vector<EndpointKey>& keys) const
+Result UdmaTransportManager::AppendRouteEndpointKeys(const PeerRouteInfo& routes, std::vector<EndpointKey>& keys) const
 {
     const auto add_key = [&keys, this](uint32_t local_eid_index, uint32_t qp_idx) {
         const EndpointKey key = ResolveLocalEndpointKey(local_eid_index, qp_idx);
@@ -959,12 +964,21 @@ void UdmaTransportManager::AppendRouteEndpointKeys(const PeerRouteInfo& routes, 
         }
     };
     if (!ACLSHMEM_UDMA_RELAY_ENABLED && !routes.qp_routes.empty()) {
-        for (uint32_t qp_idx = 0; qp_idx < routes.qp_routes.size(); ++qp_idx) {
+        for (uint32_t qp_idx : routes.selected_qp_indices) {
+            if (qp_idx >= routes.qp_routes.size() || !routes.qp_routes[qp_idx].valid) {
+                SHM_LOG_ERROR("Invalid UDMA endpoint route, rank=" << rank_id_ << ", qp=" << qp_idx);
+                return ACLSHMEM_INVALID_VALUE;
+            }
             add_key(routes.qp_routes[qp_idx].local_eid_index, qp_idx);
         }
     } else {
+        if (!routes.default_route.valid) {
+            SHM_LOG_ERROR("Invalid UDMA default endpoint route, rank=" << rank_id_);
+            return ACLSHMEM_INVALID_VALUE;
+        }
         add_key(routes.default_route.local_eid_index, 0U);
     }
+    return ACLSHMEM_SUCCESS;
 }
 
 void UdmaTransportManager::PrintSharedJettyGrouping(
@@ -978,7 +992,9 @@ void UdmaTransportManager::PrintSharedJettyGrouping(
     std::map<EndpointKey, std::vector<uint32_t>> endpoint_to_peers;
     for (const auto& [peer_id, route_info] : peer_routes_) {
         std::vector<EndpointKey> keys;
-        AppendRouteEndpointKeys(route_info, keys);
+        if (AppendRouteEndpointKeys(route_info, keys) != ACLSHMEM_SUCCESS) {
+            return;
+        }
         for (const auto& key : keys) {
             auto& peers = endpoint_to_peers[key];
             if (std::find(peers.begin(), peers.end(), peer_id) == peers.end()) {
@@ -1011,7 +1027,9 @@ void UdmaTransportManager::PrintSharedJettyGrouping(
                 continue;
             }
             std::vector<EndpointKey> endpoints;
-            AppendRouteEndpointKeys(route_it->second, endpoints);
+            if (AppendRouteEndpointKeys(route_it->second, endpoints) != ACLSHMEM_SUCCESS) {
+                return;
+            }
             for (size_t ep_idx = 0; ep_idx < endpoints.size(); ++ep_idx) {
                 pe_list << (ep_idx == 0 ? "" : "|") << endpoints[ep_idx].eid_index;
                 if (endpoints[ep_idx].qp_slot != 0) {
@@ -1739,7 +1757,12 @@ Result UdmaTransportManager::BuildDirectChannels(const EndpointExchange& exchang
                                                              << ", routeCount = " << route_it->second.qp_routes.size());
             return ACLSHMEM_INNER_ERROR;
         }
-        for (uint32_t qp_idx = 0; qp_idx < qp_num_; ++qp_idx) {
+        for (uint32_t qp_idx : route_it->second.selected_qp_indices) {
+            if (qp_idx >= qp_num_ || !route_it->second.qp_routes[qp_idx].valid) {
+                SHM_LOG_ERROR(
+                    "Invalid UDMA channel route, peer=" << peer << ", qp=" << qp_idx << ", qpNum=" << qp_num_);
+                return ACLSHMEM_INVALID_VALUE;
+            }
             const auto& route = route_it->second.qp_routes[qp_idx];
             const auto policy_it = net_layer_policy_.find(qp_idx);
             SHM_LOG_DEBUG(
@@ -1766,13 +1789,45 @@ Result UdmaTransportManager::BuildDirectChannels(const EndpointExchange& exchang
 Result UdmaTransportManager::BuildChannels(const EndpointExchange& exchange, ChannelBuildState& state)
 {
     const size_t peer_count = static_cast<size_t>(rank_count_ - 1U);
-    const size_t channel_multiplier = ACLSHMEM_UDMA_RELAY_ENABLED ? peer_count : static_cast<size_t>(qp_num_);
     size_t channel_count = 0;
-    if (!CheckedMultiply(peer_count, channel_multiplier, channel_count)) {
-        SHM_LOG_ERROR(
-            "UDMA channel count overflow, peerCount = " << peer_count << ", multiplier = " << channel_multiplier);
-        return ACLSHMEM_INVALID_VALUE;
+    if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
+        if (!CheckedMultiply(peer_count, peer_count, channel_count)) {
+            SHM_LOG_ERROR(
+                "UDMA relay channel count overflow, peerCount = " << peer_count << ", multiplier = " << peer_count
+                                                                  << ", rank = " << rank_id_);
+            return ACLSHMEM_INVALID_VALUE;
+        }
+    } else {
+        for (const auto& peer : peer_routes_) {
+            const auto& routes = peer.second;
+            if (routes.qp_routes.size() != qp_num_ || routes.selected_qp_indices.empty() ||
+                !std::is_sorted(routes.selected_qp_indices.begin(), routes.selected_qp_indices.end()) ||
+                std::adjacent_find(routes.selected_qp_indices.begin(), routes.selected_qp_indices.end()) !=
+                    routes.selected_qp_indices.end()) {
+                SHM_LOG_ERROR("Invalid UDMA peer route plan, peer=" << peer.first << ", qpNum=" << qp_num_);
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            for (uint32_t q : routes.selected_qp_indices) {
+                if (q >= qp_num_ || !routes.qp_routes[q].valid) {
+                    SHM_LOG_ERROR(
+                        "Invalid UDMA selected route, peer=" << peer.first << ", qp=" << q << ", qpNum=" << qp_num_);
+                    return ACLSHMEM_INVALID_VALUE;
+                }
+            }
+            const size_t count = routes.selected_qp_indices.size();
+            if (count > std::numeric_limits<size_t>::max() - channel_count) {
+                SHM_LOG_ERROR(
+                    "UDMA direct channel count overflow, channelCount = " << channel_count << ", selectedQpCount = "
+                                                                          << count << ", peer = " << peer.first
+                                                                          << ", rank = " << rank_id_);
+                return ACLSHMEM_INVALID_VALUE;
+            }
+            channel_count += count;
+        }
     }
+    SHM_LOG_INFO(
+        "UDMA channel plan: rank=" << rank_id_ << ", qpNum=" << qp_num_ << ", explicitBitmap=" << qp_bitmap_.specified
+                                   << ", channelCount=" << channel_count);
     state.handles.reserve(channel_count);
     state.slots.reserve(channel_count);
     state.dst_pes.reserve(channel_count);
@@ -1784,11 +1839,23 @@ Result UdmaTransportManager::BuildChannels(const EndpointExchange& exchange, Cha
     }
 
     // Single relay vs. direct decision for the whole class (see ACLSHMEM_UDMA_RELAY_ENABLED).
+    Result result;
     if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
-        return BuildRelayChannels(exchange, state);
+        result = BuildRelayChannels(exchange, state);
     } else {
-        return BuildDirectChannels(exchange, state);
+        result = BuildDirectChannels(exchange, state);
     }
+    if (result != ACLSHMEM_SUCCESS) {
+        return result;
+    }
+    if (state.handles.size() != channel_count || state.slots.size() != channel_count ||
+        state.dst_pes.size() != channel_count || state.qp_indices.size() != channel_count) {
+        SHM_LOG_ERROR(
+            "UDMA channel count mismatch, planned=" << channel_count << ", created=" << state.handles.size()
+                                                    << ", rank=" << rank_id_);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    return ACLSHMEM_SUCCESS;
 }
 
 Result UdmaTransportManager::AsyncConnect()
@@ -2006,23 +2073,53 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
         return ACLSHMEM_INNER_ERROR;
     }
 
-    TopoQuerier topo_querier(
-        root_info, topo_info, rank_id_, local_id_list, rank_idx_to_sync_endpoint, net_layer_policy_,
-        default_multi_link_enabled_);
+    // INVALID_EID_INDEX marks self and unreachable peers in the outbound route row.
+    std::vector<int32_t> local_route_by_peer;
+    const Result route_status = [&]() -> Result {
+        try {
+            TopoQuerier topo_querier(
+                root_info, topo_info, rank_id_, local_id_list, rank_idx_to_sync_endpoint, net_layer_policy_,
+                default_multi_link_enabled_);
+            local_route_by_peer.assign(rank_count, INVALID_EID_INDEX);
+            return PreparePeerRoutes(topo_querier, local_id, local_id_list, max_eid_count, local_route_by_peer);
+        } catch (const std::bad_alloc&) {
+            SHM_LOG_ERROR("Failed to allocate UDMA route preparation inputs, rank=" << rank_id_);
+            return ACLSHMEM_MALLOC_FAILED;
+        }
+    }();
+    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(route_status, rank_count, &g_boot_handle));
+    if constexpr (!ACLSHMEM_UDMA_RELAY_ENABLED) {
+        ACLSHMEM_CHECK_RET(ConfirmDirectReachability(local_route_by_peer));
+    }
 
-    // Local outbound EID index toward each peer, later allgathered into the full N x N routing
-    // matrix the relay path consumes. INVALID_EID_INDEX marks self / unroutable slots.
-    std::vector<int32_t> local_route_by_peer(rank_count, INVALID_EID_INDEX);
+    // Relay path only: allgather the per-peer local routes into the full N x N matrix so
+    // ResolveRelaySlotRoute can look up any (actual_pe, relay_pe) forwarding EID. The direct
+    // path relies solely on the peer maps filled above, so this is gated on the relay switch.
+    if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
+        std::vector<int32_t> all_route_by_peer(rank_count * rank_count, INVALID_EID_INDEX);
+        g_boot_handle.allgather(
+            local_route_by_peer.data(), all_route_by_peer.data(), sizeof(int32_t) * rank_count, &g_boot_handle);
+        all_local_routes_ = std::move(all_route_by_peer);
+    }
 
+    return ACLSHMEM_SUCCESS;
+}
+
+Result UdmaTransportManager::PreparePeerRoutes(
+    TopoQuerier& topo_querier, uint32_t local_id, const std::vector<uint32_t>& local_id_list, uint32_t max_eid_count,
+    std::vector<int32_t>& local_route_by_peer)
+try {
+    const uint32_t rank_count = static_cast<uint32_t>(local_id_list.size());
     for (uint32_t peer = 0; peer < rank_count; ++peer) {
         if (peer == rank_id_) {
             continue;
         }
         std::vector<EidRoute> eid_routes;
         const uint32_t route_count = ACLSHMEM_UDMA_RELAY_ENABLED ? 1U : qp_num_;
-        const Result route_result = topo_querier.GetEidRoutes(peer, route_count, eid_routes);
+        auto selected = BuildSelectedQpIndices(qp_bitmap_, peer, route_count);
+        const Result route_result = topo_querier.GetEidRoutes(peer, route_count, selected, eid_routes);
         if (route_result == ACLSHMEM_NOT_SUPPORTED) {
-            if constexpr (!ACLSHMEM_UDMA_RELAY_ENABLED) {
+            if (!ACLSHMEM_UDMA_RELAY_ENABLED && !qp_bitmap_.specified) {
                 SHM_LOG_INFO(
                     "Skip UDMA endpoint preparation for unreachable peer rank "
                     << peer << ". The local_id was " << local_id << " and the peer local_id was "
@@ -2041,48 +2138,106 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
         // same plane, so the remote index is taken directly (no reverse-lookup allgather needed).
         local_route_by_peer[peer] = static_cast<int32_t>(eid_routes.front().localEidIndex);
         auto& peer_route_info = peer_routes_[peer];
-        peer_route_info.default_route =
-            QpRoute{eid_routes.front().localEidIndex, eid_routes.front().remoteEidIndex, eid_routes.front().netType,
-                    eid_routes.front().netLayer,      eid_routes.front().netInstanceId,  eid_routes.front().planeId,
-                    eid_routes.front().portCount};
+        peer_route_info.default_route = QpRoute{eid_routes.front().localEidIndex, eid_routes.front().remoteEidIndex,
+                                                eid_routes.front().netType,       eid_routes.front().netLayer,
+                                                eid_routes.front().netInstanceId, eid_routes.front().planeId,
+                                                eid_routes.front().portCount,     true};
         peer_route_info.qp_routes.clear();
-        peer_route_info.qp_routes.reserve(eid_routes.size());
+        peer_route_info.qp_routes.resize(route_count);
+        peer_route_info.selected_qp_indices = std::move(selected);
 
-        for (uint32_t route_idx = 0; route_idx < eid_routes.size(); ++route_idx) {
-            const auto& route = eid_routes[route_idx];
-            if (route.remoteEidIndex >= max_eid_count) {
+        for (uint32_t q : peer_route_info.selected_qp_indices) {
+            const auto& route = eid_routes[q];
+            if (route.localEidIndex >= max_eid_count || route.remoteEidIndex >= max_eid_count) {
                 SHM_LOG_ERROR(
-                    "Invalid remote EID route for peer rank "
-                    << peer << ", route_idx = " << route_idx << ", remote_eid_index = " << route.remoteEidIndex
-                    << ", local rank = " << rank_id_ << ", local_id = " << local_id
-                    << ", peer_local_id = " << local_id_list[peer] << ", eidSlotCount = " << max_eid_count);
+                    "Invalid EID route for peer rank "
+                    << peer << ", route_idx = " << q << ", local_eid_index = " << route.localEidIndex
+                    << ", remote_eid_index = " << route.remoteEidIndex << ", local rank = " << rank_id_
+                    << ", local_id = " << local_id << ", peer_local_id = " << local_id_list[peer]
+                    << ", eidSlotCount = " << max_eid_count);
                 return ACLSHMEM_INNER_ERROR;
             }
-            peer_route_info.qp_routes.push_back(QpRoute{
-                route.localEidIndex, route.remoteEidIndex, route.netType, route.netLayer, route.netInstanceId,
-                route.planeId, route.portCount});
-            // route_idx maps 1:1 to qp_idx on the direct build (route_count == qp_num_).
-            const EndpointKey key = ResolveLocalEndpointKey(route.localEidIndex, route_idx);
+            peer_route_info.qp_routes[q] =
+                QpRoute{route.localEidIndex, route.remoteEidIndex, route.netType,   route.netLayer,
+                        route.netInstanceId, route.planeId,        route.portCount, true};
+            const EndpointKey key = ResolveLocalEndpointKey(route.localEidIndex, q);
             if (!CreateEndpoint(key, route.localEidRaw)) {
                 SHM_LOG_ERROR(
-                    "CreateEndpoint failed for peer " << peer << " route_idx " << route_idx << " with EID index "
-                                                      << route.localEidIndex << ", qp_slot = " << key.qp_slot);
+                    "CreateEndpoint failed for peer "
+                    << peer << " route_idx " << q << " with EID index " << route.localEidIndex << ", qp_slot = "
+                    << key.qp_slot << ", remote_eid_index = " << route.remoteEidIndex << ", local rank = " << rank_id_
+                    << ", local_id = " << local_id << ", peer_local_id = " << local_id_list[peer]);
                 return ACLSHMEM_INNER_ERROR;
             }
         }
     }
 
-    // Relay path only: allgather the per-peer local routes into the full N x N matrix so
-    // ResolveRelaySlotRoute can look up any (actual_pe, relay_pe) forwarding EID. The direct
-    // path relies solely on the peer maps filled above, so this is gated on the relay switch.
-    if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
-        std::vector<int32_t> all_route_by_peer(rank_count * rank_count, INVALID_EID_INDEX);
-        g_boot_handle.allgather(
-            local_route_by_peer.data(), all_route_by_peer.data(), sizeof(int32_t) * rank_count, &g_boot_handle);
-        all_local_routes_ = std::move(all_route_by_peer);
-    }
-
     return ACLSHMEM_SUCCESS;
+} catch (const std::bad_alloc&) {
+    SHM_LOG_ERROR("Failed to allocate UDMA peer route plan, rank=" << rank_id_);
+    return ACLSHMEM_MALLOC_FAILED;
+}
+
+Result UdmaTransportManager::ConfirmDirectReachability(const std::vector<int32_t>& local_route_by_peer)
+{
+    if (rank_count_ == 0 || rank_id_ >= rank_count_ || local_route_by_peer.size() != rank_count_) {
+        return ACLSHMEM_INVALID_PARAM;
+    }
+    constexpr uint32_t response_budget = 8U * 1024 * 1024;
+    const uint32_t chunk_size = std::min(rank_count_, response_budget / rank_count_);
+    if (chunk_size == 0) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    std::vector<uint8_t> local_reachable, gathered_reachable;
+    int32_t allocation_status = ACLSHMEM_SUCCESS;
+    try {
+        local_reachable.resize(chunk_size);
+        gathered_reachable.resize(static_cast<size_t>(rank_count_) * chunk_size);
+    } catch (const std::bad_alloc&) {
+        allocation_status = ACLSHMEM_MALLOC_FAILED;
+    }
+    ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(allocation_status, rank_count_, &g_boot_handle));
+    int32_t reachability_status = ACLSHMEM_SUCCESS;
+    constexpr uint8_t reachable_flag = 1;
+    constexpr uint8_t explicit_flag = 2;
+    for (uint32_t first = 0; first < rank_count_; first += chunk_size) {
+        const uint32_t count = std::min(chunk_size, rank_count_ - first);
+        for (uint32_t i = 0; i < count; ++i) {
+            local_reachable[i] = (local_route_by_peer[first + i] != INVALID_EID_INDEX ? reachable_flag : 0) |
+                                 (qp_bitmap_.specified ? explicit_flag : 0);
+        }
+        ACLSHMEM_CHECK_RET(
+            g_boot_handle.allgather(local_reachable.data(), gathered_reachable.data(), count, &g_boot_handle));
+        if (rank_id_ < first || rank_id_ >= first + count) {
+            continue;
+        }
+        for (uint32_t peer = 0; peer < rank_count_; ++peer) {
+            if (peer == rank_id_) {
+                continue;
+            }
+            const uint8_t remote_flags = gathered_reachable[static_cast<size_t>(peer) * count + rank_id_ - first];
+            const bool peer_can_reach_self = (remote_flags & reachable_flag) != 0;
+            const bool self_can_reach_peer = local_route_by_peer[peer] != INVALID_EID_INDEX;
+            if (self_can_reach_peer && peer_can_reach_self) {
+                continue;
+            }
+            if (qp_bitmap_.specified || (remote_flags & explicit_flag) != 0) {
+                SHM_LOG_ERROR(
+                    "Explicit UDMA peer is unreachable, self=" << rank_id_ << ", peer=" << peer << ", qpNum=" << qp_num_
+                                                               << ", reverse_reachable=" << peer_can_reach_self);
+                reachability_status = ACLSHMEM_NOT_SUPPORTED;
+            } else if (self_can_reach_peer != peer_can_reach_self && reachability_status == ACLSHMEM_SUCCESS) {
+                // Keep an error already recorded for another peer.
+                SHM_LOG_ERROR(
+                    "Asymmetric default UDMA route: self=" << rank_id_ << ", peer=" << peer
+                                                           << ", local_reachable=" << self_can_reach_peer
+                                                           << ", reverse_reachable=" << peer_can_reach_self);
+                reachability_status = ACLSHMEM_INNER_ERROR;
+            }
+        }
+    }
+    // Finish every reachability chunk before propagating a failure to all PEs.
+    return aclshmemi_collective_status_gate(reachability_status, rank_count_, &g_boot_handle);
 }
 
 bool UdmaTransportManager::CreateEndpoint(
@@ -2374,6 +2529,7 @@ void UdmaTransportManager::CleanupResources()
     }
     endpoint_handle_map_.clear();
     peer_routes_.clear();
+    qp_bitmap_ = QpBitmapConfig{};
     local_endpoint_groups_.clear();
     endpoint_desc_map_.clear();
     endpoint_listen_port_map_.clear();

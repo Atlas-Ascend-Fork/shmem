@@ -1510,9 +1510,22 @@ bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route)
 
 Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, std::vector<EidRoute>& routes)
 {
+    std::vector<uint32_t> selected;
+    for (uint32_t q = 0; q < routeCount; ++q) {
+        selected.push_back(q);
+    }
+    return ResolveEidRoutes(targetRank, routeCount, selected, routes);
+}
+
+Result TopoQuerier::ResolveEidRoutes(
+    uint32_t targetRank, uint32_t routeCount, const std::vector<uint32_t>& selected, std::vector<EidRoute>& routes)
+{
     routes.clear();
-    if (routeCount == 0) {
-        SHM_LOG_ERROR("EID route count must be positive for target rank " << targetRank);
+    if (routeCount == 0 || selected.empty() || selected.back() >= routeCount ||
+        !std::is_sorted(selected.begin(), selected.end()) ||
+        std::adjacent_find(selected.begin(), selected.end()) != selected.end() ||
+        (!netLayerPolicy_.empty() && netLayerPolicy_.rbegin()->first >= routeCount)) {
+        SHM_LOG_ERROR("Invalid QP count, selected indices or policy range for target rank " << targetRank);
         return ACLSHMEM_INVALID_VALUE;
     }
 
@@ -1578,9 +1591,9 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
         return ACLSHMEM_NOT_SUPPORTED;
     }
 
-    routes.reserve(routeCount);
-    for (uint32_t routeIdx = 0; routeIdx < routeCount; ++routeIdx) {
-        routes.push_back(routeChoices[routeIdx % routeChoices.size()]);
+    routes.resize(routeCount);
+    for (uint32_t routeIdx : selected) {
+        routes[routeIdx] = routeChoices[routeIdx % routeChoices.size()];
     }
 
     if (sameLayerZeroInstance && !netLayerPolicy_.empty()) {
@@ -1592,10 +1605,10 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
         for (const auto& policy : netLayerPolicy_) {
             const uint32_t qpIdx = policy.first;
             const uint32_t requestedLayer = policy.second;
-            if (qpIdx >= routeCount) {
-                SHM_LOG_ERROR("UDMA netLayer policy QP index " << qpIdx << " exceeds route count " << routeCount);
-                routes.clear();
-                return ACLSHMEM_INVALID_VALUE;
+            // Count every request, including unselected q, to retain dense path assignment.
+            const size_t ordinal = nextByLayer[requestedLayer]++;
+            if (!std::binary_search(selected.begin(), selected.end(), qpIdx)) {
+                continue;
             }
             const auto layerIt = candidatesByLayer.find(requestedLayer);
             if (layerIt == candidatesByLayer.end() || layerIt->second.empty()) {
@@ -1606,7 +1619,7 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
                 return ACLSHMEM_INVALID_VALUE;
             }
             const auto& layerCandidates = layerIt->second;
-            routes[qpIdx] = *layerCandidates[nextByLayer[requestedLayer]++ % layerCandidates.size()];
+            routes[qpIdx] = *layerCandidates[ordinal % layerCandidates.size()];
             if (routes[qpIdx].netLayer != requestedLayer) {
                 SHM_LOG_ERROR(
                     "Resolved UDMA netLayer " << routes[qpIdx].netLayer << " does not match requested layer "
@@ -1617,7 +1630,7 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
         }
     }
 
-    for (uint32_t routeIdx = 0; routeIdx < routes.size(); ++routeIdx) {
+    for (uint32_t routeIdx : selected) {
         const auto& route = routes[routeIdx];
         const auto policyIt = netLayerPolicy_.find(routeIdx);
         const bool explicitPolicyApplied = sameLayerZeroInstance && policyIt != netLayerPolicy_.end();
@@ -1638,6 +1651,12 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
 Result TopoQuerier::GetEidRoutes(uint32_t targetRank, uint32_t routeCount, std::vector<EidRoute>& routes)
 {
     return ResolveEidRoutes(targetRank, routeCount, routes);
+}
+
+Result TopoQuerier::GetEidRoutes(
+    uint32_t targetRank, uint32_t routeCount, const std::vector<uint32_t>& selected, std::vector<EidRoute>& routes)
+{
+    return ResolveEidRoutes(targetRank, routeCount, selected, routes);
 }
 
 bool TopoQuerier::GetEidRoute(

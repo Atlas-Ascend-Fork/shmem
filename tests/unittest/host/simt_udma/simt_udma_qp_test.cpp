@@ -49,6 +49,8 @@ using SimtUdmaMqpKernel =
 
 namespace {
 
+constexpr uint64_t SPARSE_QP_MASK = (uint64_t{1} << 0) | (uint64_t{1} << 2);
+
 // Pattern helpers (consistent with details/ examples for cross-validation).
 uint8_t TestPattern(int pe, size_t offset)
 {
@@ -62,10 +64,12 @@ void FillPattern(std::vector<uint8_t>& data, int pe, size_t base)
     }
 }
 
-bool CheckPattern(const std::vector<uint8_t>& data, int expected_pe, size_t base)
+bool CheckPattern(
+    const std::vector<uint8_t>& data, int expected_pe, size_t base, size_t slice_bytes = 0, uint64_t qp_mask = 0)
 {
     for (size_t i = 0; i < data.size(); ++i) {
-        const uint8_t expected = TestPattern(expected_pe, base + i);
+        const bool selected = slice_bytes == 0 || (qp_mask & (uint64_t{1} << (i / slice_bytes))) != 0;
+        const uint8_t expected = selected ? TestPattern(expected_pe, base + i) : 0;
         if (data[i] != expected) {
             ADD_FAILURE() << "data[" << i << "] = " << static_cast<uint32_t>(data[i]) << ", expected "
                           << static_cast<uint32_t>(expected) << " (pe=" << expected_pe << ", base=" << base << ")";
@@ -83,20 +87,48 @@ bool CheckPattern(const std::vector<uint8_t>& data, int expected_pe, size_t base
 
 void RunSimtUdmaQpCase(
     int rank_id, int n_ranks, uint64_t local_mem_size, SimtUdmaQpKernel put_kernel, SimtUdmaQpKernel get_kernel,
-    size_t slice, uint32_t qp_num, size_t dtype_size)
+    size_t slice, uint32_t qp_num, size_t dtype_size, bool sparse)
 {
-    ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, qp_num), ACLSHMEM_SUCCESS);
-
     const int device_id = rank_id % test_gnpu_num + test_first_npu;
     aclrtStream stream = nullptr;
-    if (test_udma_init(rank_id, n_ranks, local_mem_size, &stream) != 0) {
-        return;
+    if (sparse) {
+        ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+        ASSERT_EQ(aclrtSetDevice(device_id), ACL_SUCCESS);
+        ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+        ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+        aclshmemx_init_attr_t attr{};
+        ASSERT_EQ(test_set_attr(rank_id, n_ranks, local_mem_size, test_global_ipport, &attr), ACLSHMEM_SUCCESS);
+        std::vector<uint64_t> bitmap(n_ranks, SPARSE_QP_MASK);
+        bitmap[rank_id] = 0;
+        aclshmem_udma_qp_config_t config{};
+        config.peer_count = n_ranks;
+        config.words_per_peer = 1;
+        config.qp_bitmap = bitmap.data();
+        attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+        attr.runtime_config.udma_qp_num = qp_num;
+        attr.runtime_config.udma_qp_config = &config;
+        ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), ACLSHMEM_SUCCESS);
+    } else {
+        ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, qp_num), ACLSHMEM_SUCCESS);
+        ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), ACLSHMEM_SUCCESS);
     }
     ASSERT_NE(stream, nullptr);
 
     // slice is in the kernel's elem_size unit (elements); buffers are byte-sized -> x dtype_size.
-    const size_t data_size = static_cast<size_t>(qp_num) * slice * dtype_size;
+    const size_t slice_bytes = slice * dtype_size;
+    const size_t data_size = static_cast<size_t>(qp_num) * slice_bytes;
     const int next_rank = rank_id + 1 == n_ranks ? 0 : rank_id + 1;
+    const uint64_t qp_mask = sparse ? SPARSE_QP_MASK : ~uint64_t{0};
+    if (sparse) {
+        uint32_t effective_q = 0;
+        EXPECT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &effective_q), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(effective_q, qp_num);
+        for (uint32_t q = 0; q < qp_num; ++q) {
+            aclshmemx_net_layer_t layer = ACLSHMEM_NET_LAYER_DEFAULT;
+            const int expected = (qp_mask & (uint64_t{1} << q)) != 0 ? ACLSHMEM_SUCCESS : ACLSHMEM_INVALID_VALUE;
+            EXPECT_EQ(aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, next_rank, q, &layer), expected) << "QP " << q;
+        }
+    }
 
     auto* symmetric = static_cast<uint8_t*>(aclshmem_malloc(data_size));
     uint8_t* local_buffer = nullptr;
@@ -113,6 +145,9 @@ void RunSimtUdmaQpCase(
     ASSERT_EQ(aclrtMemcpy(local_buffer, data_size, own_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
     for (uint32_t qp_idx = 0; qp_idx < qp_num; ++qp_idx) {
+        if ((qp_mask & (uint64_t{1} << qp_idx)) == 0) {
+            continue;
+        }
         put_kernel(
             stream, symmetric + static_cast<size_t>(qp_idx) * slice * dtype_size,
             local_buffer + static_cast<size_t>(qp_idx) * slice * dtype_size, slice, next_rank, qp_idx);
@@ -122,7 +157,7 @@ void RunSimtUdmaQpCase(
     // Verify: local symmetric should contain previous_rank's pattern.
     ASSERT_EQ(aclrtMemcpy(output.data(), data_size, symmetric, data_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
     const int previous_rank = rank_id == 0 ? n_ranks - 1 : rank_id - 1;
-    CheckPattern(output, previous_rank, 0);
+    CheckPattern(output, previous_rank, 0, slice_bytes, qp_mask);
 
     // ---- GET: peer symmetric -> local (per-QP sequential submit) ----
     // Re-fill symmetric with own pattern so GET pulls peer's (next_rank) pattern, not our pushed data.
@@ -130,6 +165,9 @@ void RunSimtUdmaQpCase(
     ASSERT_EQ(aclrtMemcpy(local_buffer, data_size, zero_data.data(), data_size, ACL_MEMCPY_HOST_TO_DEVICE), 0);
     aclshmemi_control_barrier_all();
     for (uint32_t qp_idx = 0; qp_idx < qp_num; ++qp_idx) {
+        if ((qp_mask & (uint64_t{1} << qp_idx)) == 0) {
+            continue;
+        }
         get_kernel(
             stream, local_buffer + static_cast<size_t>(qp_idx) * slice * dtype_size,
             symmetric + static_cast<size_t>(qp_idx) * slice * dtype_size, slice, next_rank, qp_idx);
@@ -138,19 +176,20 @@ void RunSimtUdmaQpCase(
     aclshmemi_control_barrier_all();
     // Verify: local should contain next_rank's pattern.
     ASSERT_EQ(aclrtMemcpy(output.data(), data_size, local_buffer, data_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    CheckPattern(output, next_rank, 0);
+    CheckPattern(output, next_rank, 0, slice_bytes, qp_mask);
 
     ASSERT_EQ(aclrtFree(local_buffer), 0);
     aclshmem_free(symmetric);
     test_finalize(stream, device_id);
 }
 
-void RunTestCase(SimtUdmaQpKernel put_kernel, SimtUdmaQpKernel get_kernel, size_t slice, uint32_t qp_num)
+void RunTestCase(
+    SimtUdmaQpKernel put_kernel, SimtUdmaQpKernel get_kernel, size_t slice, uint32_t qp_num, bool sparse = false)
 {
     const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
     test_mutil_task(
-        [put_kernel, get_kernel, slice, qp_num](int rank_id, int n_ranks, uint64_t heap_size) {
-            RunSimtUdmaQpCase(rank_id, n_ranks, heap_size, put_kernel, get_kernel, slice, qp_num, 1);
+        [put_kernel, get_kernel, slice, qp_num, sparse](int rank_id, int n_ranks, uint64_t heap_size) {
+            RunSimtUdmaQpCase(rank_id, n_ranks, heap_size, put_kernel, get_kernel, slice, qp_num, 1, sparse);
         },
         local_mem_size, 2);
 }
@@ -359,6 +398,16 @@ TEST(SimtUdmaQpTest, SimtUdmaQpBlockQp2OddLength)
 TEST(SimtUdmaQpTest, SimtUdmaQpBlockQp2Slice2)
 {
     RunTestCase(test_simt_udma_qp_put_block, test_simt_udma_qp_get_block, 2, 2);
+}
+
+TEST(SimtUdmaQpTest, SparseWarpQp0AndQp2)
+{
+    RunTestCase(test_simt_udma_qp_put_warp, test_simt_udma_qp_get_warp, 1024, 4, true);
+}
+
+TEST(SimtUdmaQpTest, SparseBlockQp0AndQp2)
+{
+    RunTestCase(test_simt_udma_qp_put_block, test_simt_udma_qp_get_block, 1024, 4, true);
 }
 
 // ===========================================================================

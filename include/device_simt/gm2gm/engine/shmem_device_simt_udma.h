@@ -22,9 +22,9 @@ namespace simt {
  * @anchor simt_udma_qp_contract
  * @par SIMT UDMA QP-specific contract
  * - Interfaces are available on Ascend950 direct mode only (release build aborts otherwise).
- * - The number of QPs is configured by the Host via aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, qp_num)
- *   before initialization and must be identical on every PE. @p qp_idx must be smaller than the
- *   configured QP count (checked in debug builds; caller-guaranteed in release builds).
+ * - The effective QP count comes from the initialization attributes or the process preset and must match
+ *   on every PE in the instance. @p qp_idx must be in range and established for the target PE.
+ *   For Q=4 and peer bitmap 0b0101, use QP0 or QP2. This applies to transfers and quiet operations.
  * - A single request transfers at least 2 B and at most 256 MB. A normal return only means the
  *   request was submitted; call the matching quiet before reading @p dst (get) or reusing @p src
  *   (put). Quiet guarantees the request has completed. In SIMT the Data Cache is not coherent
@@ -63,7 +63,7 @@ namespace simt {
  * @param src               [in] Pointer on symmetric memory of the source data (remote PE).
  * @param elem_size         [in] Number of T elements. One request transfers at least 2 B and at most 256 MB.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index, must be smaller than the configured QP count.
+ * @param qp_idx            [in] QP index, in range and established for the target PE.
  */
 template <typename T, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 __simt_callee__ inline void aclshmemx_udma_qp_get_nbi_warp(
@@ -86,7 +86,7 @@ __simt_callee__ inline void aclshmemx_udma_qp_get_nbi_warp(
  * @param src               [in] Pointer on local device of the source data.
  * @param elem_size         [in] Number of T elements. One request transfers at least 2 B and at most 256 MB.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index, must be smaller than the configured QP count.
+ * @param qp_idx            [in] QP index, in range and established for the target PE.
  */
 template <typename T, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 __simt_callee__ inline void aclshmemx_udma_qp_put_nbi_warp(
@@ -122,7 +122,7 @@ __simt_callee__ inline void aclshmemx_udma_qp_quiet_warp(int pe, uint32_t qp_idx
  * @param src               [in] Pointer on symmetric memory of the source data (remote PE).
  * @param elem_size         [in] Number of T elements. One request transfers at least 2 B and at most 256 MB.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index, must be smaller than the configured QP count.
+ * @param qp_idx            [in] QP index, in range and established for the target PE.
  */
 template <typename T, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 __simt_callee__ inline void aclshmemx_udma_qp_get_nbi_block(
@@ -145,7 +145,7 @@ __simt_callee__ inline void aclshmemx_udma_qp_get_nbi_block(
  * @param src               [in] Pointer on local device of the source data.
  * @param elem_size         [in] Number of T elements. One request transfers at least 2 B and at most 256 MB.
  * @param pe                [in] PE number of the remote PE.
- * @param qp_idx            [in] QP index, must be smaller than the configured QP count.
+ * @param qp_idx            [in] QP index, in range and established for the target PE.
  */
 template <typename T, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 __simt_callee__ inline void aclshmemx_udma_qp_put_nbi_block(
