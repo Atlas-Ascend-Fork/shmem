@@ -95,7 +95,7 @@ mssanitizer -- bash examples/udma_demo/run.sh 1
 
 - n_pes: 全局PE数量。
 - pe_id: 当前进程对应的PE号。
-- ipport: SHMEM初始化需要的IP及端口号，格式为tcp://<IP>:<端口号>。
+- ipport: SHMEM初始化需要的IP及端口号，格式为tcp://`<IP>:<端口号>`。
 - g_npus: 当前机器上启动的NPU卡的数量。
 - f_pe: 当前机器上使用的第一个PE号。
 - f_npu: 当前机器执行本样例使用的第一张NPU卡的卡号。

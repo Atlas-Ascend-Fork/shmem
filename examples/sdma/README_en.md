@@ -6,7 +6,7 @@
 
 ## Environment Requirements and Preparations
 
-The SDMA put/get APIs require CANN 9.0.0-beta.2 or later and can be used for read/write data transfers. To download and install the toolkit package of the corresponding version, see [CANN Version Description](../../docs/quickstart_en.md#software-and-hardware-versions). To enable SDMA, you also need to install the ops package matching the toolkit version and device type.
+The SDMA put/get APIs require CANN 9.0.0-beta.2 or later and can be used for read/write data transfers. To download and install the toolkit package of the corresponding version, see [CANN Version Description](../../docs/quickstart_en.md#431-cann-version-description). To enable SDMA, you also need to install the ops package matching the toolkit version and device type.
 
 ## Supported Devices
 

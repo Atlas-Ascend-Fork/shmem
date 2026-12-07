@@ -130,7 +130,7 @@ Developer contribution scenarios include:
 
   1. CANN development environment setup
 
-     If you want to contribute code, you need to set up the CANN development environment. For details, see [Environment Setup](./docs/quickstart_en.md#software-and-hardware-versions).
+     If you want to contribute code, you need to set up the CANN development environment. For details, see [Environment Setup](./docs/quickstart_en.md#4-environment-preparation).
 
   2. SHMEM Development Precautions
 
