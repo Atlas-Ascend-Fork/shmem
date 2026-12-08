@@ -7,19 +7,21 @@
 
 <div align="center">
 
-[![Documentation](https://img.shields.io/badge/Documentation-SHMEM-blue)](https://shmem-doc.pages.dev/)[![Release](https://img.shields.io/badge/Release-v1.8.0-brightgreen)](https://gitcode.com/cann/shmem/releases/v1.8.0)[![Platform](https://img.shields.io/badge/Platform-Ascend%20NPU-red)](https://www.hiascend.com/)[![SIG](https://img.shields.io/badge/SIG-shmem-lightgrey)](https://gitcode.com/cann/community/tree/master/CANN/sigs/shmem)
+[![Documentation](https://img.shields.io/badge/Documentation-SHMEM-blue)](https://shmem-doc.pages.dev/)[![Release](https://img.shields.io/badge/Release-v1.9.0-brightgreen)](https://gitcode.com/cann/shmem/releases/v1.9.0)[![Platform](https://img.shields.io/badge/Platform-Ascend%20NPU-red)](https://www.hiascend.com/)[![SIG](https://img.shields.io/badge/SIG-shmem-lightgrey)](https://gitcode.com/cann/community/tree/master/CANN/sigs/shmem)
 
 </div>
 
 ## 最新动态
 
-🚀 [2026/11] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) 正式发布。
+🚀 [2026/12] [SHMEM v1.9.0](https://gitcode.com/cann/shmem/releases/v1.9.0) 正式发布。
 
-   - 完善 Host 和 Device 侧的 Team 与全局同步，Host 侧可在指定流上发起同步。
-   - Ascend 950PR&950DT系列产品的 UDMA 补齐 put-with-signal 接口，SIMT 在 direct 模式下支持 warp 或 block 在指定 QP 上执行 put/get 和 quiet。
-   - HNS_1825 RDMA 支持多 QP 聚合提交和硬件原子操作。
+   - RDMA v2 支持 IPv6 建链与双栈地址选择，适配 HNS_1825 和 XSCALE 后端。
+   - SIMD UDMA 和 SIMT MTE 支持同一进程中的多实例通信，方便集成多实例算子。
+   - Ascend 950PR&950DT系列产品搭配 HNS_1825 支持 RoCE 远端归约，提供 ADD、MAX、MIN 操作。
 
-> 升级前请阅读 [v1.8.0 Release Notes](https://gitcode.com/cann/shmem/releases/v1.8.0)，确认通信完成条件、Device 侧 barrier 返回类型和 HNS_1825 驱动配套要求。
+> 升级前请阅读 [v1.9.0 Release Notes](https://gitcode.com/cann/shmem/releases/v1.9.0)，了解多实例使用约束、异步通信完成条件及远端归约结果的可见性要求。
+
+📌 [2026/11] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) 完善 Host/Device 同步，扩展 SIMT UDMA 多 QP 通信和 HNS_1825 RDMA 能力。
 
 📌 [2026/10] [SHMEM v1.7.0](https://gitcode.com/cann/shmem/releases/v1.7.0) 新增按 QP 指定的 put/get 接口，支持 UDMA 多链路并发。
 

@@ -6,19 +6,21 @@ English | <a href="./README.md">简体中文</a>
 
 <div align="center">
 
-[![Documentation](https://img.shields.io/badge/Documentation-SHMEM-blue)](https://shmem-doc.pages.dev/)[![Release](https://img.shields.io/badge/Release-v1.8.0-brightgreen)](https://gitcode.com/cann/shmem/releases/v1.8.0)[![Platform](https://img.shields.io/badge/Platform-Ascend%20NPU-red)](https://www.hiascend.com/)[![SIG](https://img.shields.io/badge/SIG-shmem-lightgrey)](https://gitcode.com/cann/community/tree/master/CANN/sigs/shmem)
+[![Documentation](https://img.shields.io/badge/Documentation-SHMEM-blue)](https://shmem-doc.pages.dev/)[![Release](https://img.shields.io/badge/Release-v1.9.0-brightgreen)](https://gitcode.com/cann/shmem/releases/v1.9.0)[![Platform](https://img.shields.io/badge/Platform-Ascend%20NPU-red)](https://www.hiascend.com/)[![SIG](https://img.shields.io/badge/SIG-shmem-lightgrey)](https://gitcode.com/cann/community/tree/master/CANN/sigs/shmem)
 
 </div>
 
 ## What's New
 
-🚀 [November 2026] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) is now available.
+🚀 [December 2026] [SHMEM v1.9.0](https://gitcode.com/cann/shmem/releases/v1.9.0) is now available.
 
-   - Updated team and global synchronization on the host and device, including host APIs that enqueue synchronization on a stream.
-   - Extended UDMA put-with-signal on Ascend 950PR&950DT products. In direct mode, a SIMT warp or block can issue put/get and quiet on a specific QP.
-   - HNS_1825 RDMA supports multi-QP batching and hardware atomics.
+   - RDMA v2 supports IPv6 connections and dual-stack address selection for HNS_1825 and XSCALE backends.
+   - SIMD UDMA and SIMT MTE support multiple instances within one process for multi-instance operators.
+   - Ascend 950PR&950DT products with HNS_1825 support RoCE remote reductions with ADD, MAX, and MIN operations.
 
-> Before upgrading, check the [v1.8.0 release notes](https://gitcode.com/cann/shmem/releases/v1.8.0) for communication completion rules, the device barrier return type, and HNS_1825 driver requirements.
+> Before upgrading, read the [v1.9.0 release notes](https://gitcode.com/cann/shmem/releases/v1.9.0) for multi-instance usage constraints, asynchronous communication completion rules, and visibility requirements for remote reduction results.
+
+📌 [November 2026] [SHMEM v1.8.0](https://gitcode.com/cann/shmem/releases/v1.8.0) improved host/device synchronization and expanded SIMT UDMA multi-QP communication and HNS_1825 RDMA capabilities.
 
 📌 [October 2026] [SHMEM v1.7.0](https://gitcode.com/cann/shmem/releases/v1.7.0) added QP-specific put/get APIs and concurrent transfers across UDMA links.
 
