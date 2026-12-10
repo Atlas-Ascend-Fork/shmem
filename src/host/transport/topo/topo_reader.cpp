@@ -1411,8 +1411,9 @@ std::vector<ClosRouteCandidate> BuildClosRouteCandidates(
 
 } // namespace
 
-bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route)
+bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route, bool& hasMeshTopoEdge)
 {
+    hasMeshTopoEdge = false;
     if (myRank_ >= rankIdxToSyncEndpoint_.size() || targetRank >= rankIdxToSyncEndpoint_.size()) {
         SHM_LOG_ERROR("Mesh1D route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank);
         return false;
@@ -1478,6 +1479,7 @@ bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route)
             "Mesh1D route not found, no direct mesh link between localId " << myLocalId << " and " << peerLocalId);
         return false;
     }
+    hasMeshTopoEdge = true;
 
     uint32_t localEidIndex = 0;
     uint32_t remoteEidIndex = 0;
@@ -1517,7 +1519,8 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
     }
 
     EidRoute meshRoute;
-    const bool hasMesh = GetEidRouteMesh1D(targetRank, meshRoute);
+    bool hasMeshTopoEdge = false;
+    const bool hasMesh = GetEidRouteMesh1D(targetRank, meshRoute, hasMeshTopoEdge);
 
     if (myRank_ >= rankIdxToSyncEndpoint_.size() || targetRank >= rankIdxToSyncEndpoint_.size()) {
         SHM_LOG_ERROR("Clos route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank);
@@ -1552,8 +1555,12 @@ Result TopoQuerier::ResolveEidRoutes(uint32_t targetRank, uint32_t routeCount, s
     // HCOMM may emit empty instance IDs when server-ID discovery fails. Neither empty IDs nor "unknown"
     // prove a shared domain: accept a matching missing-ID form only when a direct Mesh route was resolved.
     // Keep cross-domain selection for different valid IDs, one-sided missing IDs and peers without Mesh.
-    const bool sameLayerZeroInstance = hasUsableLayerZeroInstances ? myLayerZeroInstance == peerLayerZeroInstance :
-                                                                     (bothEmpty || bothUnknown) && hasMesh;
+    const bool sameRootInfoInstance = hasUsableLayerZeroInstances ? myLayerZeroInstance == peerLayerZeroInstance :
+                                                                    (bothEmpty || bothUnknown) && hasMesh;
+    // UBX shares a merged layer-0 instance across four-device MESH groups. A topology edge
+    // identifies peers in the same group even if their MESH endpoints cannot form a route.
+    const bool sameLayerZeroInstance =
+        sameRootInfoInstance && (hasMeshTopoEdge || !UsesMergedBaseLayer(rootInfo_, topoInfo_));
 
     std::vector<EidRoute> routeChoices;
     if (!sameLayerZeroInstance && (defaultMultiLinkEnabled_ || !netLayerPolicy_.empty())) {

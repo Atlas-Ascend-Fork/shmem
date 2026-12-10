@@ -142,6 +142,50 @@ TEST_F(UdmaRouteTest, UbxDefaultMixedAndRepeatedClos)
     EXPECT_EQ(routes[1].netLayer, 1U);
 }
 
+TEST_F(UdmaRouteTest, UbxDifferentMeshGroupsIgnoreExplicitMeshPolicy)
+{
+    for (auto& root : roots) {
+        root.levels.push_back(std::make_shared<LevelInfo>(LevelInfo{0, "domain", NetType::TopoFileDesc, ""}));
+    }
+    localIds = {0, 4};
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    // Each peer has MESH ports, but its direct topology edge stays within its own group.
+    topo.meshTopoEdges[0].localB = 1;
+    topo.meshTopoEdges[0].localBPorts = {"card1-mesh"};
+    topo.meshTopoEdges.push_back({4, 5, endpoints[1][0].ports, {"card5-mesh"}});
+    Add(NetType::Clos, "clos", 1, 11, 2, 2, 0);
+    for (auto& rankEndpoints : endpoints) {
+        for (auto& endpoint : rankEndpoints) {
+            endpoint.netType = NetType::TopoFileDesc;
+        }
+    }
+
+    Check({{0, 0}}, 2, {1}, false);
+    Check({{0, 0}}, 2, {1}, true);
+}
+
+TEST_F(UdmaRouteTest, UbxSameMeshGroupRejectsUnavailableExplicitMesh)
+{
+    for (auto& root : roots) {
+        root.levels.push_back(std::make_shared<LevelInfo>(LevelInfo{0, "domain", NetType::TopoFileDesc, ""}));
+    }
+    localIds = {0, 1};
+    Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0);
+    Add(NetType::Clos, "clos", 1, 11, 2, 2, 0);
+    // Keep the topology edge and instance ID while making the local MESH address unavailable.
+    roots[0].eidIndexToRankAddr.erase(0);
+    for (auto& rankEndpoints : endpoints) {
+        for (auto& endpoint : rankEndpoints) {
+            endpoint.netType = NetType::TopoFileDesc;
+        }
+    }
+
+    TopoQuerier querier(roots[0], topo, 0, localIds, endpoints, {{0, 0}}, false);
+    std::vector<EidRoute> routes;
+    EXPECT_EQ(querier.GetEidRoutes(1, 1, routes), ACLSHMEM_INVALID_VALUE);
+    EXPECT_TRUE(routes.empty());
+}
+
 TEST_F(UdmaRouteTest, UbxClosRejectsPeerFromAnotherNetworkInstance)
 {
     for (auto& root : roots) {
@@ -162,6 +206,9 @@ TEST_F(UdmaRouteTest, SuperpodMeshUsesSharedInstanceAndFullMeshLocalIds)
 {
     // Physical NPU 3 on server 0/1 maps to local ID 3/11 in a 16FM instance.
     localIds = {3, 11};
+    for (auto& root : roots) {
+        root.levels.push_back(std::make_shared<LevelInfo>(LevelInfo{0, "sp_42", NetType::TopoFileDesc, ""}));
+    }
     Add(NetType::Mesh, "mesh", 0, 10, 1, 1, 0, "sp_42");
     for (auto& rankEndpoints : endpoints) {
         rankEndpoints[0].netType = NetType::TopoFileDesc;
