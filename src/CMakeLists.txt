@@ -134,6 +134,10 @@ install(TARGETS shmem_utils
 )
 
 add_library(shmem SHARED $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet> $<TARGET_OBJECTS:aclshmem_host>)
+target_include_directories(shmem INTERFACE
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>
+    $<INSTALL_INTERFACE:src>
+)
 target_link_options(shmem PRIVATE --cce-fatobj-link ${SANITIZER_FLAGS})
 if(SOC_TYPE STREQUAL "Ascend950")
     target_link_libraries(shmem PRIVATE shmem_utils hcomm)

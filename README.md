@@ -39,7 +39,7 @@ SHMEM 提供三种安装方式，按需选择：
 
 **方式一：pip 安装**
 
-Python wheel 仅支持 Python 3.10～3.12，并依赖 TorchNPU（pip 包名为 `torch-npu`，Python 导入名为 `torch_npu`）。
+Python wheel 仅支持 Python 3.10～3.13，并依赖 TorchNPU（pip 包名为 `torch-npu`，Python 导入名为 `torch_npu`）。
 安装前请按照 [TorchNPU 版本配套](https://gitcode.com/Ascend/pytorch/blob/master/COMPATIBILITY.md)
 准备与当前 CANN、Python 和系统架构匹配的 `torch-npu`。
 

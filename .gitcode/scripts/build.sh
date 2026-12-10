@@ -51,6 +51,7 @@ test_import_shmem() {
 
 if [ "${task_name}" = "Compile_950" ]; then
     bash scripts/build.sh -soc_type Ascend950 -enable_simt -examples -enable_rdma -rdma_backend XSCALE -uttests
+    bash scripts/build.sh -soc_type Ascend950 -examples -cann -clean -enable_simt -enable_rdma -rdma_backend HNS_1825
 else
     env_info
 

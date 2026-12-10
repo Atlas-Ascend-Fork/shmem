@@ -48,6 +48,12 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 - `-clean`: removes the existing `build` directory before building to prevent CMake cache and previous build artifacts from affecting the current configuration.
 - `-full`: compiles the package, Python extension, UT tests, and examples. The SHMEM automatic compilation script automatically downloads the dependency libraries, compiles the project and UT test cases, and packages the libraries.
 
+### CATLASS Build Dependency
+
+When you pass `-examples`, `-uttests`, `-python_example`, or `-full`, the build script uses `3rdparty/catlass` under the repository root. If the directory is missing, the script downloads `v2.3.0` from the CATLASS repository. The build stops if the download fails.
+
+If the directory already exists, the script reuses its sources and preserves the existing version and local changes. For offline builds, extract the `v2.3.0` sources into this directory in advance. Git metadata is optional.
+
 ### RDMA Parameters
 
 To use the RDMA function, enable the `-enable_rdma` parameter during build. Then, configure the backend based on the server type and NIC type.

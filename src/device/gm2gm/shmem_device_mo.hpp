@@ -26,7 +26,7 @@
 #endif
 #include "host/shmem_host_def.h"
 #include "host_device/shmem_common_types.h"
-#include "../../host_device/shmemi_common_types.h"
+#include "host_device/shmemi_common_types.h"
 #include "shmemi_device_common.hpp"
 #include "shmemi_device_mo.h"
 

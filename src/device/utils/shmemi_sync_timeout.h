@@ -15,7 +15,7 @@
 #include "kernel_operator.h"
 #include "shmemi_device_common.h"
 #include "utils/shmemi_kernel_debug.h"
-#include "../../host_device/shmemi_common_types.h"
+#include "host_device/shmemi_common_types.h"
 
 constexpr uint32_t ACLSHMEMI_SYNC_TIMEOUT_K = 1024;
 #if defined(__DAV_C220_VEC__) || defined(__DAV_C220_CUBE__)

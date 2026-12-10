@@ -38,7 +38,7 @@ SHMEM provides three installation methods. Select one as required:
 
 **Method 1: pip installation**
 
-The Python wheel supports only Python 3.10 through 3.12 and depends on TorchNPU (pip package name: `torch-npu`; Python import name: `torch_npu`).
+The Python wheel supports only Python 3.10 through 3.13 and depends on TorchNPU (pip package name: `torch-npu`; Python import name: `torch_npu`).
 Before installation, prepare a `torch-npu` version that matches the current CANN, Python, and system architecture according to the
 [TorchNPU version compatibility](https://gitcode.com/Ascend/pytorch/blob/master/COMPATIBILITY.md).
 

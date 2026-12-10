@@ -20,3 +20,6 @@ pybind11:
 makeself:
   version: v2.5.0
   type: build
+catlass:
+  version: v2.3.0
+  type: build

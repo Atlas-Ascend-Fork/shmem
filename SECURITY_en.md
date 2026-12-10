@@ -82,7 +82,7 @@ The following table lists the public network addresses contained in the code of 
 
 | Type |        Open-Source Code Address       | File Name                 | Public IP/Public URL/Domain Name/Email/Archive File Address                                          | Description                                     |
 | :---: | :------------------------: | :---------------------- | :------------------------------------------------------------------------------------------ | :-------------------------------------------- |
-| Dependency |           N/A          | build.sh                | https://gitcode.com/cann/catlass.git                                                            | Download the catlass source code from GitCode as a build dependency.         |
+| Dependency |           N/A          | build.sh                | https://gitcode.com/cann/catlass.git                                                            | Reuse existing CATLASS sources or download `v2.3.0` when the directory is missing. |
 | Dependency | https://github.com/doxygen | build.sh                | https://github.com/doxygen/doxygen/releases/download/Release_1_9_6/doxygen-1.9.6.src.tar.gz | Download the Doxygen-1.9.6 source code from GitHub as a build dependency.  |
 | Dependency |           N/A          | build.sh                | https://gitcode.com/GitHub_Trending/go/googletest                                                    | Download the GoogleTest source code from GitCode as a dependency of the unit test framework.  |
 | Document |           N/A          | shmemi_device_barrier.h | https://www.inf.ed.ac.uk/teaching/courses/ppls/BarrierPaper.pdf                             | Parallel programming language and system                           |
