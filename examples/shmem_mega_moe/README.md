@@ -232,8 +232,7 @@ examples/shmem_mega_moe/
 - `shmem_mega_moe` 仅支持 Ascend950，其他平台不会生成可用的该样例目标。
 - 编译前需加载 CANN Toolkit 环境：`source /usr/local/Ascend/ascend-toolkit/set_env.sh`。如果
   Toolkit 安装在其他目录，请替换为实际路径。
-- `-examples` 会检查 `3rdparty/catlass`；目录不存在时，构建脚本会尝试从 Catlass 仓库下载依赖。
-  无法访问下载源时，请先准备好兼容 Ascend950 的 Catlass 源码。
+- `-examples` 直接复用已有的 `3rdparty/catlass` 源码目录，目录不存在时下载 CATLASS `v2.3.0`。离线准备方法见 [CATLASS 构建依赖](../../docs/compilation_build_guide.md#catlass-构建依赖)。
 
 ### 构建
 

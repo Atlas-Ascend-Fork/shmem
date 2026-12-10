@@ -17,7 +17,7 @@
 #include "shmemi_device_common.h"
 #include "shmemi_device_udma.h"
 #include "utils/shmemi_kernel_debug.h"
-#include "../host_device/shmemi_host_device_constant.h"
+#include "host_device/shmemi_host_device_constant.h"
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
 #define ACLSHMEM_UDMA_SUPPORTED 1

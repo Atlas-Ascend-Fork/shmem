@@ -52,6 +52,12 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 - `-clean`：构建前删除已有 `build` 目录，用于避免 CMake 缓存和历史构建产物影响本次配置。
 - `-full`：编译 package + python_extension + uttests + examples。SHMEM自动编译脚本，会自动完成依赖库的下载，工程编译，UT用例编译，库打包。
 
+### CATLASS 构建依赖
+
+使用 `-examples`、`-uttests`、`-python_example` 或 `-full` 时，构建脚本会使用仓库根目录下的 `3rdparty/catlass`。如果该目录不存在，脚本会从 CATLASS 仓库下载 `v2.3.0`，下载失败时构建会终止。
+
+如果目录已存在，脚本会直接复用其中的源码，保留已有版本和本地改动。离线构建时，可以预先将 `v2.3.0` 源码解压到该目录，无需保留 Git 元数据。
+
 ### RDMA参数使用说明
 
 若需要使用 RDMA 功能，需要在编译时开启 `-enable_rdma` 参数。之后用户需要根据服务器类型与使用的网卡种类进行参数配置来配置后端

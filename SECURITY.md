@@ -87,7 +87,7 @@ ASLR（address space layout randomization）开启后能增强漏洞攻击防护
 
 | 类型  |        开源代码地址        | 文件名                  | 公网IP地址/公网URL地址/域名/邮箱地址/压缩文件地址                                           | 用途说明                                      |
 | :---: | :------------------------: | :---------------------- | :------------------------------------------------------------------------------------------ | :-------------------------------------------- |
-| 依赖  |           不涉及           | build.sh                | <https://gitcode.com/cann/catlass.git>                                                            | 从gitcode下载catlass源码，作用编译依赖          |
+| 依赖  |           不涉及           | build.sh                | <https://gitcode.com/cann/catlass.git>                                                            | 目录缺失时下载 CATLASS `v2.3.0` 源码作为编译依赖，直接复用已有目录。 |
 | 依赖  | <https://gitcode.com/gh_mirrors/do/doxygen> | build.sh                | <https://gitcode.com/gh_mirrors/do/doxygen/releases/download/Release_1_9_6/doxygen-1.9.6.src.tar.gz> | 从gitcode下载doxygen-1.9.6源码，作用编译依赖   |
 | 依赖  |           不涉及           | build.sh                | <https://gitcode.com/GitHub_Trending/go/googletest>                                                    | 从gitcode下载googletest源码，单元测试框架依赖   |
 | 依赖  |           不涉及           | build.sh                | <https://gitcode.com/GitHub_Trending/js/json.git>                                                      | 从gitcode下载nlohmann json源码，SOC_TYPE为Ascend950时编译依赖 |

@@ -716,10 +716,14 @@ if [ "$BUILD_GOOGLETEST" = "ON" ]; then
     fn_build_googletest
 fi
 
-if [ "$BUILD_CATLASS" = "ON" ]; then
-    cd "$THIRD_PARTY_DIR"
-    [[ ! -d "catlass" ]] && git clone https://gitcode.com/cann/catlass.git
-    cd "$PROJECT_ROOT"
+# Reuse existing CATLASS sources, including offline archives.
+CATLASS_DIR="$THIRD_PARTY_DIR/catlass"
+if [ "$BUILD_CATLASS" = "ON" ] && [ ! -d "$CATLASS_DIR" ]; then
+    CATLASS_VERSION="v2.3.0"
+    if ! git clone --branch "$CATLASS_VERSION" --depth 1 https://gitcode.com/cann/catlass.git "$CATLASS_DIR"; then
+        echo "Failed to clone CATLASS $CATLASS_VERSION into $CATLASS_DIR." >&2
+        exit 1
+    fi
 fi
 
 if [ "$BUILD_DOC_DEPS" = "ON" ]; then
