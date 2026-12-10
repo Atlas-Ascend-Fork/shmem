@@ -1,3 +1,12 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -12,7 +21,8 @@
 // simple test to verify bootstrap SO loading behavior
 
 // helper that tries to init bootstrap with given flags
-static int try_bootstrap(int flags) {
+static int try_bootstrap(int flags)
+{
     aclshmemx_init_attr_t attr;
     memset(&attr, 0, sizeof(attr));
     attr.my_pe = 0;
@@ -24,26 +34,29 @@ static int try_bootstrap(int flags) {
     return aclshmemi_bootstrap_init(flags, &attr);
 }
 
-static uint16_t find_free_port() {
+static uint16_t find_free_port()
+{
     int sockfd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (sockfd < 0) return 0;
-    struct sockaddr_in addr{};
+    if (sockfd < 0)
+        return 0;
+    struct sockaddr_in addr {};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port = 0;
-    if (::bind(sockfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    if (::bind(sockfd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
         close(sockfd);
         return 0;
     }
     socklen_t len = sizeof(addr);
-    ::getsockname(sockfd, (struct sockaddr *)&addr, &len);
+    ::getsockname(sockfd, (struct sockaddr*)&addr, &len);
     close(sockfd);
     return ntohs(addr.sin_port);
 }
 
-TEST(BootstrapTest, LoadConfigStoreSuccess) {
+TEST(BootstrapTest, LoadConfigStoreSuccess)
+{
     // ensure SO file exists in current directory
-    FILE *f = fopen("aclshmem_bootstrap_config_store.so", "r");
+    FILE* f = fopen("aclshmem_bootstrap_config_store.so", "r");
     if (!f) {
         GTEST_SKIP() << "config_store SO not present, skipping";
     } else {
@@ -54,9 +67,10 @@ TEST(BootstrapTest, LoadConfigStoreSuccess) {
     aclshmemi_bootstrap_finalize();
 }
 
-TEST(BootstrapTest, MissingSoFails) {
+TEST(BootstrapTest, MissingSoFails)
+{
     // temporarily rename so to simulate missing
-    const char *name = "aclshmem_bootstrap_config_store.so";
+    const char* name = "aclshmem_bootstrap_config_store.so";
     if (access(name, F_OK) == 0) {
         rename(name, "tmp.so");
     }
@@ -68,7 +82,8 @@ TEST(BootstrapTest, MissingSoFails) {
     }
 }
 
-TEST(BootstrapTest, ModeSwitching) {
+TEST(BootstrapTest, ModeSwitching)
+{
     // should handle MPI and DEFAULT modes
     int rc = try_bootstrap(ACLSHMEMX_INIT_WITH_MPI);
     EXPECT_NE(rc, ACLSHMEM_SUCCESS); // MPI so usually not present
@@ -78,21 +93,22 @@ TEST(BootstrapTest, ModeSwitching) {
 }
 
 // repeated initialization exercises both DEFAULT and UNIQUEID paths
-TEST(BootstrapTest, RepeatInitDefaultThenUnique) {
+TEST(BootstrapTest, RepeatInitDefaultThenUnique)
+{
     int rc = try_bootstrap(ACLSHMEMX_INIT_WITH_DEFAULT);
     if (rc == ACLSHMEM_SUCCESS) {
         aclshmemi_bootstrap_finalize();
     }
 
     rc = try_bootstrap(ACLSHMEMX_INIT_WITH_UNIQUEID);
-    EXPECT_TRUE(rc == ACLSHMEM_SUCCESS || rc == ACLSHMEM_INVALID_PARAM ||
-                rc == ACLSHMEM_INVALID_VALUE);
+    EXPECT_TRUE(rc == ACLSHMEM_SUCCESS || rc == ACLSHMEM_INVALID_PARAM || rc == ACLSHMEM_INVALID_VALUE);
     if (rc == ACLSHMEM_SUCCESS) {
         aclshmemi_bootstrap_finalize();
     }
 }
 
-TEST(BootstrapTest, InitWithIpPortHostname) {
+TEST(BootstrapTest, InitWithIpPortHostname)
+{
     aclshmemx_init_attr_t attr;
     memset(&attr, 0, sizeof(attr));
     attr.my_pe = 0;
@@ -105,13 +121,13 @@ TEST(BootstrapTest, InitWithIpPortHostname) {
     if (test_sock < 0) {
         GTEST_SKIP() << "Cannot create test socket";
     }
-    struct sockaddr_in addr{};
+    struct sockaddr_in addr {};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
     addr.sin_port = 0;
-    bind(test_sock, (struct sockaddr *)&addr, sizeof(addr));
+    bind(test_sock, (struct sockaddr*)&addr, sizeof(addr));
     socklen_t len = sizeof(addr);
-    getsockname(test_sock, (struct sockaddr *)&addr, &len);
+    getsockname(test_sock, (struct sockaddr*)&addr, &len);
     int port = ntohs(addr.sin_port);
     close(test_sock);
 
@@ -119,7 +135,7 @@ TEST(BootstrapTest, InitWithIpPortHostname) {
     strncpy(attr.ip_port, ipport.c_str(), sizeof(attr.ip_port) - 1);
     attr.ip_port[sizeof(attr.ip_port) - 1] = '\0';
 
-    FILE *f = fopen("aclshmem_bootstrap_config_store.so", "r");
+    FILE* f = fopen("aclshmem_bootstrap_config_store.so", "r");
     int rc = aclshmemi_bootstrap_init(ACLSHMEMX_INIT_WITH_DEFAULT, &attr);
     if (f) {
         fclose(f);
@@ -132,7 +148,8 @@ TEST(BootstrapTest, InitWithIpPortHostname) {
     }
 }
 
-TEST(BootstrapTest, InitWithIpPortInvalidHostname) {
+TEST(BootstrapTest, InitWithIpPortInvalidHostname)
+{
     aclshmemx_init_attr_t attr;
     memset(&attr, 0, sizeof(attr));
     attr.my_pe = 0;
@@ -147,7 +164,8 @@ TEST(BootstrapTest, InitWithIpPortInvalidHostname) {
     EXPECT_EQ(rc, ACLSHMEM_INVALID_PARAM);
 }
 
-TEST(BootstrapTest, InitWithIpPortIPv6Hostname) {
+TEST(BootstrapTest, InitWithIpPortIPv6Hostname)
+{
     aclshmemx_init_attr_t attr;
     memset(&attr, 0, sizeof(attr));
     attr.my_pe = 0;
@@ -157,10 +175,11 @@ TEST(BootstrapTest, InitWithIpPortIPv6Hostname) {
     attr.option_attr.control_operation_timeout = 10;
 
     // Auto-detect an IPv6 hostname on this system
-    const char *candidates[] = {"ip6-localhost", "localhost"};
-    const char *hostname = nullptr;
-    for (const char *cand : candidates) {
-        struct addrinfo hints{}, *res = nullptr;
+    const char* candidates[] = {"ip6-localhost", "localhost"};
+    const char* hostname = nullptr;
+    for (const char* cand : candidates) {
+        struct addrinfo hints {
+        }, *res = nullptr;
         hints.ai_family = AF_INET6;
         hints.ai_socktype = SOCK_STREAM;
         if (getaddrinfo(cand, nullptr, &hints, &res) == 0 && res != nullptr) {
@@ -168,7 +187,8 @@ TEST(BootstrapTest, InitWithIpPortIPv6Hostname) {
             hostname = cand;
             break;
         }
-        if (res != nullptr) freeaddrinfo(res);
+        if (res != nullptr)
+            freeaddrinfo(res);
     }
     if (hostname == nullptr) {
         GTEST_SKIP() << "[SKIP] no IPv6 hostname resolves on this system";
@@ -184,7 +204,7 @@ TEST(BootstrapTest, InitWithIpPortIPv6Hostname) {
     attr.ip_port[sizeof(attr.ip_port) - 1] = '\0';
 
     int rc = aclshmemi_bootstrap_init(ACLSHMEMX_INIT_WITH_DEFAULT, &attr);
-    FILE *f = fopen("aclshmem_bootstrap_config_store.so", "r");
+    FILE* f = fopen("aclshmem_bootstrap_config_store.so", "r");
     if (f) {
         fclose(f);
         EXPECT_NE(rc, ACLSHMEM_INVALID_PARAM);
@@ -195,4 +215,3 @@ TEST(BootstrapTest, InitWithIpPortIPv6Hostname) {
         aclshmemi_bootstrap_finalize();
     }
 }
-

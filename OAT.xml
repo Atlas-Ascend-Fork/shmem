@@ -23,6 +23,7 @@
                 <filteritem type="filename" name="*.rst" desc="rst file"/>
                 <filteritem type="filename" name="*.csv" desc="csv file"/>
                 <filteritem type="filename" name="*.info" desc="info file"/>
+                <filteritem type="filename" name="VERSION" desc="version value file"/>
             </filefilter>
             <filefilter name="copyrightPolicyFilter" desc="Filters for copyright header policies">
                 <filteritem type="filename" name="LICENSE" desc="license"/>
@@ -37,6 +38,7 @@
                 <filteritem type="filename" name="*.rst" desc="rst file"/>
                 <filteritem type="filename" name="*.csv" desc="csv file"/>
                 <filteritem type="filename" name="*.info" desc="info file"/>
+                <filteritem type="filename" name="VERSION" desc="version value file"/>
             </filefilter>
             <filefilter name="licenseFileNamePolicyFilter" desc="Filters for LICENSE file policies">
             </filefilter>

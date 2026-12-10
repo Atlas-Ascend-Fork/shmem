@@ -1,13 +1,13 @@
 #!/bin/bash
-# -----------------------------------------------------------------------------------------------------------
+#---------------------------------------------------------------------------------------------------------
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
 # This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
-# Please refer to the License for details. You should not use this file except in compliance with the License.
+# Please refer to the License for details. You may not use this file except in compliance with the License.
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
-# -----------------------------------------------------------------------------------------------------------
+#---------------------------------------------------------------------------------------------------------
 # HBM 内存泄漏检查脚本, 由 run.sh 在 UT 运行前后各调用一次:
 #   UT 运行前: hbm_leak_check.sh before <first_npu> <gnpu_num> <state_file>  采样基线并保存到 state_file
 #   UT 运行后: hbm_leak_check.sh after  <first_npu> <gnpu_num> <state_file>  再次采样并与基线对比
