@@ -309,6 +309,8 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_cq_doorbell<aclshmemi_rdma_backend_t::I
     // Ring CQ Doorbell
     auto cq_db_addr = cq_context->db_addr;
     if (cq_context->db_mode == aclshmemi_rdma_db_mode_t::SW_DB) {
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(sync_id);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(sync_id);
         ub_local32.SetValue(0, (uint32_t)(cur_tail & 0xFFFFFF));
         AscendC::SetFlag<AscendC::HardEvent::S_MTE3>(sync_id);
         AscendC::GlobalTensor<uint32_t> cq_db_gm;
@@ -334,6 +336,8 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_cq_doorbell<aclshmemi_rdma_backend_t::I
     __gm__ aclshmemi_rdma_sq_ctx* sq_context =
         (__gm__ aclshmemi_rdma_sq_ctx*)(rdma_info->sq_ptr + (pe * qp_num + qp_idx) * sizeof(aclshmemi_rdma_sq_ctx));
     auto sq_ci_addr = sq_context->tail_addr;
+    AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(sync_id);
+    AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(sync_id);
     ub_local32.SetValue(0, cur_tail);
     AscendC::SetFlag<AscendC::HardEvent::S_MTE3>(sync_id);
     AscendC::GlobalTensor<uint32_t> sq_tail_gm;
@@ -394,8 +398,10 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_poll_cq<aclshmemi_rdma_backend_t::IN_DIE
 
     // Update CQ tail
     ub_local32.SetValue(0, (uint32_t)cur_tail);
+    AscendC::SetFlag<AscendC::HardEvent::S_MTE3>(sync_id);
     AscendC::GlobalTensor<uint32_t> cq_tail_gm;
     cq_tail_gm.SetGlobalBuffer((__gm__ uint32_t*)cq_ci_addr);
+    AscendC::WaitFlag<AscendC::HardEvent::S_MTE3>(sync_id);
     AscendC::DataCopyPad(cq_tail_gm, ub_local32, copy_params_tail);
 
     aclshmemi_roce_ring_cq_doorbell<aclshmemi_rdma_backend_t::IN_DIE>(
