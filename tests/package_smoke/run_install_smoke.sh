@@ -85,4 +85,61 @@ for cmd in --ldflags --rpath --include --lib --version; do
 done
 echo "===== All CLI checks passed ====="
 
+echo "===== Verify packaged headers ====="
+python3 - <<'PY'
+import shmem
+import re
+from pathlib import Path
+from collections import deque
+
+package_root = Path(shmem.__file__).resolve().parent
+local_include_pattern = re.compile(r'^\s*#\s*include\s*"([^"\\]+)"', re.MULTILINE)
+external_includes = {
+    "acl/acl.h",
+    "acl/acl_rt.h",
+    "kernel_operator.h",
+    "simt_api/asc_bf16.h",
+    "simt_api/asc_fp16.h",
+    "simt_api/asc_simt.h",
+    "simt_api/device_functions.h",
+    "sanitizer_report.h",
+    "stdint.h",
+    "utils/debug/asc_assert.h",
+    "utils/debug/asc_printf.h",
+}
+pending = deque([package_root / "include" / "shmem.h"])
+visited = set()
+missing = set()
+
+while pending:
+    header = pending.popleft()
+    if header in visited or not header.is_file():
+        continue
+    visited.add(header)
+    for raw_include in local_include_pattern.findall(header.read_text(errors="replace")):
+        include = Path(raw_include)
+        candidates = (
+            header.parent / include,
+            package_root / "include" / include,
+            package_root / "src" / include,
+            package_root / "src" / "device_simt" / include,
+            package_root / "src" / "device" / include,
+            package_root / "src" / "host_device" / include,
+            package_root / include,
+        )
+        resolved = next((candidate.resolve() for candidate in candidates if candidate.is_file()), None)
+        if resolved is None:
+            missing.add(raw_include)
+            continue
+        if resolved.is_relative_to(package_root) and resolved.suffix in {".h", ".hpp"}:
+            pending.append(resolved)
+
+if missing:
+    raise SystemExit(f"Unresolved local includes in packaged headers: {sorted(missing)}")
+if not visited:
+    raise SystemExit("No packaged headers were traversed from include/shmem.h")
+print(f"Verified {len(visited)} packaged headers and their local includes")
+PY
+echo "===== Headers OK ====="
+
 echo "===== SMOKE TEST PASSED ====="
