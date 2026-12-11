@@ -108,5 +108,5 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -qp_count 4 -mode warp -heap_mb 20
 2. 同一 `(pe, qp_idx)` 同一时刻只允许一个驱动者（warp/block：一个线程组）；多线程并行请绑定不同 `qp_idx`。
 3. `_nbi` 返回仅代表 WQE 已提交；读/写相关内存前必须调用对应的 quiet。
 4. warp/block 变体为集合调用，VF 启动的全部线程必须都执行到接口。block quiet 变体内部使用 `asc_syncthreads` 同步，确保所有线程在完成确认后才返回；warp quiet 变体依赖 warp lockstep，无块级同步。put/get 的 warp/block 变体同样为集合调用，VF 全部线程必须参与。
-5. 单请求传输 2~256MB，且每个 QP 单次传输不低于 2 字节。
+5. 每个 QP 的单次请求传输 2 字节至 256 MiB。
 6. 本样例不支持 Multi-link 链路模式和 PutSignal 操作（这些是 SIMD 版 `udma_qp_demo` 的能力）。

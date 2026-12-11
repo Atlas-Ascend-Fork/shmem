@@ -108,5 +108,5 @@ On data validation failure, the program prints the first failing position, actua
 2. At any given time, one `(pe, qp_idx)` may be driven by a single driver (warp/block: one thread group). Use distinct `qp_idx` values for multi-thread parallelism.
 3. A `_nbi` return only indicates that the WQE has been submitted. The matching quiet must be called before reading or writing the relevant memory.
 4. The warp/block variants are collective calls; every thread of the VF must invoke them. The block quiet variant internally uses `asc_syncthreads` to ensure all threads observe the completed state before returning; the warp quiet variant relies on warp lockstep with no block-level synchronization. The put/get warp/block variants are also collective calls; all threads of the VF must participate.
-5. A single request transfers 2 B to 256 MB, and each QP must transfer at least 2 bytes per request.
+5. A single request on a QP transfers 2 bytes to 256 MiB.
 6. This sample does not support Multi-link mode or PutSignal operations (these are capabilities of the SIMD version `udma_qp_demo`).

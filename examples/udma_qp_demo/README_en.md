@@ -10,8 +10,8 @@ It provides three functional validation modes:
 
 ## Version and Platform Support
 
-- The UDMA multi-QP sample supports Ascend 950 only.
-- CANN 9.1.0 provides the required HCOMM resource APIs, including `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Install the Ascend 950 toolkit and ops packages from [CANN 9.1.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). Earlier CANN versions are not supported by this sample.
+- The UDMA multi-QP sample supports Ascend 950PR&950DT products only.
+- CANN 9.1.0 provides the required HCOMM resource APIs, including `HcommEndpointCreate`, `HcommMemReg`, `HcommChannelCreate`, and `HcommChannelGetStatus`. Install the Ascend 950PR&950DT products toolkit and ops packages from [CANN 9.1.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0). Earlier CANN versions are not supported by this sample.
 - Multi-QP operation also requires the current HCOMM `HcommChannelDesc` to support `channelName`.
 - Initialization loads and verifies the required HCOMM symbols. Before building, run `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (or the corresponding `set_env.sh` for a custom installation) and build with `-soc_type Ascend950`. Initialization fails when the HCOMM runtime library or symbols are incomplete.
 
@@ -40,7 +40,7 @@ For environment setup, see [Quick Start](../../docs/quickstart_en.md). Run the f
 
 ### Default Link Mode
 
-Without `-multi_link` and without `-qp_net_layers`, existing default behavior is preserved: prefer MESH, otherwise rotate among available CLOS routes. Direct Ascend950 UDMA supports explicit policies by default. Use `-qp_net_layers`, which calls `aclshmemx_set_qp_net_layer`, without rebuilding the package with a special flag.
+Without `-multi_link` and without `-qp_net_layers`, existing default behavior is preserved: prefer MESH, otherwise rotate among available CLOS routes. Direct Ascend 950PR&950DT products UDMA supports explicit policies by default. Use `-qp_net_layers`, which calls `aclshmemx_set_qp_net_layer`, without rebuilding the package with a special flag.
 
 ```bash
 # Recommended normal build: explicit runtime policies are supported; unspecified QPs retain default routing.
@@ -123,7 +123,7 @@ On data validation failure, the program prints the first failing position, actua
 | `-qp_net_layers` | Not configured | Supported by normal builds and recommended for explicit policies. Format: `qp_idx:netLayer`, e.g. `0:0,2:1`; indices must be unique and below `qp_count`. Layers 0/1 are supported and all PEs must use the same policy. Unspecified QPs prefer MESH, otherwise rotate among CLOS; with the optional -multi_link build flag, unspecified QPs rotate across same-domain MESH/CLOS candidates. Explicit entries override defaults. |
 | `-op` | `put` | Operation mode: `put`, `get`, or `put_signal`. |
 | `-elems` | `1048576` | Bytes transferred by each PE. The value must be at least the QP count; uneven partitioning is supported. |
-| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB. PutSignal must accommodate the data buffer and one `uint64_t` signal word per QP. |
+| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB; values not 2MB-aligned are rounded up to 2MB. PutSignal must accommodate the data buffer and one `uint64_t` signal word per QP. |
 | `-peer_stride` | `1` | Target-PE distance in the ring. The target, QP net-layer query, and log all use `(pe + peer_stride) % pes`. Range: `[1, pes)`. |
 | `-first_npu` | `0` | First local NPU. Local process `i` uses `first_npu + i`. |
 | `-device_ids` | Not configured | Comma-separated logical device IDs. The count must equal `pes` and IDs must not repeat. Item `i` binds PE `i`, for example `1,3,2,4`. It takes precedence over `first_npu`. |
