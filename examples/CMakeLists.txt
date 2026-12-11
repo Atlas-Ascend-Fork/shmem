@@ -191,6 +191,10 @@ if(SOC_TYPE STREQUAL "Ascend950")
     add_subdirectory(transpose_alltoall)
 endif()
 
+if(SOC_TYPE STREQUAL "Ascend950" AND NOT ACLSHMEM_RELAY_SUPPORT)
+    add_subdirectory(udma_sparse_demo)
+endif()
+
 if(ACLSHMEM_HCCS_SIO_LINK)
     add_subdirectory(hccs_sio_link)
 endif()
