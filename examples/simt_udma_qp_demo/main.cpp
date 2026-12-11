@@ -309,17 +309,24 @@ int main(int argc, char* argv[])
     const uint64_t heap_bytes = ALIGN_UP(options.heap_mb * 1024ULL * 1024ULL, ACLSHMEM_PAGE_SIZE);
     const uint64_t required_bytes = options.elements * 3;
     if (required_bytes > heap_bytes) {
-        ERROR_LOG("-heap_mb must cover three symmetric buffers (origin + res_put + res_get)");
+        ERROR_LOG(
+            "-heap_mb=%llu MB is insufficient, required=%llu bytes for three symmetric buffers",
+            (unsigned long long)options.heap_mb, (unsigned long long)required_bytes);
         return 1;
     }
 
     const int local_pe = options.pe - options.first_pe;
-    if (options.first_npu > std::numeric_limits<int>::max() - local_pe) {
-        ERROR_LOG("Resolved logical device ID exceeds the supported range");
+    // -first_npu may reach INT_MAX; widen to int64_t before adding so the range check and the
+    // error log never evaluate a signed-overflowing (UB) sum.
+    const int64_t resolved_device_id = static_cast<int64_t>(options.first_npu) + local_pe;
+    if (resolved_device_id > std::numeric_limits<int>::max()) {
+        ERROR_LOG(
+            "Resolved logical device ID %lld exceeds the supported range [0, %d]", (long long)resolved_device_id,
+            std::numeric_limits<int>::max());
         return 1;
     }
     RuntimeResources resources;
-    resources.device_id = options.first_npu + local_pe;
+    resources.device_id = static_cast<int>(resolved_device_id);
 
     int status = aclInit(nullptr);
     if (status != 0) {

@@ -121,19 +121,23 @@ int test_aclshmem_rma_scalar_8p(int my_pe, int n_pes)
             ACL_MEMCPY_DEVICE_TO_HOST),
         ERROR_LOG("aclrtMemcpy failed"), return -1);
 
-    printf("%d: received message %d %d\n", my_pe, *input_host, *output_host);
+    INFO_LOG("%d: received message %d %d", my_pe, *input_host, *output_host);
     if ((*output_host == ((my_pe + 1) % n_pes)) && (*input_host == my_pe)) {
-        printf("[SUCCESS] run success in pe %d\n", my_pe);
+        INFO_LOG("run success in pe %d", my_pe);
     } else {
-        printf(
-            "[ERROR] run result incorrect in pe %d, hopes %d, given %d\n", my_pe, ((my_pe + 1) % n_pes), *output_host);
+        ERROR_LOG("run result incorrect in pe %d, hopes %d, given %d", my_pe, ((my_pe + 1) % n_pes), *output_host);
     }
 
-    std::cout << "Debug Info: #[";
+    // 拼成一行再输出，避免每次 INFO_LOG 都带前缀和换行，把一条 Debug Info 打成多行。
+    std::string debug_info = "Debug Info: #[";
     for (int i = 0; i < debug_size; i++) {
-        std::cout << debug_host[i] << ", ";
+        debug_info += std::to_string(debug_host[i]);
+        if (i + 1 < debug_size) {
+            debug_info += ", ";
+        }
     }
-    std::cout << "]" << std::endl;
+    debug_info += "]";
+    INFO_LOG("%s", debug_info.c_str());
 
     aclshmem_free(input_device);
     aclshmem_finalize();

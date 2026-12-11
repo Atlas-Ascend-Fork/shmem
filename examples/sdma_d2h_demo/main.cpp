@@ -38,13 +38,13 @@
  */
 
 // 检查返回值，失败时打印错误并直接返回。
-#define CHECK_RET(func)                                                                 \
-    do {                                                                                \
-        int ret = (func);                                                               \
-        if (ret != 0) {                                                                 \
-            std::cerr << __FILE__ << ":" << __LINE__ << " error: " << ret << std::endl; \
-            return ret;                                                                 \
-        }                                                                               \
+#define CHECK_RET(func)                                            \
+    do {                                                           \
+        int ret = (func);                                          \
+        if (ret != 0) {                                            \
+            ERROR_LOG("%s:%d error: %d", __FILE__, __LINE__, ret); \
+            return ret;                                            \
+        }                                                          \
     } while (0)
 
 // 调用公共 ACL_CHECK 打印错误，同时记录首个错误，不改变当前控制流。
@@ -108,7 +108,7 @@ __aicore__ inline bool get_sdma_elem_range(
 bool parse_int_arg(const char* name, const char* value, int min_value, int max_value, int* out)
 {
     if (value == nullptr || value[0] == '\0') {
-        std::cerr << "Invalid " << name << ": empty value" << std::endl;
+        ERROR_LOG("Invalid %s: empty value", name);
         return false;
     }
 
@@ -116,8 +116,7 @@ bool parse_int_arg(const char* name, const char* value, int min_value, int max_v
     char* end = nullptr;
     long parsed = std::strtol(value, &end, 10);
     if (errno == ERANGE || end == value || *end != '\0' || parsed < min_value || parsed > max_value) {
-        std::cerr << "Invalid " << name << ": " << value << ", expected [" << min_value << ", " << max_value << "]"
-                  << std::endl;
+        ERROR_LOG("Invalid %s: %s, expected [%d, %d]", name, value, min_value, max_value);
         return false;
     }
 
@@ -128,7 +127,7 @@ bool parse_int_arg(const char* name, const char* value, int min_value, int max_v
 bool parse_size_arg(const char* name, const char* value, size_t min_value, size_t max_value, size_t* out)
 {
     if (value == nullptr || value[0] == '\0' || value[0] == '-') {
-        std::cerr << "Invalid " << name << ": " << (value == nullptr ? "null" : value) << std::endl;
+        ERROR_LOG("Invalid %s: %s", name, value == nullptr ? "null" : value);
         return false;
     }
 
@@ -137,8 +136,7 @@ bool parse_size_arg(const char* name, const char* value, size_t min_value, size_
     unsigned long long parsed = std::strtoull(value, &end, 10);
     if (errno == ERANGE || end == value || *end != '\0' || parsed < min_value ||
         parsed > static_cast<unsigned long long>(max_value)) {
-        std::cerr << "Invalid " << name << ": " << value << ", expected [" << min_value << ", " << max_value << "]"
-                  << std::endl;
+        ERROR_LOG("Invalid %s: %s, expected [%zu, %zu]", name, value, min_value, max_value);
         return false;
     }
 
@@ -157,26 +155,31 @@ template <typename T>
 bool validate_workload(int n_pes, size_t elem_count, uint64_t local_mem_size)
 {
     if (n_pes <= 0) {
-        std::cerr << "Invalid n_pes: " << n_pes << std::endl;
+        ERROR_LOG("Invalid n_pes: %d, expected a positive integer (>= 1)", n_pes);
         return false;
     }
 
     size_t pe_count = static_cast<size_t>(n_pes);
     if (elem_count > std::numeric_limits<size_t>::max() / pe_count) {
-        std::cerr << "Invalid elem_count: total element count overflow" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count %zu: total element count overflow, max %zu", elem_count,
+            std::numeric_limits<size_t>::max() / pe_count);
         return false;
     }
 
     size_t total_elems = pe_count * elem_count;
     if (total_elems > std::numeric_limits<size_t>::max() / sizeof(T)) {
-        std::cerr << "Invalid elem_count: total byte size overflow" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count %zu: total byte size overflow, max %zu elements", elem_count,
+            std::numeric_limits<size_t>::max() / sizeof(T) / pe_count);
         return false;
     }
 
     size_t total_bytes = total_elems * sizeof(T);
     if (total_bytes > local_mem_size) {
-        std::cerr << "Invalid elem_count: required " << total_bytes << " bytes, but SHMEM heap is " << local_mem_size
-                  << " bytes" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count: required %zu bytes, but SHMEM heap is %llu bytes", total_bytes,
+            (unsigned long long)local_mem_size);
         return false;
     }
 
@@ -198,18 +201,22 @@ bool derive_default_heap_mb(int n_pes, size_t elem_count, const std::string& dat
     } else if (data_type == "fp32") {
         type_size = sizeof(float);
     } else {
-        std::cerr << "Unsupported type: " << data_type << std::endl;
+        ERROR_LOG("Unsupported type: %s", data_type.c_str());
         return false;
     }
 
     size_t pe_count = static_cast<size_t>(n_pes);
     if (elem_count > std::numeric_limits<size_t>::max() / pe_count) {
-        std::cerr << "Invalid elem_count: total element count overflow" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count %zu: total element count overflow, max %zu", elem_count,
+            std::numeric_limits<size_t>::max() / pe_count);
         return false;
     }
     size_t total_elems = pe_count * elem_count;
     if (total_elems > std::numeric_limits<size_t>::max() / type_size) {
-        std::cerr << "Invalid elem_count: total byte size overflow" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count %zu: total byte size overflow, max %zu elements", elem_count,
+            std::numeric_limits<size_t>::max() / type_size / pe_count);
         return false;
     }
     uint64_t total_bytes = static_cast<uint64_t>(total_elems) * type_size;
@@ -217,8 +224,10 @@ bool derive_default_heap_mb(int n_pes, size_t elem_count, const std::string& dat
     uint64_t required_mb = (total_bytes + ACLSHMEM_PAGE_SIZE - 1) / ACLSHMEM_PAGE_SIZE * heap_align_mb;
     constexpr uint64_t max_heap_mb = ACLSHMEM_MAX_LOCAL_SIZE / BYTES_PER_MB;
     if (required_mb > max_heap_mb) {
-        std::cerr << "Invalid elem_count: required heap " << required_mb << "MB exceeds ACLSHMEM_MAX_LOCAL_SIZE ("
-                  << max_heap_mb << "MB), please decrease elem_count or n_pes" << std::endl;
+        ERROR_LOG(
+            "Invalid elem_count: required heap %lluMB exceeds ACLSHMEM_MAX_LOCAL_SIZE (%lluMB), "
+            "please decrease elem_count or n_pes",
+            (unsigned long long)required_mb, (unsigned long long)max_heap_mb);
         return false;
     }
     *heap_mb = static_cast<size_t>(std::max<uint64_t>(required_mb, DEFAULT_HEAP_MB));
@@ -407,7 +416,7 @@ int validate_segments(const std::vector<T>& actual, int my_pe, int n_pes, size_t
         for (size_t idx = 0; idx < elem_count; ++idx) {
             T value = actual[static_cast<size_t>(pe) * elem_count + idx];
             if (!value_equal(value, expected)) {
-                std::cerr << "PE " << my_pe << " validate failed at segment " << pe << ", index " << idx << std::endl;
+                ERROR_LOG("PE %d validate failed at segment %d, index %zu", my_pe, pe, idx);
                 return -1;
             }
         }
@@ -653,8 +662,7 @@ int run_op(const std::string& op, int my_pe, int n_pes, size_t elem_count)
     T* host_side_buf = reinterpret_cast<T*>(aclshmemx_malloc(total_bytes, HOST_SIDE));
     int malloc_error = 0;
     if (host_side_buf == nullptr) {
-        std::cerr << "aclshmemx_malloc HOST_SIDE failed in pe " << my_pe << ", required bytes: " << total_bytes
-                  << std::endl;
+        ERROR_LOG("aclshmemx_malloc HOST_SIDE failed in pe %d, required bytes: %zu", my_pe, total_bytes);
         malloc_error = ACLSHMEM_MALLOC_FAILED;
     }
 
@@ -670,7 +678,7 @@ int run_op(const std::string& op, int my_pe, int n_pes, size_t elem_count)
             ret = get_ret;
         }
     } else {
-        std::cerr << "Unsupported op: " << op << std::endl;
+        ERROR_LOG("Unsupported op: %s", op.c_str());
         ret = -1;
     }
 
@@ -704,7 +712,7 @@ bool validate_workload_by_type(const demo_args_t& args)
     if (args.data_type == "fp32") {
         return validate_workload<float>(args.n_pes, args.elem_count, args.local_mem_size);
     }
-    std::cerr << "Unsupported type: " << args.data_type << std::endl;
+    ERROR_LOG("Unsupported type: %s", args.data_type.c_str());
     return false;
 }
 
@@ -722,21 +730,21 @@ int run_op_by_type(const demo_args_t& args)
     if (args.data_type == "fp32") {
         return run_op<float>(args.op, args.my_pe, args.n_pes, args.elem_count);
     }
-    std::cerr << "Unsupported type: " << args.data_type << std::endl;
+    ERROR_LOG("Unsupported type: %s", args.data_type.c_str());
     return -1;
 }
 
 void print_usage(const char* program)
 {
-    std::cerr << "Usage: " << program << " <n_pes> <my_pe> <ipport> <op> <type> [elem_count]" << std::endl;
-    std::cerr << "  op: put | get | all" << std::endl;
-    std::cerr << "  type: int | uint8 | int64 | fp32" << std::endl;
+    ERROR_LOG("Usage: %s <n_pes> <my_pe> <ipport> <op> <type> [elem_count]", program);
+    ERROR_LOG("  op: put | get | all");
+    ERROR_LOG("  type: int | uint8 | int64 | fp32");
 }
 
 bool parse_and_validate_args(int argc, char* argv[], demo_args_t* args)
 {
     if (args == nullptr) {
-        std::cerr << "Invalid args output: nullptr" << std::endl;
+        ERROR_LOG("Invalid args output: nullptr");
         return false;
     }
     if (argc < INDEX6 || argc > INDEX7) {
@@ -753,25 +761,25 @@ bool parse_and_validate_args(int argc, char* argv[], demo_args_t* args)
         return false;
     }
     if (args->my_pe >= args->n_pes) {
-        std::cerr << "Invalid my_pe: " << args->my_pe << ", expected [0, " << (args->n_pes - 1) << "]" << std::endl;
+        ERROR_LOG("Invalid my_pe: %d, expected [0, %d]", args->my_pe, args->n_pes - 1);
         return false;
     }
 
     ipport = argv[INDEX3];
     if (ipport == nullptr || ipport[0] == '\0' || strlen(ipport) >= ACLSHMEM_MAX_IP_PORT_LEN) {
-        std::cerr << "Invalid ipport: empty or too long" << std::endl;
+        ERROR_LOG("Invalid ipport: empty or too long");
         return false;
     }
 
     args->op = argv[INDEX4];
     args->data_type = argv[INDEX5];
     if (!is_supported_op(args->op)) {
-        std::cerr << "Unsupported op: " << args->op << std::endl;
+        ERROR_LOG("Unsupported op: %s", args->op.c_str());
         print_usage(argv[INDEX0]);
         return false;
     }
     if (!is_supported_type(args->data_type)) {
-        std::cerr << "Unsupported type: " << args->data_type << std::endl;
+        ERROR_LOG("Unsupported type: %s", args->data_type.c_str());
         print_usage(argv[INDEX0]);
         return false;
     }
@@ -817,9 +825,10 @@ int main(int argc, char* argv[])
     int reset_ret = aclrtResetDevice(device_id);
     int acl_finalize_ret = aclFinalize();
     if (ret != 0 || finalize_ret != 0 || reset_ret != 0 || acl_finalize_ret != 0) {
-        std::cerr << "sdma_d2h_demo failed in pe " << args.my_pe << ": op_ret=" << ret
-                  << ", aclshmem_finalize=" << finalize_ret << ", aclrtResetDevice=" << reset_ret
-                  << ", aclFinalize=" << acl_finalize_ret << std::endl;
+        ERROR_LOG(
+            "sdma_d2h_demo failed in pe %d: op_ret=%d, aclshmem_finalize=%d, aclrtResetDevice=%d, "
+            "aclFinalize=%d",
+            args.my_pe, ret, finalize_ret, reset_ret, acl_finalize_ret);
         return -1;
     }
 

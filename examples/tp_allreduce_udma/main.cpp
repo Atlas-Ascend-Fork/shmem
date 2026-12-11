@@ -187,13 +187,13 @@ int ValidateAivCount(int32_t deviceId, uint32_t aivCount)
         status = aclGetDeviceCapability(deviceId, ACL_DEVICE_INFO_VECTOR_CORE_NUM, &vectorCoreNum);
     }
     if (status != ACL_SUCCESS || vectorCoreNum <= 0) {
-        std::cerr << "[ERROR] failed to query Vector Core count, device_id=" << deviceId << ", status=" << status
-                  << "\n";
+        ERROR_LOG("failed to query Vector Core count, device_id=%d, status=%d", deviceId, status);
         return status == ACL_SUCCESS ? 1 : status;
     }
     if (aivCount > static_cast<uint64_t>(vectorCoreNum)) {
-        std::cerr << "[ERROR] aiv_count exceeds the device Vector Core count, device_id=" << deviceId
-                  << ", aiv_count=" << aivCount << ", max=" << vectorCoreNum << "\n";
+        ERROR_LOG(
+            "aiv_count exceeds the device Vector Core count, device_id=%d, aiv_count=%u, max=%lld", deviceId, aivCount,
+            static_cast<long long>(vectorCoreNum));
         return 1;
     }
     return ACLSHMEM_SUCCESS;
@@ -292,20 +292,20 @@ int RunTpAllReduceCase(const Options& options, int32_t deviceId, aclrtStream str
     const size_t workspaceBytes = workspaceElements * sizeof(T);
     uint8_t* workspace = static_cast<uint8_t*>(aclshmem_malloc(workspaceBytes));
     if (workspace == nullptr) {
-        std::cerr << "[ERROR] symmetric workspace allocation failed, pe=" << options.peId << "\n";
+        ERROR_LOG("symmetric workspace allocation failed, pe=%d", options.peId);
         return 1;
     }
 
     int status = ACLSHMEM_SUCCESS;
     std::vector<T> initialData(workspaceElements, T{});
     if (!ReadFile(options.GetRankDataPath("input_gm.bin"), initialData.data(), tensorBytes)) {
-        std::cerr << "[ERROR] failed to prepare input data, pe=" << options.peId << "\n";
+        ERROR_LOG("failed to prepare input data, pe=%d", options.peId);
         aclshmem_free(workspace);
         return 1;
     }
     status = aclrtMemcpy(workspace, workspaceBytes, initialData.data(), workspaceBytes, ACL_MEMCPY_HOST_TO_DEVICE);
     if (status != ACLSHMEM_SUCCESS) {
-        std::cerr << "[ERROR] failed to copy input to device, pe=" << options.peId << ", status=" << status << "\n";
+        ERROR_LOG("failed to copy input to device, pe=%d, status=%d", options.peId, status);
         aclshmem_free(workspace);
         return status;
     }
@@ -320,7 +320,7 @@ int RunTpAllReduceCase(const Options& options, int32_t deviceId, aclrtStream str
     if (options.warmupIterations > 0) {
         status = aclrtSynchronizeStream(stream);
         if (status != ACLSHMEM_SUCCESS) {
-            std::cerr << "[ERROR] warmup failed, pe=" << options.peId << ", status=" << status << "\n";
+            ERROR_LOG("warmup failed, pe=%d, status=%d", options.peId, status);
             aclshmem_free(workspace);
             return status;
         }
@@ -344,23 +344,26 @@ int RunTpAllReduceCase(const Options& options, int32_t deviceId, aclrtStream str
     }
 
     if (status == ACLSHMEM_SUCCESS && !WriteFile(options.GetOutputPath(), output.data(), tensorBytes)) {
-        std::cerr << "[ERROR] failed to write output data, pe=" << options.peId << "\n";
+        ERROR_LOG("failed to write output data, pe=%d", options.peId);
         status = 1;
     }
 
     if (status == ACLSHMEM_SUCCESS) {
         int rankInTp = options.peId % TP_SIZE;
         int peerGlobalRank = options.peId / TP_SIZE * TP_SIZE + (rankInTp ^ 1);
-        std::cout << "[SUCCESS] pe=" << options.peId << ", device_id=" << deviceId
-                  << ", tp_group=" << options.peId / TP_SIZE << ", rank_in_tp=" << rankInTp
-                  << ", peer=" << peerGlobalRank << ", dtype=" << options.dataType << ", elements=" << options.elements
-                  << ", aiv_count=" << options.aivCount << ", mode=" << options.ModeName();
+        // Emit the whole success record (including avg_us) as one log line, so consumers can
+        // grab the timing from this line alone.
+        std::string tailcutRatio;
         if (options.mode == TpAllReduceUdmaMode::TAILCUT) {
-            std::cout << ", tailcut_ratio=" << options.directWeight << ":" << options.relay0Weight << ":"
-                      << options.relay1Weight;
+            tailcutRatio = ", tailcut_ratio=" + std::to_string(options.directWeight) + ":" +
+                           std::to_string(options.relay0Weight) + ":" + std::to_string(options.relay1Weight);
         }
-        std::cout << ", warmup=" << options.warmupIterations << ", iterations=" << options.iterations
-                  << ", avg_us=" << std::fixed << std::setprecision(3) << averageUs << "\n";
+        INFO_LOG(
+            "pe=%d, device_id=%d, tp_group=%d, rank_in_tp=%d, peer=%d, dtype=%s, elements=%u, aiv_count=%u, "
+            "mode=%s%s, warmup=%u, iterations=%u, avg_us=%.3f",
+            options.peId, deviceId, options.peId / TP_SIZE, rankInTp, peerGlobalRank, options.dataType.c_str(),
+            options.elements, options.aivCount, options.ModeName(), tailcutRatio.c_str(), options.warmupIterations,
+            options.iterations, averageUs);
         if (options.perfMode != 0) {
             tp_allreduce_perf::Report(
                 {options.nPes, options.peId, TP_SIZE, options.elements, options.aivCount, options.iterations,
@@ -368,7 +371,7 @@ int RunTpAllReduceCase(const Options& options, int32_t deviceId, aclrtStream str
                 options.PerfOpName(), averageUs, options.aivCount);
         }
     } else {
-        std::cerr << "[FAILED] pe=" << options.peId << ", status=" << status << "\n";
+        ERROR_LOG("demo run failed, pe=%d, status=%d", options.peId, status);
     }
 
     // Keep every PE's symmetric heap and teams alive until all independent TP groups finish.
@@ -388,7 +391,7 @@ int main(int argc, char** argv)
         return 1;
     }
     if (!options.IsModeAvailable()) {
-        std::cerr << "[ERROR] tailcut mode requires ACLSHMEM_RELAY_SUPPORT; rebuild with -enable_relay\n";
+        ERROR_LOG("tailcut mode requires ACLSHMEM_RELAY_SUPPORT; rebuild with -enable_relay");
         return 1;
     }
 
@@ -396,7 +399,7 @@ int main(int argc, char** argv)
     aclrtStream stream = nullptr;
     int status = InitRuntime(options, deviceId, stream);
     if (status != ACLSHMEM_SUCCESS) {
-        std::cerr << "[ERROR] runtime initialization failed, pe=" << options.peId << ", status=" << status << "\n";
+        ERROR_LOG("runtime initialization failed, pe=%d, status=%d", options.peId, status);
         return status;
     }
 
@@ -404,7 +407,7 @@ int main(int argc, char** argv)
     aclshmem_team_t crossTpTeam = ACLSHMEM_TEAM_INVALID;
     status = aclshmem_team_split_2d(ACLSHMEM_TEAM_WORLD, TP_SIZE, &tpTeam, &crossTpTeam);
     if (status != ACLSHMEM_SUCCESS || tpTeam == ACLSHMEM_TEAM_INVALID) {
-        std::cerr << "[ERROR] TP team creation failed, pe=" << options.peId << ", status=" << status << "\n";
+        ERROR_LOG("TP team creation failed, pe=%d, status=%d", options.peId, status);
         FinalizeRuntime(deviceId, stream);
         return status == ACLSHMEM_SUCCESS ? 1 : status;
     }
@@ -414,7 +417,7 @@ int main(int argc, char** argv)
     } else if (options.dataType == "float16_t") {
         status = RunTpAllReduceCase<fp16_t>(options, deviceId, stream, tpTeam);
     } else {
-        std::cerr << "[ERROR] unsupported data type: " << options.dataType << "\n";
+        ERROR_LOG("unsupported data type: %s", options.dataType.c_str());
         status = 1;
     }
 

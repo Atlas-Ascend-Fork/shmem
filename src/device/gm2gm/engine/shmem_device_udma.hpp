@@ -138,8 +138,9 @@ ACLSHMEM_DEVICE __gm__ aclshmemi_udma_qp_table_t* aclshmemi_udma_active_table(
 
 ACLSHMEM_DEVICE void aclshmemi_dump_cqe(__gm__ aclshmemi_jfc_cqe_ctx_t* cqe_addr)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     if (cqe_addr == nullptr) {
-        AscendC::printf("CQE: nullptr pointer\n");
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: nullptr pointer\n");
         return;
     }
     uint32_t s_r = cqe_addr->s_r;
@@ -155,21 +156,24 @@ ACLSHMEM_DEVICE void aclshmemi_dump_cqe(__gm__ aclshmemi_jfc_cqe_ctx_t* cqe_addr
     uint32_t local_num_h = cqe_addr->local_num_h;
     uint32_t rmt_idx = cqe_addr->rmt_idx;
     uint32_t tpn = cqe_addr->tpn;
-    AscendC::printf(
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf,
         "CQE: DW0 - s_r: %d, is_jetty: %d, owner: %d, inline_en: %d, opcode: %d, fd: %d, substatus: %d, status: %d\n",
         s_r, is_jetty, owner, inline_en, opcode, fd, substatus, status);
-    AscendC::printf("CQE: DW1 - entry_idx: %d, local_num_l: %d\n", entry_idx, local_num_l);
-    AscendC::printf("CQE: DW2 - local_num_h: %d, rmt_idx: %d\n", local_num_h, rmt_idx);
-    AscendC::printf("CQE: DW3 - tpn: %d\n", tpn);
-    AscendC::printf("CQE: DW4 - byte_cnt: %d\n", cqe_addr->byte_cnt);
-    AscendC::printf("CQE: DW5-DW6 - userData: 0x%x%x\n", cqe_addr->user_data_h, cqe_addr->user_data_l);
-    AscendC::printf(
-        "CQE: DW7-DW10 - rmt_eid: [0x%x, 0x%x, 0x%x, 0x%x]\n", cqe_addr->rmt_eid[0], cqe_addr->rmt_eid[1],
-        cqe_addr->rmt_eid[2], cqe_addr->rmt_eid[3]);
-    AscendC::printf("CQE: DW11-DW12 - data: 0x%x%x\n", cqe_addr->data_h, cqe_addr->data_l);
-    AscendC::printf(
-        "CQE: DW13-DW15 - inline_data: [0x%x, 0x%x, 0x%x]\n", cqe_addr->inline_data[0], cqe_addr->inline_data[1],
-        cqe_addr->inline_data[2]);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: DW1 - entry_idx: %d, local_num_l: %d\n", entry_idx, local_num_l);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: DW2 - local_num_h: %d, rmt_idx: %d\n", local_num_h, rmt_idx);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: DW3 - tpn: %d\n", tpn);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: DW4 - byte_cnt: %d\n", cqe_addr->byte_cnt);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "CQE: DW5-DW6 - userData: 0x%x%x\n", cqe_addr->user_data_h, cqe_addr->user_data_l);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "CQE: DW7-DW10 - rmt_eid: [0x%x, 0x%x, 0x%x, 0x%x]\n", cqe_addr->rmt_eid[0],
+        cqe_addr->rmt_eid[1], cqe_addr->rmt_eid[2], cqe_addr->rmt_eid[3]);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "CQE: DW11-DW12 - data: 0x%x%x\n", cqe_addr->data_h, cqe_addr->data_l);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "CQE: DW13-DW15 - inline_data: [0x%x, 0x%x, 0x%x]\n", cqe_addr->inline_data[0],
+        cqe_addr->inline_data[1], cqe_addr->inline_data[2]);
+#endif
 }
 
 // CQE entry_idx is a 16-bit next WQE BB counter. SQ buffer addressing still uses
@@ -255,8 +259,9 @@ ACLSHMEM_DEVICE void aclshmemi_udma_poll_cq_update_info(
 
 ACLSHMEM_DEVICE void aclshmemi_dump_sqe_ctx(__gm__ aclshmemi_sqe_ctx_t* sqe_ctx)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     if (sqe_ctx == nullptr) {
-        AscendC::printf("WQE: nullptr pointer\n");
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "aclshmemi_dump_sqe_ctx: WQE: nullptr pointer\n");
         return;
     }
     auto sqe_bb_idx = sqe_ctx->sqe_bb_idx;
@@ -265,57 +270,64 @@ ACLSHMEM_DEVICE void aclshmemi_dump_sqe_ctx(__gm__ aclshmemi_sqe_ctx_t* sqe_ctx)
     auto nf = sqe_ctx->nf;
     auto token_en = sqe_ctx->token_en;
     auto rmt_jetty_type = sqe_ctx->rmt_jetty_type;
-    AscendC::printf(
-        "WQE: sqe_bb_idx: %x flag: %x rsv0: %x nf: %x token_en: %x rmt_jetty_type: %x\n", sqe_bb_idx, flag, rsv0, nf,
-        token_en, rmt_jetty_type);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "WQE: sqe_bb_idx: %x flag: %x rsv0: %x nf: %x token_en: %x rmt_jetty_type: %x\n",
+        sqe_bb_idx, flag, rsv0, nf, token_en, rmt_jetty_type);
     auto owner = sqe_ctx->owner;
     auto target_hint = sqe_ctx->target_hint;
     auto opcode = sqe_ctx->opcode;
     auto rsv1 = sqe_ctx->rsv1;
     auto inline_msg_len = sqe_ctx->inline_msg_len;
     auto tp_id = sqe_ctx->tp_id;
-    AscendC::printf(
-        "WQE: owner: %x target_hint: %x opcode: %x rsv1: %x inline_msg_len: %x tp_id: %x\n", owner, target_hint, opcode,
-        rsv1, inline_msg_len, tp_id);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "WQE: owner: %x target_hint: %x opcode: %x rsv1: %x inline_msg_len: %x tp_id: %x\n",
+        owner, target_hint, opcode, rsv1, inline_msg_len, tp_id);
     auto sge_num = sqe_ctx->sge_num;
     auto rmt_jetty_or_seg_id = sqe_ctx->rmt_jetty_or_seg_id;
     auto rsv2 = sqe_ctx->rsv2;
-    AscendC::printf("WQE: sge_num: %x rmt_jetty_or_seg_id: %x rsv2: %x\n", sge_num, rmt_jetty_or_seg_id, rsv2);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "WQE: sge_num: %x rmt_jetty_or_seg_id: %x rsv2: %x\n", sge_num, rmt_jetty_or_seg_id,
+        rsv2);
     auto rmt_eid_l = sqe_ctx->rmt_eid_l;
     auto rmt_eid_h = sqe_ctx->rmt_eid_h;
-    AscendC::printf("WQE: rmt_eid: %x, %x\n", rmt_eid_l, rmt_eid_h);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "WQE: rmt_eid: %x, %x\n", rmt_eid_l, rmt_eid_h);
     auto rmt_token_value = sqe_ctx->rmt_token_value;
     auto udf_type = sqe_ctx->udf_type;
     auto reduce_data_type = sqe_ctx->reduce_data_type;
     auto reduce_opcode = sqe_ctx->reduce_opcode;
     auto rmt_addr_l_or_token_id = sqe_ctx->rmt_addr_l_or_token_id;
     auto rmt_addr_h_or_token_value = sqe_ctx->rmt_addr_h_or_token_value;
-    AscendC::printf(
-        "WQE: rmt_token_value: %x udf_type: %x reduce_data_type: %x reduce_opcode: %x\n", rmt_token_value, udf_type,
-        reduce_data_type, reduce_opcode);
-    AscendC::printf(
-        "WQE: rmt_addr_l_or_token_id: %x rmt_addr_h_or_token_value: %x\n", rmt_addr_l_or_token_id,
-        rmt_addr_h_or_token_value);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "WQE: rmt_token_value: %x udf_type: %x reduce_data_type: %x reduce_opcode: %x\n",
+        rmt_token_value, udf_type, reduce_data_type, reduce_opcode);
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf, "WQE: rmt_addr_l_or_token_id: %x rmt_addr_h_or_token_value: %x\n",
+        rmt_addr_l_or_token_id, rmt_addr_h_or_token_value);
+#endif
 }
 
 ACLSHMEM_DEVICE void aclshmemi_dump_notify_ctx(__gm__ aclshmemi_notify_ctx_t* notify_ctx)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     auto notify_token_id = notify_ctx->notify_token_id;
     auto notify_token_value = notify_ctx->notify_token_value;
     auto notify_addr_l = notify_ctx->notify_addr_l;
     auto notify_addr_h = notify_ctx->notify_addr_h;
     auto notify_data_l = notify_ctx->notify_data_l;
     auto notify_data_h = notify_ctx->notify_data_h;
-    AscendC::printf(
-        "WQE: notify_token_id: %x notify_token_value: %x notify_addr_l: %x notify_addr_h: %x notify_data_l: %x "
-        "notify_data_h: %x \n",
+    ACLSHMEM_DEBUG_FUNC(
+        aclshmemi_kernel_printf,
+        "aclshmemi_dump_notify_ctx: WQE: notify_token_id: %x notify_token_value: %x notify_addr_l: %x "
+        "notify_addr_h: %x notify_data_l: %x notify_data_h: %x \n",
         notify_token_id, notify_token_value, notify_addr_l, notify_addr_h, notify_data_l, notify_data_h);
+#endif
 }
 
 ACLSHMEM_DEVICE void aclshmemi_dump_wqe(__gm__ uint8_t* wqe_addr, uint32_t atomic_len)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     if (wqe_addr == nullptr) {
-        AscendC::printf("WQE: nullptr pointer\n");
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "aclshmemi_dump_wqe: WQE: nullptr pointer\n");
         return;
     }
     __gm__ aclshmemi_sqe_ctx_t* sqe_ctx = (__gm__ aclshmemi_sqe_ctx_t*)wqe_addr;
@@ -336,7 +348,8 @@ ACLSHMEM_DEVICE void aclshmemi_dump_wqe(__gm__ uint8_t* wqe_addr, uint32_t atomi
             (__gm__ uint8_t*)sqe_ctx + sizeof(aclshmemi_sqe_ctx_t) + sizeof(aclshmemi_sge_ctx_t);
         uint64_t add_lo = (atomic_len == sizeof(uint32_t)) ? static_cast<uint64_t>(*(__gm__ uint32_t*)amo_data_addr) :
                                                              *(__gm__ uint64_t*)amo_data_addr;
-        AscendC::printf("SGE: add_data: 0x%llx \n", (unsigned long long)add_lo);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "aclshmemi_dump_wqe: SGE: add_data: 0x%llx \n", (unsigned long long)add_lo);
     } else if (opcode == static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_CAS)) {
         __gm__ uint8_t* amo_data_addr =
             (__gm__ uint8_t*)sqe_ctx + sizeof(aclshmemi_sqe_ctx_t) + sizeof(aclshmemi_sge_ctx_t);
@@ -345,33 +358,40 @@ ACLSHMEM_DEVICE void aclshmemi_dump_wqe(__gm__ uint8_t* wqe_addr, uint32_t atomi
         uint64_t cond_lo = (atomic_len == sizeof(uint32_t)) ?
                                static_cast<uint64_t>(*(__gm__ uint32_t*)(amo_data_addr + atomic_len)) :
                                *(__gm__ uint64_t*)(amo_data_addr + atomic_len);
-        AscendC::printf(
-            "SGE: cond_data: 0x%llx, swap_data: 0x%llx\n", (unsigned long long)cond_lo, (unsigned long long)swap_lo);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "aclshmemi_dump_wqe: SGE: cond_data: 0x%llx, swap_data: 0x%llx\n",
+            (unsigned long long)cond_lo, (unsigned long long)swap_lo);
     }
+#endif
 }
 
 ACLSHMEM_DEVICE void aclshmemi_dump_sge_ctx(__gm__ aclshmemi_sge_ctx_t* sge_ctx, uint32_t sge_num)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     if (sge_ctx == nullptr) {
-        AscendC::printf("SGE: nullptr pointer\n");
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "SGE: nullptr pointer\n");
         return;
     }
     for (size_t i = 0; i < sge_num; i++) {
         auto sge_len = sge_ctx->len;
         auto sge_rmt_addr = sge_ctx->va;
-        AscendC::printf("SGE: sge idx: %d, va: %p sge_len: %d\n", i, sge_rmt_addr, sge_len);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "SGE: sge idx: %d, va: %p sge_len: %d\n", i, sge_rmt_addr, sge_len);
         sge_ctx++;
     }
+#endif
 }
 
 ACLSHMEM_DEVICE void aclshmemi_dump_sge(__gm__ uint8_t* wqe_addr, uint32_t sge_num)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     if (wqe_addr == nullptr) {
-        AscendC::printf("WQE: nullptr pointer\n");
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "aclshmemi_dump_sge: WQE: nullptr pointer\n");
         return;
     }
     __gm__ aclshmemi_sge_ctx_t* sge_ctx = (__gm__ aclshmemi_sge_ctx_t*)(wqe_addr + sizeof(aclshmemi_sqe_ctx_t));
     aclshmemi_dump_sge_ctx(sge_ctx, sge_num);
+#endif
 }
 
 ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_get_wqe_bb_cnt_by_opcode(uint32_t opcode)
@@ -504,8 +524,9 @@ ACLSHMEM_DEVICE void assert_remote_jetty_type_valid(__gm__ aclshmemi_ubmem_info_
 {
     uint32_t rmt_jetty_type = remote_mem_info->rmt_jetty_type;
     if (rmt_jetty_type != ACLSHMEM_UDMA_REMOTE_JETTY_TYPE) {
-        AscendC::printf(
-            "udma_post_send: remote jetty type %u is not %u\n", rmt_jetty_type, ACLSHMEM_UDMA_REMOTE_JETTY_TYPE);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "udma_post_send: remote jetty type %u is not %u\n", rmt_jetty_type,
+            ACLSHMEM_UDMA_REMOTE_JETTY_TYPE);
         trap();
     }
 }
@@ -757,6 +778,7 @@ ACLSHMEM_DEVICE __gm__ uint8_t* aclshmemi_udma_get_sq_wqe_offset_addr(
 ACLSHMEM_DEVICE void aclshmemi_dump_sq_wqe(
     __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, uint32_t wqe_size, uint32_t atomic_len)
 {
+#if ACLSHMEM_DEBUG_ENABLED
     __gm__ uint8_t* wqe_addr = aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size);
     __gm__ aclshmemi_sqe_ctx_t* sqe_ctx = (__gm__ aclshmemi_sqe_ctx_t*)wqe_addr;
     uint32_t opcode = sqe_ctx->opcode;
@@ -783,9 +805,10 @@ ACLSHMEM_DEVICE void aclshmemi_dump_sq_wqe(
         auto notify_addr_h = static_cast<uint32_t>(*notify_head1 >> 32);
         auto notify_data_l = static_cast<uint32_t>(*notify_tail0);
         auto notify_data_h = static_cast<uint32_t>(*notify_tail0 >> 32);
-        AscendC::printf(
-            "WQE: notify_token_id: %x notify_token_value: %x notify_addr_l: %x notify_addr_h: %x notify_data_l: %x "
-            "notify_data_h: %x \n",
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf,
+            "aclshmemi_dump_sq_wqe: WQE: notify_token_id: %x notify_token_value: %x notify_addr_l: %x "
+            "notify_addr_h: %x notify_data_l: %x notify_data_h: %x \n",
             notify_token_id, notify_token_value, notify_addr_l, notify_addr_h, notify_data_l, notify_data_h);
         sge_offset += sizeof(aclshmemi_notify_ctx_t);
     }
@@ -799,7 +822,8 @@ ACLSHMEM_DEVICE void aclshmemi_dump_sq_wqe(
             aclshmemi_udma_get_sq_wqe_offset_addr(qp_ctx_entry, cur_head, wqe_size, atomic_offset);
         uint64_t add_lo = (atomic_len == sizeof(uint32_t)) ? static_cast<uint64_t>(*(__gm__ uint32_t*)amo_data_addr) :
                                                              *(__gm__ uint64_t*)amo_data_addr;
-        AscendC::printf("SGE: add_data: 0x%llx \n", (unsigned long long)add_lo);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "aclshmemi_dump_sq_wqe: SGE: add_data: 0x%llx \n", (unsigned long long)add_lo);
     } else if (opcode == static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_CAS)) {
         __gm__ uint8_t* swap_data_addr =
             aclshmemi_udma_get_sq_wqe_offset_addr(qp_ctx_entry, cur_head, wqe_size, atomic_offset);
@@ -809,9 +833,11 @@ ACLSHMEM_DEVICE void aclshmemi_dump_sq_wqe(
                                                               *(__gm__ uint64_t*)swap_data_addr;
         uint64_t cond_lo = (atomic_len == sizeof(uint32_t)) ? static_cast<uint64_t>(*(__gm__ uint32_t*)cond_data_addr) :
                                                               *(__gm__ uint64_t*)cond_data_addr;
-        AscendC::printf(
-            "SGE: cond_data: 0x%llx, swap_data: 0x%llx\n", (unsigned long long)cond_lo, (unsigned long long)swap_lo);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "aclshmemi_dump_sq_wqe: SGE: cond_data: 0x%llx, swap_data: 0x%llx\n",
+            (unsigned long long)cond_lo, (unsigned long long)swap_lo);
     }
+#endif
 }
 
 template <uint32_t WQE_BB_CNT>
@@ -835,7 +861,9 @@ ACLSHMEM_DEVICE void assert_qp_params_valid(__gm__ aclshmemi_udma_wq_ctx_t* qp_c
     auto depth = qp_ctx_entry->depth;
     bool valid = (shm::UDMA_SQ_BASKBLK_CNT == depth);
     if (!valid) {
-        AscendC::printf("sq depth [%d] is not equal with baskblkcnt [%d].\n", depth, shm::UDMA_SQ_BASKBLK_CNT);
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "sq depth [%d] is not equal to baskblkcnt [%d].\n", depth,
+            shm::UDMA_SQ_BASKBLK_CNT);
         trap();
     }
 }
@@ -843,7 +871,7 @@ ACLSHMEM_DEVICE void assert_qp_params_valid(__gm__ aclshmemi_udma_wq_ctx_t* qp_c
 ACLSHMEM_DEVICE void assert_not_self_send(uint32_t pe)
 {
     if (pe == static_cast<uint32_t>(aclshmem_my_pe())) {
-        AscendC::printf("udma_post_send: pe(%d) == my_pe, self-send not allowed\n", pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma_post_send: pe(%d) == my_pe, self-send not allowed\n", pe);
         trap();
     }
 }
@@ -1461,7 +1489,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_quiet(int pe, uint32_t qp_idx)
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
         (void)pe;
         (void)qp_idx;
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort("aclshmemx_udma_qp_quiet: QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         __gm__ aclshmemi_aiv_udma_info_t* udma_info = aclshmemi_udma_qp_info_fetch();
@@ -1482,7 +1510,8 @@ ACLSHMEM_DEVICE void aclshmemi_udma_get_nbi(__gm__ T* dst, __gm__ T* src, uint32
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         aclshmemi_udma_read<uint8_t, CONFIG>((__gm__ uint8_t*)dst, (__gm__ uint8_t*)src, pe, 0, elem_size * sizeof(T));
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemi_udma_get_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1505,7 +1534,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
             aclshmemi_udma_get_nbi<T, CONFIG>(dst, src, elem_size, pe);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_get_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1532,7 +1562,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
             reinterpret_cast<__gm__ uint8_t*>(src), reinterpret_cast<__gm__ uint8_t*>(dst), static_cast<uint32_t>(pe),
             0, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_get_nbi (defer): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1547,7 +1578,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
             reinterpret_cast<__gm__ uint8_t*>(src), reinterpret_cast<__gm__ uint8_t*>(dst), static_cast<uint32_t>(pe),
             0, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_get_nbi (submit): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1577,7 +1609,8 @@ ACLSHMEM_DEVICE void aclshmemi_udma_put_nbi(__gm__ T* dst, __gm__ T* src, uint32
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         aclshmemi_udma_write<uint8_t, CONFIG>((__gm__ uint8_t*)dst, (__gm__ uint8_t*)src, pe, 0, elem_size * sizeof(T));
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemi_udma_put_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1598,7 +1631,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
             aclshmemi_udma_put_nbi<T, CONFIG>(dst, src, elem_size, pe);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1609,7 +1643,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
     static_assert(
         WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort("aclshmemx_udma_qp_get_nbi: QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         if constexpr (WQE_PIPE == PIPE_MTE3) {
@@ -1623,7 +1657,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
                 (__gm__ uint8_t*)dst, (__gm__ uint8_t*)src, static_cast<uint32_t>(pe), qp_idx, elem_size * sizeof(T));
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_qp_get_nbi: QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1645,7 +1680,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
     static_assert(WQE_PIPE == PIPE_MTE3, "UDMA QP aggregate action get requires WQE_PIPE == PIPE_MTE3");
     aclshmemi_udma_require_defer_no_cqe<CONFIG>();
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_get_nbi (defer): QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         (void)sync_id;
@@ -1653,7 +1689,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
             reinterpret_cast<__gm__ uint8_t*>(src), reinterpret_cast<__gm__ uint8_t*>(dst), static_cast<uint32_t>(pe),
             qp_idx, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_get_nbi (defer): QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1664,14 +1702,17 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_get_nbi(
 {
     static_assert(WQE_PIPE == PIPE_MTE3, "UDMA QP aggregate action get requires WQE_PIPE == PIPE_MTE3");
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_get_nbi (submit): QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         aclshmemi_udma_submit_send_wqes<T, aclshmemi_udma_opcode_t::UDMA_OP_READ, CONFIG>(
             reinterpret_cast<__gm__ uint8_t*>(src), reinterpret_cast<__gm__ uint8_t*>(dst), static_cast<uint32_t>(pe),
             qp_idx, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_get_nbi (submit): QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1702,7 +1743,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
     static_assert(
         WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort("aclshmemx_udma_qp_put_nbi: QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         if constexpr (WQE_PIPE == PIPE_MTE3) {
@@ -1716,7 +1757,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
                 (__gm__ uint8_t*)dst, (__gm__ uint8_t*)src, static_cast<uint32_t>(pe), qp_idx, elem_size * sizeof(T));
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_qp_put_nbi: QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1738,7 +1780,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
     static_assert(WQE_PIPE == PIPE_MTE3, "UDMA QP aggregate action put requires WQE_PIPE == PIPE_MTE3");
     aclshmemi_udma_require_defer_no_cqe<CONFIG>();
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_put_nbi (defer): QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         (void)sync_id;
@@ -1746,7 +1789,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
             reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
             qp_idx, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_put_nbi (defer): QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1757,14 +1802,17 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_nbi(
 {
     static_assert(WQE_PIPE == PIPE_MTE3, "UDMA QP aggregate action put requires WQE_PIPE == PIPE_MTE3");
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_put_nbi (submit): QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         aclshmemi_udma_submit_send_wqes<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE, CONFIG>(
             reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
             qp_idx, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_put_nbi (submit): QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -1801,7 +1849,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
             reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
             0, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_nbi (defer): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1816,7 +1865,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
             reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
             0, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_nbi (submit): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1841,7 +1891,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
             aclshmemi_udma_put_nbi<T, CONFIG>(dst_phy_addr, src_phy_addr, elem_size, pe);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_nbi (tensor): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1872,7 +1923,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_value_nbi(__gm__ T* dst, T value, int pe
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         aclshmemi_udma_write_value<T, CONFIG>(dst, value, static_cast<uint32_t>(pe), 0);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_value_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1898,7 +1950,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src,
             reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
             0, message_len, reduce_params);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_reduce_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1930,7 +1983,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_put_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put nbi: pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -1946,7 +1999,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
                 static_cast<uint32_t>(relay_pe));
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_relay_put_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1961,7 +2015,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_put_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put nbi (defer): pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -1971,7 +2025,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
             static_cast<uint32_t>(relay_pe));
         (void)sync_id;
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_relay_put_nbi (defer): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -1985,7 +2041,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_put_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay put nbi (submit): pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -1994,7 +2050,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_put_nbi(
             0u, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state,
             static_cast<uint32_t>(relay_pe));
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_relay_put_nbi (submit): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2052,7 +2110,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_get_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get nbi: pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -2070,7 +2128,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
                 static_cast<uint32_t>(relay_pe));
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_relay_get_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2085,7 +2144,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_get_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get nbi (defer): pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -2095,7 +2154,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
             static_cast<uint32_t>(relay_pe));
         (void)sync_id;
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_relay_get_nbi (defer): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2109,7 +2170,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
         static_assert(
             sizeof(T) == 0, "aclshmemx_udma_relay_get_nbi requires ACLSHMEM_RELAY_SUPPORT=ON; rebuild with it enabled");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get: pe=%d relay_pe=%d\n", pe, relay_pe);
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_printf, "udma relay get nbi (submit): pe=%d relay_pe=%d\n", pe, relay_pe);
         if (!aclshmemi_udma_relay_params_valid(pe, relay_pe)) {
             return;
         }
@@ -2118,7 +2179,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_relay_get_nbi(
             0u, elem_size * sizeof(T), reinterpret_cast<__ubuf__ uint8_t*>(buf), sync_id, action.state,
             static_cast<uint32_t>(relay_pe));
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_relay_get_nbi (submit): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2174,7 +2237,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
         aclshmemi_udma_write_notify<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY, CONFIG>(
             (__gm__ T*)dst, src, pe, 0, elem_size * sizeof(T), signal_params);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_put_signal_nbi: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2201,7 +2265,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
             aclshmemx_udma_put_signal_nbi<T, CONFIG>(dst, src, elem_size, sig_addr, signal, pe);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_put_signal_nbi (mte3): UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2211,7 +2277,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
     uint32_t qp_idx)
 {
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_put_signal_nbi: QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
         aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY> signal_params{
@@ -2219,7 +2286,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
         aclshmemi_udma_write_notify<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY, CONFIG>(
             (__gm__ T*)dst, src, static_cast<uint32_t>(pe), qp_idx, elem_size * sizeof(T), signal_params);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_put_signal_nbi: QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -2231,7 +2300,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
     static_assert(
         WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        aclshmemi_kernel_abort("QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        aclshmemi_kernel_abort(
+            "aclshmemx_udma_qp_put_signal_nbi (mte3): QP-specific UDMA APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         if constexpr (WQE_PIPE == PIPE_MTE3) {
             ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_qp_index, qp_idx);
@@ -2246,7 +2316,9 @@ ACLSHMEM_DEVICE void aclshmemx_udma_qp_put_signal_nbi(
             aclshmemx_udma_qp_put_signal_nbi<T, CONFIG>(dst, src, elem_size, sig_addr, signal, pe, qp_idx);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "QP-specific UDMA APIs require Ascend950 direct mode\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_qp_put_signal_nbi (mte3): QP-specific UDMA APIs require Ascend950 direct mode\n");
     }
 }
 
@@ -2306,7 +2378,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_atomic_add(__gm__ T* dst, T value, int32_t p
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         if constexpr (!aclshmemi_udma_check_atomic_len<T, aclshmemi_udma_opcode_t::UDMA_OPCODE_FAA>()) {
             ACLSHMEM_DEBUG_FUNC(
-                aclshmemi_kernel_abort, "Atomic size %u is not supported for UDMA atomic add\n", sizeof(T));
+                aclshmemi_kernel_abort,
+                "Atomic size %u is not supported for UDMA atomic add, supported sizes are 4 and 8 bytes\n", sizeof(T));
         }
         aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE> atomic_params{
             .value = value, .cond = 0};
@@ -2322,7 +2395,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_atomic_add(__gm__ T* dst, T value, int32_t p
                 reinterpret_cast<__gm__ uint8_t*>(dst), nullptr, pe, 0, sizeof(T), atomic_params);
         }
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_atomic_add: UDMA is supported only on Ascend950 or later\n");
     }
 }
 
@@ -2333,7 +2407,9 @@ ACLSHMEM_DEVICE T aclshmemx_udma_atomic_fetch_add(__gm__ T* dst, T value, int32_
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         if constexpr (!aclshmemi_udma_check_atomic_len<T, aclshmemi_udma_opcode_t::UDMA_OPCODE_FAA>()) {
             ACLSHMEM_DEBUG_FUNC(
-                aclshmemi_kernel_abort, "Atomic size %u is not supported for UDMA atomic fetch add\n", sizeof(T));
+                aclshmemi_kernel_abort,
+                "Atomic size %u is not supported for UDMA atomic fetch add, supported sizes are 4 and 8 bytes\n",
+                sizeof(T));
         }
 
         aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE> atomic_params{
@@ -2344,7 +2420,8 @@ ACLSHMEM_DEVICE T aclshmemx_udma_atomic_fetch_add(__gm__ T* dst, T value, int32_
         aclshmemx_udma_quiet(pe);
         return aclshmemi_udma_get_atomic_fetch_data<T>(pe, 0);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort, "aclshmemx_udma_atomic_fetch_add: UDMA is supported only on Ascend950 or later\n");
         return 0;
     }
 }
@@ -2356,7 +2433,9 @@ ACLSHMEM_DEVICE T aclshmemx_udma_atomic_compare_swap(__gm__ T* dst, T cond, T va
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         if constexpr (!aclshmemi_udma_check_atomic_len<T, aclshmemi_udma_opcode_t::UDMA_OP_CAS>()) {
             ACLSHMEM_DEBUG_FUNC(
-                aclshmemi_kernel_abort, "Atomic size %u is not supported for UDMA atomic compare swap\n", sizeof(T));
+                aclshmemi_kernel_abort,
+                "Atomic size %u is not supported for UDMA atomic compare swap, supported sizes are 4 and 8 bytes\n",
+                sizeof(T));
         }
         aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE> cas_params{
             .value = value, .cond = cond};
@@ -2365,7 +2444,9 @@ ACLSHMEM_DEVICE T aclshmemx_udma_atomic_compare_swap(__gm__ T* dst, T cond, T va
         aclshmemx_udma_quiet(pe);
         return aclshmemi_udma_get_atomic_fetch_data<T>(pe, 0);
     } else {
-        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_abort,
+            "aclshmemx_udma_atomic_compare_swap: UDMA is supported only on Ascend950 or later\n");
         return 0;
     }
 }

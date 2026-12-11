@@ -532,14 +532,14 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
             ret = aclrtMemcpy(
                 one_path_local_mapping.address(), map_size, init_data, data_size, ACL_MEMCPY_HOST_TO_DEVICE);
             if (ret != ACL_SUCCESS) {
-                std::cerr << "aclrtMemcpy host to one_path local mapping failed, ret=" << ret << std::endl;
+                ERROR_LOG("aclrtMemcpy host to one_path local mapping failed, ret=%d", ret);
                 status = -1;
             }
             if (status == 0) {
                 ret = aclrtMemcpy(
                     multi_path_local_mapping.address(), map_size, init_data, data_size, ACL_MEMCPY_HOST_TO_DEVICE);
                 if (ret != ACL_SUCCESS) {
-                    std::cerr << "aclrtMemcpy host to multi_path local mapping failed, ret=" << ret << std::endl;
+                    ERROR_LOG("aclrtMemcpy host to multi_path local mapping failed, ret=%d", ret);
                     status = -1;
                 }
             }
@@ -548,17 +548,17 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
     if (init_data != nullptr) {
         aclError ret = aclrtFreeHost(init_data);
         if (ret != ACL_SUCCESS) {
-            std::cerr << "aclrtFreeHost init data failed, ret=" << ret << std::endl;
+            ERROR_LOG("aclrtFreeHost init data failed, ret=%d", ret);
         }
     }
 
     HandleExchangeInfo local_exchange{};
     if (status == 0 && export_fabric_handle(one_path_local_mapping.handle(), local_exchange.one_path_handle) != 0) {
-        std::cerr << "export one_path fabric handle failed" << std::endl;
+        ERROR_LOG("export one_path fabric handle failed");
         status = -1;
     }
     if (status == 0 && export_fabric_handle(multi_path_local_mapping.handle(), local_exchange.multi_path_handle) != 0) {
-        std::cerr << "export multi_path fabric handle failed" << std::endl;
+        ERROR_LOG("export multi_path fabric handle failed");
         status = -1;
     }
 
@@ -572,7 +572,7 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
 
     int peer_pe = get_peer_pe(pe_id, n_pes);
     if (status == 0 && all_exchange[peer_pe].status != 0) {
-        std::cerr << "PE " << pe_id << ": peer handles export failed: " << all_exchange[peer_pe].status << std::endl;
+        ERROR_LOG("PE %d: peer handles export failed: %d", pe_id, all_exchange[peer_pe].status);
         status = -1;
     }
 
@@ -593,7 +593,7 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
     if (status == 0) {
         aclError ret = aclrtMalloc(&result_buffer, data_size, ACL_MEM_MALLOC_HUGE_FIRST);
         if (ret != ACL_SUCCESS || result_buffer == nullptr) {
-            std::cerr << "aclrtMalloc failed, size=" << data_size << ", ret=" << ret << std::endl;
+            ERROR_LOG("aclrtMalloc failed, size=%zu, ret=%d", data_size, ret);
             status = -1;
         }
     }
@@ -602,7 +602,7 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
     if (status == 0) {
         aclError ret = aclrtMallocHost(reinterpret_cast<void**>(&result_host), data_size);
         if (ret != ACL_SUCCESS || result_host == nullptr) {
-            std::cerr << "aclrtMallocHost failed, size=" << data_size << ", ret=" << ret << std::endl;
+            ERROR_LOG("aclrtMallocHost failed, size=%zu, ret=%d", data_size, ret);
             status = -1;
         }
     }
@@ -623,7 +623,7 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
     } else {
         for (int idx = 0; idx < n_pes; ++idx) {
             if (all_status[idx] != 0) {
-                std::cerr << "PE " << pe_id << ": PE " << idx << " reported failure: " << all_status[idx] << std::endl;
+                ERROR_LOG("PE %d: PE %d reported failure: %d", pe_id, idx, all_status[idx]);
                 final_status = -1;
                 break;
             }
@@ -633,13 +633,13 @@ int test_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port
     if (result_host != nullptr) {
         aclError ret = aclrtFreeHost(result_host);
         if (ret != ACL_SUCCESS) {
-            std::cerr << "aclrtFreeHost failed, ret=" << ret << std::endl;
+            ERROR_LOG("aclrtFreeHost failed, ret=%d", ret);
         }
     }
     if (result_buffer != nullptr) {
         aclError ret = aclrtFree(result_buffer);
         if (ret != ACL_SUCCESS) {
-            std::cerr << "aclrtFree failed, ret=" << ret << std::endl;
+            ERROR_LOG("aclrtFree failed, ret=%d", ret);
         }
     }
     return final_status;
@@ -649,7 +649,7 @@ int run_one_multi_path(int n_pes, int pe_id, int device_id, const char* ip_port,
 {
     int status = init_acl_shmem(pe_id, n_pes, device_id, map_size, ip_port);
     if (status != ACLSHMEM_SUCCESS) {
-        std::cerr << "init_acl_shmem failed, ret=" << status << std::endl;
+        ERROR_LOG("init_acl_shmem failed, ret=%d", status);
         return status;
     }
 
@@ -682,33 +682,39 @@ int main(int argc, char* argv[])
         !parse_int(argv[4], g_npus) || !parse_int(argv[5], first_pe) || !parse_int(argv[6], first_npu) ||
         !parse_size_kb(argv[7], data_size) || n_pes < MIN_PE_COUNT || pe_id < 0 || pe_id >= n_pes || g_npus <= 0 ||
         g_npus > n_pes || first_pe < 0 || first_npu < 0 || first_pe > n_pes - g_npus) {
-        std::cerr << "Invalid arguments: require n_pes >= " << MIN_PE_COUNT
-                  << ", valid PE/NPU mapping, non-empty ipport, and size_kb > 0" << std::endl;
+        ERROR_LOG(
+            "Invalid arguments: n_pes=%s (require >= %d), pe_id=%s (require 0 <= pe_id < n_pes), ipport='%s' "
+            "(require non-empty), g_npus=%s (require 0 < g_npus <= n_pes), first_pe=%s "
+            "(require 0 <= first_pe <= n_pes - g_npus), first_npu=%s (require >= 0), size_kb=%s (require > 0)",
+            argv[1], MIN_PE_COUNT, argv[2], (ip_port == nullptr ? "" : ip_port), argv[4], argv[5], argv[6], argv[7]);
         return -1;
     }
 
     int local_pe = pe_id - first_pe;
     if (local_pe < 0 || local_pe >= g_npus) {
-        std::cerr << "Invalid local PE mapping, pe_id=" << pe_id << ", f_pe=" << first_pe << ", g_npus=" << g_npus
-                  << std::endl;
+        ERROR_LOG("Invalid local PE mapping, pe_id=%d, f_pe=%d, g_npus=%d", pe_id, first_pe, g_npus);
         return -1;
     }
     if (first_npu > std::numeric_limits<int>::max() - local_pe) {
-        std::cerr << "Invalid NPU mapping, f_npu=" << first_npu << ", local_pe=" << local_pe << std::endl;
+        ERROR_LOG("Invalid NPU mapping, f_npu=%d, local_pe=%d", first_npu, local_pe);
         return -1;
     }
     int device_id = local_pe + first_npu;
 
     size_t map_size = 0;
     if (!align_up(data_size, DEVICE_LARGE_PAGE_SIZE, map_size)) {
-        std::cerr << "Invalid data size for mapping: " << data_size << std::endl;
+        ERROR_LOG(
+            "Invalid data size for mapping: data_size=%zu, require align_up(data_size, DEVICE_LARGE_PAGE_SIZE=%zu) "
+            "to fit in size_t (max %zu)",
+            data_size, DEVICE_LARGE_PAGE_SIZE, std::numeric_limits<size_t>::max());
         return -1;
     }
 
-    std::cout << "PE " << pe_id << ": device=" << device_id << ", ipport=" << ip_port
-              << ", peer=" << get_peer_pe(pe_id, n_pes) << ", one_path_link_type=" << ONE_PATH_LINK_TYPE
-              << ", multi_path_link_type=" << MULTI_PATH_LINK_TYPE << ", data_size=" << data_size
-              << ", map_size=" << map_size << std::endl;
+    INFO_LOG(
+        "PE %d: device=%d, ipport=%s, peer=%d, one_path_link_type=%u, multi_path_link_type=%u, data_size=%zu, "
+        "map_size=%zu",
+        pe_id, device_id, ip_port, get_peer_pe(pe_id, n_pes), ONE_PATH_LINK_TYPE, MULTI_PATH_LINK_TYPE, data_size,
+        map_size);
 
     return run_one_multi_path(n_pes, pe_id, device_id, ip_port, data_size, map_size);
 }

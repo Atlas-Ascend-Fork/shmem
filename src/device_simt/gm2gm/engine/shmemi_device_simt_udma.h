@@ -209,7 +209,8 @@ __simt_callee__ inline void aclshmemi_simt_udma_debug_check_params(
     __gm__ aclshmemi_aiv_udma_info_t* udma_info, int pe, uint32_t qp_idx, uint64_t message_len)
 {
     if (qp_idx >= udma_info->qp_num) {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: qp_idx=%u out of range, qp_num=%u\n", qp_idx, udma_info->qp_num);
+        simt::aclshmemi_kernel_abort(
+            "SIMT UDMA: qp_idx=%u out of range, qp_num=%u (post_send path)\n", qp_idx, udma_info->qp_num);
     }
     __gm__ aclshmem_device_host_state_simt_t* state = simt::aclshmemi_get_state();
     if (pe < 0 || pe >= state->npes || pe == state->mype) {
@@ -256,7 +257,11 @@ __simt_callee__ inline void aclshmemi_simt_udma_debug_assert_remote_mr_addr(
 {
     if (local_ptr < heap_base || local_ptr - heap_base >= heap_size ||
         remote_mr_base > UINT64_MAX - (local_ptr - heap_base)) {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: invalid symmetric address for remote MR conversion\n");
+        simt::aclshmemi_kernel_abort(
+            "SIMT UDMA: invalid symmetric address for remote MR conversion, addr=0x%llx, "
+            "valid range [0x%llx, 0x%llx)\n",
+            static_cast<unsigned long long>(local_ptr), static_cast<unsigned long long>(heap_base),
+            static_cast<unsigned long long>(heap_base + heap_size));
     }
 }
 
@@ -285,7 +290,8 @@ __simt_callee__ inline void aclshmemi_simt_udma_debug_check_qp_index(
     __gm__ aclshmemi_aiv_udma_info_t* udma_info, uint32_t qp_idx)
 {
     if (qp_idx >= udma_info->qp_num) {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: qp_idx=%u out of range, qp_num=%u\n", qp_idx, udma_info->qp_num);
+        simt::aclshmemi_kernel_abort(
+            "SIMT UDMA: qp_idx=%u out of range, qp_num=%u (quiet path)\n", qp_idx, udma_info->qp_num);
     }
 }
 
@@ -776,9 +782,10 @@ __simt_callee__ inline void aclshmemi_simt_udma_post_send_coop(
     (void)qp_idx;
     (void)message_len;
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: QP-specific APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        simt::aclshmemi_kernel_abort(
+            "SIMT UDMA: aclshmemi_simt_udma_post_send_coop requires ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: QP-specific APIs require Ascend950 direct mode\n");
+        simt::aclshmemi_kernel_abort("SIMT UDMA: aclshmemi_simt_udma_post_send_coop requires Ascend950 direct mode\n");
     }
 }
 
@@ -787,9 +794,9 @@ __simt_callee__ inline void aclshmemi_simt_udma_quiet_impl(int pe, uint32_t qp_i
     (void)pe;
     (void)qp_idx;
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: QP-specific APIs require ACLSHMEM_RELAY_SUPPORT=OFF\n");
+        simt::aclshmemi_kernel_abort("SIMT UDMA: aclshmemi_simt_udma_quiet_impl requires ACLSHMEM_RELAY_SUPPORT=OFF\n");
     } else {
-        simt::aclshmemi_kernel_abort("SIMT UDMA: QP-specific APIs require Ascend950 direct mode\n");
+        simt::aclshmemi_kernel_abort("SIMT UDMA: aclshmemi_simt_udma_quiet_impl requires Ascend950 direct mode\n");
     }
 }
 

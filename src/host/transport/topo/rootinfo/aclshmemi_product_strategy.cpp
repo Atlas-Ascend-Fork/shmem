@@ -500,7 +500,9 @@ std::optional<aclshmemi_root_info_t> aclshmemi_server_product_t::get_root_info(i
         static_cast<uint64_t>(phy_id) +
         (spod.super_pod_type == ACLSHMEMI_TOPO_TYPE_SERVER_16FM ? static_cast<uint64_t>(spod.server_index) * 8 : 0);
     if (local_id > static_cast<uint64_t>(INT32_MAX)) {
-        SHM_LOG_ERROR("Rootinfo local_id overflow for phy_id=" << phy_id);
+        SHM_LOG_ERROR(
+            "Rootinfo local_id overflow for phy_id=" << phy_id << ", local_id=" << local_id
+                                                     << ", max allowed=" << INT32_MAX);
         return std::nullopt;
     }
     aclshmemi_rank_init(rank, phy_id, static_cast<int>(local_id));

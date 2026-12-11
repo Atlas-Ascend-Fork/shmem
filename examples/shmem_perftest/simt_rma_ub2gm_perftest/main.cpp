@@ -373,13 +373,11 @@ int32_t execute_test_loop(const Config& config, aclrtStream stream)
             ever_failed = ever_failed || (!mm.ok);
             if (!mm.ok) {
                 ERROR_LOG(
-                    "Data validation FAILED on PE %d (%s), op=%s, data_size=%d bits, threads=%d\n"
-                    "          test point: blocks=%d, transfer=2^%d=%d B/invocation, "
-                    "logical_segment=%d B, used_bytes=%zu, checked=%zu B/block\n"
-                    "          ub_buffer=%d elements, loops=%d (+%d warmup), frame_id=%d\n"
-                    "          first bad byte: block=%d, offset_in_block=%zu, absolute_offset=%zu, "
-                    "expected=%d, actual=%d\n"
-                    "          total mismatched bytes: %llu of %zu checked",
+                    "Data validation FAILED on PE %d (%s), op=%s, data_size=%d bits, threads=%d; "
+                    "test point: blocks=%d, transfer=2^%d=%d B/invocation, logical_segment=%d B, "
+                    "used_bytes=%zu, checked=%zu B/block; ub_buffer=%d elements, loops=%d (+%d warmup), "
+                    "frame_id=%d; first bad byte: block=%d, offset_in_block=%zu, absolute_offset=%zu, "
+                    "expected=%d, actual=%d; total mismatched bytes: %llu of %zu checked",
                     mype, (mype == ACTIVE_PE ? "ACTIVE" : "PASSIVE"), to_string(op_type).c_str(), DATA_SIZE,
                     THREAD_COUNT, block, exp, invp.per_invocation_bytes, invp.logical_segment_bytes, used_bytes,
                     check_bytes, UB_BUFFER_SIZE, config.loop_count, WARMUP_LOOPS, frame_id, mm.block,

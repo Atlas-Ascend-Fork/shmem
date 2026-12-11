@@ -87,7 +87,7 @@ int init_acl_shmem(
     }
     status = aclshmemx_enable_exception_report(nullptr, ACLSHMEMX_EXCEPTION_REPORT_DEBUG);
     if (status == ACLSHMEM_NOT_SUPPORTED) {
-        std::cout << "runtime exception report is not supported, skip enabling" << std::endl;
+        WARN_LOG("runtime exception report is not supported, skip enabling");
         status = ACLSHMEM_SUCCESS;
     }
     if (status != ACLSHMEM_SUCCESS) {
@@ -130,7 +130,7 @@ bool validate_result(uint8_t* ptr, int n_pes, uint32_t trans_size)
     for (int i = 0; i < n_pes; i++) {
         for (int j = 0; j < block_size; j++) {
             if (y_host[trans_size * i + trans_size / block_size * j] != num10 + i) {
-                std::cout << y_host[trans_size * i + trans_size / block_size * j] << " != " << num10 + i << std::endl;
+                ERROR_LOG("%d != %d", y_host[trans_size * i + trans_size / block_size * j], num10 + i);
                 success = false;
             }
         }
@@ -174,7 +174,7 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size)
 #if defined(ENABLE_ASCENDC_DUMP)
     (void)aclrtMalloc((void**)&dump, DEBUG_DUMP_SIZE, ACL_MEM_MALLOC_HUGE_FIRST);
     if (dump == nullptr) {
-        std::cout << "dump workspace is nullptr" << std::endl;
+        ERROR_LOG("dump workspace is nullptr");
         return -1;
     }
 #endif
@@ -183,7 +183,7 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size)
     status |= aclrtSynchronizeStream(stream);
     const int report_status = aclshmemx_report_exception();
     if (report_status != ACLSHMEM_SUCCESS) {
-        std::cout << "aclshmemx_report_exception failed, status=" << report_status << std::endl;
+        ERROR_LOG("aclshmemx_report_exception failed, status=%d", report_status);
     }
     status |= report_status;
 #if defined(ENABLE_ASCENDC_DUMP)
@@ -191,9 +191,9 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size)
 #endif
 
     if (validate_result(ptr, n_pes, trans_size)) {
-        std::cout << "check transport result success, pe=" << pe_id << std::endl;
+        INFO_LOG("check transport result success, pe=%d", pe_id);
     } else {
-        std::cout << "check transport result failed, pe=" << pe_id << std::endl;
+        ERROR_LOG("check transport result failed, pe=%d", pe_id);
         if (status == 0) {
             status = -1;
         }
@@ -229,7 +229,7 @@ int test_aclshmem_udma_put_signal(int pe_id, int n_pes, uint64_t local_mem_size)
 #if defined(ENABLE_ASCENDC_DUMP)
     (void)aclrtMalloc((void**)&dump, DEBUG_DUMP_SIZE, ACL_MEM_MALLOC_HUGE_FIRST);
     if (dump == nullptr) {
-        std::cout << "dump workspace is nullptr" << std::endl;
+        ERROR_LOG("dump workspace is nullptr");
         return -1;
     }
 #endif
@@ -243,14 +243,14 @@ int test_aclshmem_udma_put_signal(int pe_id, int n_pes, uint64_t local_mem_size)
     status |= aclrtSynchronizeStream(stream);
     const int report_status = aclshmemx_report_exception();
     if (report_status != ACLSHMEM_SUCCESS) {
-        std::cout << "aclshmemx_report_exception failed, status=" << report_status << std::endl;
+        ERROR_LOG("aclshmemx_report_exception failed, status=%d", report_status);
     }
     status |= report_status;
 
     if (validate_result(ptr, n_pes, trans_size)) {
-        std::cout << "check udma put signal result success, pe=" << pe_id << std::endl;
+        INFO_LOG("check udma put signal result success, pe=%d", pe_id);
     } else {
-        std::cout << "check udma put signal result failed, pe=" << pe_id << std::endl;
+        ERROR_LOG("check udma put signal result failed, pe=%d", pe_id);
         if (status == 0) {
             status = -1;
         }
@@ -263,10 +263,10 @@ int test_aclshmem_udma_put_signal(int pe_id, int n_pes, uint64_t local_mem_size)
     status |= aclrtMemcpy(
         signal_values.data(), n_pes * sizeof(uint64_t), sig_addr, n_pes * sizeof(uint64_t), ACL_MEMCPY_DEVICE_TO_HOST);
 
-    std::cout << "Signal values received on pe=" << pe_id << ":" << std::endl;
+    INFO_LOG("Signal values received on pe=%d:", pe_id);
     bool all_signals_set = true;
     for (int i = 0; i < n_pes; i++) {
-        std::cout << "  PE " << i << ": " << signal_values[i] << std::endl;
+        INFO_LOG("  PE %d: %llu", i, (unsigned long long)signal_values[i]);
         if (i == pe_id) {
             continue;
         }
@@ -277,10 +277,10 @@ int test_aclshmem_udma_put_signal(int pe_id, int n_pes, uint64_t local_mem_size)
 
     // Check if all signals are set
     if (!all_signals_set) {
-        std::cout << "[ERROR]: Some signals not equal " << signal << ", may not have been set properly" << std::endl;
+        ERROR_LOG("Some signals not equal %llu, may not have been set properly", (unsigned long long)signal);
         return -1;
     } else {
-        std::cout << "All signals are set successfully" << std::endl;
+        INFO_LOG("All signals are set successfully");
     }
 
     // Free dump workspace
@@ -323,9 +323,9 @@ int main(int argc, char* argv[])
     }
 
     if (status != 0) {
-        std::cout << "[FAILED] demo run failed in pe " << pe_id << ", status=" << status << std::endl;
+        ERROR_LOG("demo run failed in pe %d, status=%d", pe_id, status);
     } else {
-        std::cout << "[SUCCESS] demo run success in pe " << pe_id << std::endl;
+        INFO_LOG("demo run success in pe %d", pe_id);
     }
     return status;
 }

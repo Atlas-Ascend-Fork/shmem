@@ -486,7 +486,9 @@ static std::optional<std::string> resolve_xml_tags(
     bool hca_names)
 {
     if (phy_id < 0 || phy_id >= ACLSHMEMI_MAX_NPU_COUNT) {
-        SHM_LOG_DEBUG("Invalid physical NPU id for virtual topology, phy_id=" << phy_id);
+        SHM_LOG_ERROR(
+            "Invalid physical NPU id for virtual topology, phy_id=" << phy_id << ", expected range [0, "
+                                                                    << ACLSHMEMI_MAX_NPU_COUNT << ")");
         return std::nullopt;
     }
     auto visible_phy_ids = aclshmemi_hal_t::instance().get_visible_phy_ids();

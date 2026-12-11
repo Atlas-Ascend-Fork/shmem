@@ -402,7 +402,9 @@ std::optional<int> aclshmemi_hal_t::get_npu_count() { return dcmi_.get_npu_count
 std::optional<std::string> aclshmemi_hal_t::get_server_id(int phy_id)
 {
     if (phy_id < 0) {
-        SHM_LOG_ERROR("Invalid physical device ID for server identity: " << phy_id);
+        SHM_LOG_ERROR(
+            "Invalid physical device ID for server identity: " << phy_id << ", expected range [0, "
+                                                               << ACLSHMEMI_MAX_NPU_COUNT << ")");
         return std::nullopt;
     }
     auto& dcmi = dcmi_;

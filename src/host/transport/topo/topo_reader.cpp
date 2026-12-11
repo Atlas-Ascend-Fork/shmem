@@ -835,7 +835,8 @@ bool EidConverter::FromPlainEid(
     if (addr.is_array()) {
         if (addr.size() != raw.size()) {
             ReportRootInfoParseError(
-                diagnostic, "Rootinfo ", AddrTypeName(addrType), " addr array size is invalid: ", addr.size());
+                diagnostic, "Rootinfo ", AddrTypeName(addrType), " addr array size is invalid: actual ", addr.size(),
+                ", expected ", raw.size());
             return false;
         }
         for (size_t i = 0; i < raw.size(); ++i) {
@@ -846,7 +847,7 @@ bool EidConverter::FromPlainEid(
             auto value = addr[i].get<int32_t>();
             if (value < 0 || value > 0xff) {
                 ReportRootInfoParseError(
-                    diagnostic, "Rootinfo addr array value out of byte range at index ", i, ", value ", value);
+                    diagnostic, "Rootinfo addr array value out of byte range [0, 255] at index ", i, ", value ", value);
                 return false;
             }
             raw[i] = static_cast<uint8_t>(value);
@@ -881,7 +882,9 @@ bool EidConverter::FromPlainEid(
         normalized.insert(normalized.begin(), URMA_EID_HEX_SIZE - normalized.size(), '0');
     }
     if (normalized.size() != URMA_EID_HEX_SIZE) {
-        ReportRootInfoParseError(diagnostic, "Rootinfo addr hex length is invalid: ", normalized.size());
+        ReportRootInfoParseError(
+            diagnostic, "Rootinfo addr hex length is invalid: actual ", normalized.size(), ", expected ",
+            URMA_EID_HEX_SIZE);
         return false;
     }
 
@@ -1415,7 +1418,9 @@ bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route, bool& 
 {
     hasMeshTopoEdge = false;
     if (myRank_ >= rankIdxToSyncEndpoint_.size() || targetRank >= rankIdxToSyncEndpoint_.size()) {
-        SHM_LOG_ERROR("Mesh1D route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank);
+        SHM_LOG_ERROR(
+            "Mesh1D route failed, rank out of range in endpoint array, myRank "
+            << myRank_ << ", targetRank " << targetRank << ", totalRank " << rankIdxToSyncEndpoint_.size());
         return false;
     }
 
@@ -1433,7 +1438,9 @@ bool TopoQuerier::GetEidRouteMesh1D(uint32_t targetRank, EidRoute& route, bool& 
     }
 
     if (myRank_ >= rankToLocalId_.size() || targetRank >= rankToLocalId_.size()) {
-        SHM_LOG_ERROR("Mesh1D route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank);
+        SHM_LOG_ERROR(
+            "Mesh1D route failed, rank out of range in localId array, myRank "
+            << myRank_ << ", targetRank " << targetRank << ", totalRank " << rankToLocalId_.size());
         return false;
     }
     const uint32_t myLocalId = rankToLocalId_[myRank_];
@@ -1527,7 +1534,9 @@ Result TopoQuerier::ResolveEidRoutes(
         !std::is_sorted(selected.begin(), selected.end()) ||
         std::adjacent_find(selected.begin(), selected.end()) != selected.end() ||
         (!netLayerPolicy_.empty() && netLayerPolicy_.rbegin()->first >= routeCount)) {
-        SHM_LOG_ERROR("Invalid QP count, selected indices or policy range for target rank " << targetRank);
+        SHM_LOG_ERROR(
+            "Invalid QP count, selected indices or policy range for target rank " << targetRank << ", count "
+                                                                                  << routeCount);
         return ACLSHMEM_INVALID_VALUE;
     }
 
@@ -1536,11 +1545,15 @@ Result TopoQuerier::ResolveEidRoutes(
     const bool hasMesh = GetEidRouteMesh1D(targetRank, meshRoute, hasMeshTopoEdge);
 
     if (myRank_ >= rankIdxToSyncEndpoint_.size() || targetRank >= rankIdxToSyncEndpoint_.size()) {
-        SHM_LOG_ERROR("Clos route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank);
+        SHM_LOG_ERROR(
+            "Clos route failed, rank out of range, myRank " << myRank_ << ", targetRank " << targetRank
+                                                            << ", totalRank " << rankIdxToSyncEndpoint_.size());
         return ACLSHMEM_INVALID_VALUE;
     }
     if (myRank_ >= rankToLocalId_.size() || targetRank >= rankToLocalId_.size()) {
-        SHM_LOG_ERROR("Clos route failed, local id out of range, myRank " << myRank_ << ", targetRank " << targetRank);
+        SHM_LOG_ERROR(
+            "Clos route failed, local id out of range, myRank " << myRank_ << ", targetRank " << targetRank
+                                                                << ", totalRank " << rankToLocalId_.size());
         return ACLSHMEM_INVALID_VALUE;
     }
     const auto candidates = BuildClosRouteCandidates(

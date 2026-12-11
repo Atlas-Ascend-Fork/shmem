@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iomanip>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -352,7 +353,8 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
             }
             const uint32_t qp_num = options.udmaQpConfig.qpNum;
             if (qp_num == 0 || qp_num > ACLSHMEM_MAX_QP_NUM) {
-                SHM_LOG_ERROR("Invalid UDMA QP count: " << qp_num);
+                SHM_LOG_ERROR(
+                    "Invalid UDMA QP count: " << qp_num << ", valid range = [1, " << ACLSHMEM_MAX_QP_NUM << "]");
                 return ACLSHMEM_INVALID_VALUE;
             }
             if constexpr (ACLSHMEM_UDMA_RELAY_ENABLED) {
@@ -696,8 +698,10 @@ Result UdmaTransportManager::ReadChannelContexts(
         if (slot >= slot_count || dst_pe >= rank_count_ || dst_pe == rank_id_ || qp_idx >= qp_num_ ||
             channel_ptrs[idx] == 0) {
             SHM_LOG_ERROR(
-                "Invalid hcomm channel entity for slot " << slot << " qp_idx " << qp_idx << " dst_pe " << dst_pe
-                                                         << ", index = " << idx);
+                "Invalid hcomm channel entity for slot "
+                << slot << " (valid range [0, " << slot_count << ")), qp_idx " << qp_idx << " (valid range [0, "
+                << qp_num_ << ")), dst_pe " << dst_pe << " (valid range [0, " << rank_count_ << ") and != " << rank_id_
+                << "), index = " << idx);
             return ACLSHMEM_INVALID_PARAM;
         }
 
@@ -2027,7 +2031,7 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
                 ACLSHMEM_DL_FUNC_FAILED);
 
             if (!TopoReader::ParseRootInfo(phy_id, root_info)) {
-                SHM_LOG_ERROR("Failed to parse the rootinfo file.");
+                SHM_LOG_ERROR("Failed to load rootinfo for UDMA transport initialization, phy_id = " << phy_id);
                 return ACLSHMEM_INNER_ERROR;
             }
             phy_id_ = static_cast<uint32_t>(phy_id);
@@ -2060,7 +2064,9 @@ Result UdmaTransportManager::PrepareOpenDevice(uint32_t device_id, uint32_t rank
     const auto max_eid_count_it = std::max_element(eid_count_list.begin(), eid_count_list.end());
     const uint32_t max_eid_count = (max_eid_count_it == eid_count_list.end()) ? 0 : *max_eid_count_it;
     if (max_eid_count == 0) {
-        SHM_LOG_ERROR("Invalid eidSlotCount resolved from rootinfo rank_addr_list.");
+        SHM_LOG_ERROR(
+            "Invalid eidSlotCount resolved from rootinfo rank_addr_list, eidSlotCount = "
+            << max_eid_count << ", expected eidSlotCount >= 1");
         return ACLSHMEM_INNER_ERROR;
     }
 
@@ -2254,9 +2260,18 @@ bool UdmaTransportManager::CreateEndpoint(
             return false;
         }
         if (memcmp(desc_it->second.commAddr.eid, target_eid_raw.data(), target_eid_raw.size()) != 0) {
+            std::ostringstream existing_eid_hex;
+            std::ostringstream target_eid_hex;
+            existing_eid_hex << std::hex << std::setfill('0');
+            target_eid_hex << std::hex << std::setfill('0');
+            for (size_t i = 0; i < target_eid_raw.size(); ++i) {
+                existing_eid_hex << std::setw(2) << static_cast<uint32_t>(desc_it->second.commAddr.eid[i]);
+                target_eid_hex << std::setw(2) << static_cast<uint32_t>(target_eid_raw[i]);
+            }
             SHM_LOG_ERROR(
-                "Endpoint EID index reused with different EID data, eidIndex = " << eid_index
-                                                                                 << ", qpSlot = " << qp_slot);
+                "Endpoint EID index reused with different EID data, eidIndex = "
+                << eid_index << ", qpSlot = " << qp_slot << ", existing eid = 0x" << existing_eid_hex.str()
+                << ", target eid = 0x" << target_eid_hex.str());
             return false;
         }
         return true;

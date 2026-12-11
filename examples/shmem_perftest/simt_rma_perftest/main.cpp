@@ -400,13 +400,11 @@ int32_t execute_test_loop(const Config& config, aclrtStream stream)
             DataMismatch mm = pdpv.check_data(host_mem, invp.logical_segment_bytes, block, invp.logical_segment_bytes);
             if (!mm.ok) {
                 ERROR_LOG(
-                    "Data validation FAILED on PE %d (%s), op=%s, vf=%s, data_size=%d bits, threads=%d\n"
-                    "          test point: blocks=%d, transfer=2^%d=%d B/invocation, "
-                    "logical_segment=%d B, used_bytes=%zu, ub_size=%d KB\n"
-                    "          loops=%d (+%d warmup), frame_id=%d\n"
-                    "          first bad byte: block=%d, offset_in_block=%zu, absolute_offset=%zu, "
-                    "expected=%d, actual=%d\n"
-                    "          total mismatched bytes: %llu of %zu checked",
+                    "Data validation FAILED on PE %d (%s), op=%s, vf=%s, data_size=%d bits, threads=%d; "
+                    "test point: blocks=%d, transfer=2^%d=%d B/invocation, logical_segment=%d B, "
+                    "used_bytes=%zu, ub_size=%d KB; loops=%d (+%d warmup), frame_id=%d; first bad byte: "
+                    "block=%d, offset_in_block=%zu, absolute_offset=%zu, expected=%d, actual=%d; "
+                    "total mismatched bytes: %llu of %zu checked",
                     mype, (mype == ACTIVE_PE ? "ACTIVE" : "PASSIVE"), to_string(OP_TYPE).c_str(),
                     to_string(VF_TYPE).c_str(), DATA_SIZE, THREAD_COUNT, block, exp, invp.per_invocation_bytes,
                     invp.logical_segment_bytes, used_bytes, config.ub_size, config.loop_count, WARMUP_LOOPS, frame_id,

@@ -13,20 +13,24 @@
 #define SHMEMI_KERNEL_DEBUG_H
 
 #if defined(ASCENDC_DEBUG) && defined(ASCENDC_DUMP) && (ASCENDC_DUMP == 1) && defined(DEBUG_MODE)
-#define ACLSHMEM_DEBUG_FUNC(func, ...) do { func(__VA_ARGS__); } while(0)
+#define ACLSHMEM_DEBUG_ENABLED 1
+#define ACLSHMEM_DEBUG_FUNC(func, ...) \
+    do {                               \
+        func(__VA_ARGS__);             \
+    } while (0)
 #else
+#define ACLSHMEM_DEBUG_ENABLED 0
 #define ACLSHMEM_DEBUG_FUNC(func, ...) ((void)0)
 #endif
 
-
-template<class... Args>
+template <class... Args>
 ACLSHMEM_DEVICE void aclshmemi_kernel_abort(__gm__ const char* fmt, Args&&... args)
 {
     AscendC::printf(fmt, args...);
     trap();
 }
 
-template<class... Args>
+template <class... Args>
 ACLSHMEM_DEVICE void aclshmemi_kernel_printf(__gm__ const char* fmt, Args&&... args)
 {
     AscendC::printf(fmt, args...);

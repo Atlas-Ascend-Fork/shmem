@@ -22,6 +22,7 @@
 // For ACLSHMEM_CYCLE_PROF_MAX_BLOCK: the per-PE profiling buffer holds this many
 // per-core slots, which bounds the usable core count (see validate_config).
 #include "host_device/shmem_common_types.h"
+#include "utils.h"
 
 enum class OpType { Get, Put };
 
@@ -285,12 +286,12 @@ inline std::optional<Config> parse_args(int argc, char* argv[])
             }
         }
     } catch (const std::exception& e) {
-        std::cerr << "Error parsing arguments: " << e.what() << "\n";
+        ERROR_LOG("Error parsing arguments: %s", e.what());
         return std::nullopt;
     }
 
     if (!pe_id_provided) {
-        std::cerr << "Error: --pe-id is required.\n";
+        ERROR_LOG("Error: --pe-id is required.");
         return std::nullopt;
     }
 

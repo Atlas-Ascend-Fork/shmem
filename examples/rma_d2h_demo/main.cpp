@@ -64,11 +64,11 @@ int test_aclshmem_rma_scalar_8p(int my_pe, int n_pes)
     int32_t* input_host;
     int32_t* output_host;
     ACL_CHECK_WITH_RET(
-        aclrtMallocHost(reinterpret_cast<void**>(&input_host), sizeof(int)), ERROR_LOG("aclrtMallocHost failed"),
-        return -1);
+        aclrtMallocHost(reinterpret_cast<void**>(&input_host), sizeof(int)),
+        ERROR_LOG("aclrtMallocHost for input_host failed"), return -1);
     ACL_CHECK_WITH_RET(
-        aclrtMallocHost(reinterpret_cast<void**>(&output_host), sizeof(int)), ERROR_LOG("aclrtMallocHost failed"),
-        return -1);
+        aclrtMallocHost(reinterpret_cast<void**>(&output_host), sizeof(int)),
+        ERROR_LOG("aclrtMallocHost for output_host failed"), return -1);
     *input_host = 0;
     *output_host = my_pe;
 
@@ -85,10 +85,10 @@ int test_aclshmem_rma_scalar_8p(int my_pe, int n_pes)
         return -1);
     ACL_CHECK_WITH_RET(
         aclrtMemcpy(input, sizeof(int), input_host, sizeof(int), ACL_MEMCPY_HOST_TO_DEVICE),
-        ERROR_LOG("aclrtMemcpy failed"), return -1);
+        ERROR_LOG("aclrtMemcpy H2D input failed"), return -1);
     ACL_CHECK_WITH_RET(
         aclrtMemcpy(output, sizeof(int), output_host, sizeof(int), ACL_MEMCPY_HOST_TO_DEVICE),
-        ERROR_LOG("aclrtMemcpy failed"), return -1);
+        ERROR_LOG("aclrtMemcpy H2D output failed"), return -1);
 
     aclshmem_barrier_all();
     run_demo_scalar(1, stream, (int*)input, (int*)output);
@@ -98,10 +98,10 @@ int test_aclshmem_rma_scalar_8p(int my_pe, int n_pes)
 
     ACL_CHECK_WITH_RET(
         aclrtMemcpy(input_host, sizeof(int), input, sizeof(int), ACL_MEMCPY_DEVICE_TO_HOST),
-        ERROR_LOG("aclrtMemcpy failed"), return -1);
+        ERROR_LOG("aclrtMemcpy D2H input failed"), return -1);
     ACL_CHECK_WITH_RET(
         aclrtMemcpy(output_host, sizeof(int), output, sizeof(int), ACL_MEMCPY_DEVICE_TO_HOST),
-        ERROR_LOG("aclrtMemcpy failed"), return -1);
+        ERROR_LOG("aclrtMemcpy D2H output failed"), return -1);
 
     printf("%d: received message %d %d\n", my_pe, *input_host, *output_host);
     if (*output_host == ((my_pe + 1) % n_pes)) {
@@ -112,8 +112,8 @@ int test_aclshmem_rma_scalar_8p(int my_pe, int n_pes)
 
     aclshmemx_free(input, HOST_SIDE);
     aclshmem_finalize();
-    ACL_CHECK_WITH_RET(aclrtFreeHost(input_host), ERROR_LOG("aclrtFreeHost failed"), return -1);
-    ACL_CHECK_WITH_RET(aclrtFreeHost(output_host), ERROR_LOG("aclrtFreeHost failed"), return -1);
+    ACL_CHECK_WITH_RET(aclrtFreeHost(input_host), ERROR_LOG("aclrtFreeHost input_host failed"), return -1);
+    ACL_CHECK_WITH_RET(aclrtFreeHost(output_host), ERROR_LOG("aclrtFreeHost output_host failed"), return -1);
     ACL_CHECK_WITH_RET(aclrtDestroyStream(stream), ERROR_LOG("aclrtDestroyStream failed"), return -1);
     ACL_CHECK_WITH_RET(aclrtResetDevice(my_pe), ERROR_LOG("aclrtResetDevice failed"), return -1);
     ACL_CHECK_WITH_RET(aclFinalize(), ERROR_LOG("aclFinalize failed"), return -1);

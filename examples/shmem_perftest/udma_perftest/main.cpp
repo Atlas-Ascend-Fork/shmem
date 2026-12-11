@@ -114,7 +114,7 @@ int test_udma_perf_test_impl(
     if (test_mode == perftest::TEST_MODE_UDMA_PUT_SIGNAL) {
         sig_ptr = aclshmem_malloc(n_pes * sizeof(uint64_t));
         if (sig_ptr == nullptr) {
-            std::cerr << "[ERROR] [" << kFunc << "] aclshmem_malloc failed for signal words" << std::endl;
+            ERROR_LOG("[%s] aclshmem_malloc failed for signal words", kFunc);
             ret = -1;
             goto cleanup;
         }
@@ -128,7 +128,7 @@ int test_udma_perf_test_impl(
     if (metric == perftest::PERF_METRIC_LAT) {
         timing_ptr = aclshmem_malloc(sizeof(int64_t) * LAT_IFACE_COUNT);
         if (timing_ptr == nullptr) {
-            std::cerr << "[ERROR] [" << kFunc << "] aclshmem_malloc failed for timing slots" << std::endl;
+            ERROR_LOG("[%s] aclshmem_malloc failed for timing slots", kFunc);
             ret = -1;
             goto cleanup;
         }
@@ -142,13 +142,15 @@ int test_udma_perf_test_impl(
     for (int exponent = min_exponent; exponent <= max_exponent; exponent++) {
         const uint64_t datasize = 1ULL << exponent;
         const uint64_t total_datasize = datasize * static_cast<uint64_t>(qp_count);
-        std::cout << "pe: " << pe_id << " size(per QP): " << datasize << "B, total: " << total_datasize
-                  << "B frame_id: " << frame_id << std::endl;
+        INFO_LOG(
+            "pe: %d size(per QP): %lluB, total: %lluB frame_id: %d", pe_id, (unsigned long long)datasize,
+            (unsigned long long)total_datasize, frame_id);
 
         const uint64_t elements_per_qp = datasize / sizeof(T);
         if (elements_per_qp == 0 || elements_per_qp > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-            std::cerr << "WARN: skip size " << datasize << "B per QP: element count " << elements_per_qp
-                      << " is outside kernel int range" << std::endl;
+            WARN_LOG(
+                "skip size %lluB per QP: element count %llu is outside kernel int range", (unsigned long long)datasize,
+                (unsigned long long)elements_per_qp);
             continue;
         }
         const int elements = static_cast<int>(elements_per_qp);
@@ -157,7 +159,7 @@ int test_udma_perf_test_impl(
         dst_ptr = aclshmem_malloc(total_datasize);
         src_ptr = aclshmem_malloc(total_datasize);
         if (dst_ptr == nullptr || src_ptr == nullptr) {
-            std::cerr << "[ERROR] [" << kFunc << "] aclshmem_malloc failed, size=" << total_datasize << std::endl;
+            ERROR_LOG("[%s] aclshmem_malloc failed, size=%llu", kFunc, (unsigned long long)total_datasize);
             ret = -1;
             goto cleanup;
         }
@@ -187,8 +189,9 @@ int test_udma_perf_test_impl(
                                   const char* expected_label) -> bool {
             for (size_t i = 0; i < count; i++) {
                 if (values[i] != expected) {
-                    std::cout << "  [ERROR] Mismatch at index " << i << ": " << value_label << "=" << (double)values[i]
-                              << ", " << expected_label << "=" << (double)expected << std::endl;
+                    ERROR_LOG(
+                        "Mismatch at index %zu: %s=%f, %s=%f", i, value_label, (double)values[i], expected_label,
+                        (double)expected);
                     return false;
                 }
             }
@@ -209,7 +212,7 @@ int test_udma_perf_test_impl(
         if (test_mode == perftest::TEST_MODE_UDMA_PUT || is_put_signal) {
             const char* verification_desc =
                 is_put_signal ? "put_signal: checking data + signal..." : "put: checking...";
-            std::cout << "\n[Verification] " << verification_desc << std::endl;
+            INFO_LOG("[Verification] %s", verification_desc);
             // Unilateral put is issued only by prof_pe and targets its next PE. All
             // other PEs retain their locally initialized destination buffer.
             const int target_pe = (prof_pe + 1) % n_pes;
@@ -229,13 +232,14 @@ int test_udma_perf_test_impl(
                         signal_base + static_cast<uint64_t>(perftest::PERFTEST_WARMUP_ITERS + loop_count - 1) :
                         0;
                 if (sig_init[prof_pe] != expected_sig) {
-                    std::cout << "  [ERROR] signal slot[" << prof_pe << "]=" << sig_init[prof_pe]
-                              << ", expected=" << expected_sig << std::endl;
+                    ERROR_LOG(
+                        "signal slot[%d]=%llu, expected=%llu", prof_pe, (unsigned long long)sig_init[prof_pe],
+                        (unsigned long long)expected_sig);
                     verify_success = false;
                 }
             }
         } else if (test_mode == perftest::TEST_MODE_UDMA_GET) {
-            std::cout << "\n[Verification] get: checking..." << std::endl;
+            INFO_LOG("[Verification] get: checking...");
             if (pe_id == prof_pe) {
                 T expected_val = static_cast<T>(peer_pe + 10);
                 if (!compare_values(dst_host.data(), expected_val, total_elements, "dst", "expected")) {
@@ -243,7 +247,7 @@ int test_udma_perf_test_impl(
                 }
             }
         } else if (test_mode == perftest::TEST_MODE_UDMA_BI_PUT) {
-            std::cout << "\n[Verification] bi_put: checking..." << std::endl;
+            INFO_LOG("[Verification] bi_put: checking...");
             // Each PE writes to its next PE, so this PE receives data from its
             // previous PE in the ring.
             const int sender_pe = (pe_id - 1 + n_pes) % n_pes;
@@ -252,7 +256,7 @@ int test_udma_perf_test_impl(
                 verify_success = false;
             }
         } else if (test_mode == perftest::TEST_MODE_UDMA_BI_GET) {
-            std::cout << "\n[Verification] bi_get: checking..." << std::endl;
+            INFO_LOG("[Verification] bi_get: checking...");
             T expected_val = static_cast<T>(peer_pe + 10);
             if (!compare_values(dst_host.data(), expected_val, total_elements, "dst", "expected")) {
                 verify_success = false;
@@ -260,9 +264,9 @@ int test_udma_perf_test_impl(
         }
 
         if (verify_success) {
-            std::cout << "[Verification] SUCCESS" << std::endl;
+            INFO_LOG("[Verification] SUCCESS");
         } else {
-            std::cout << "[Verification] FAILED" << std::endl;
+            ERROR_LOG("[Verification] FAILED");
             if (ret == 0) {
                 ret = ACLSHMEM_INVALID_VALUE;
             }
@@ -313,7 +317,7 @@ int test_udma_perf_test_impl(
 
         frame_id++;
         if (frame_id >= ACLSHMEM_CYCLE_PROF_FRAME_CNT) {
-            std::cerr << "warning: frame_id reached limit " << ACLSHMEM_CYCLE_PROF_FRAME_CNT << std::endl;
+            WARN_LOG("frame_id reached limit %d", ACLSHMEM_CYCLE_PROF_FRAME_CNT);
             break;
         }
     }
@@ -345,7 +349,7 @@ cleanup:
         PERFTEST_CHECK_CLEANUP(aclFinalize(), ret);
     }
     if (ret == 0 && executed_points == 0) {
-        std::cerr << "Error: no data size in the exponent range is valid for dtype size and kernel limits" << std::endl;
+        ERROR_LOG("Error: no data size in the exponent range is valid for dtype size and kernel limits");
         ret = 1;
     }
     return ret;
@@ -431,53 +435,53 @@ int main(int argc, char* argv[])
                     shared_jetty = std::atoi(optarg);
                 break;
             default:
-                std::cerr << "Unknown argument" << std::endl;
+                ERROR_LOG(
+                    "Unknown argument: %s", (optind > 0 && optind <= argc && argv[optind - 1] != nullptr) ?
+                                                argv[optind - 1] :
+                                                "(unknown option)");
                 return 1;
         }
     }
 
     if (strcmp(metric_str, "bw") != 0 && strcmp(metric_str, "lat") != 0) {
-        std::cerr << "Error: --metric must be 'bw' or 'lat' (got '" << metric_str << "')" << std::endl;
+        ERROR_LOG("Error: --metric must be 'bw' or 'lat' (got '%s')", metric_str);
         return 1;
     }
     perftest::perf_metric_t metric = get_perf_metric(metric_str);
     if (metric == perftest::PERF_METRIC_LAT && strcmp(test_type, "put") != 0) {
-        std::cerr << "Error: --metric lat is only supported with -t put (got '" << test_type << "')" << std::endl;
+        ERROR_LOG("Error: --metric lat is only supported with -t put (got '%s')", test_type);
         return 1;
     }
     if (metric == perftest::PERF_METRIC_LAT && qp_count > 1) {
-        std::cerr << "Error: --metric lat does not support multi-QP; use -b 1 (got qp_count=" << qp_count << ")"
-                  << std::endl;
+        ERROR_LOG("Error: --metric lat does not support multi-QP; use -b 1 (got qp_count=%d)", qp_count);
         return 1;
     }
 
     if (batch < 0) {
-        std::cerr << "Error: --batch must be >= 0 (got " << batch << ")" << std::endl;
+        ERROR_LOG("Error: --batch must be >= 0 (got %d)", batch);
         return 1;
     }
     if (shared_jetty != 0 && shared_jetty != 1) {
-        std::cerr << "Error: --shared-jetty must be 0 or 1 (got " << shared_jetty << ")" << std::endl;
+        ERROR_LOG("Error: --shared-jetty must be 0 or 1 (got %d)", shared_jetty);
         return 1;
     }
     g_shared_jetty = shared_jetty;
     if (qp_count < 1 || qp_count > static_cast<int>(ACLSHMEM_MAX_QP_NUM)) {
-        std::cerr << "Error: --block-size must be in [1, " << ACLSHMEM_MAX_QP_NUM << "] (got " << qp_count << ")"
-                  << std::endl;
+        ERROR_LOG("Error: --block-size must be in [1, %u] (got %d)", ACLSHMEM_MAX_QP_NUM, qp_count);
         return 1;
     }
     if (qp_count > 1 && (strcmp(test_type, "put_signal") == 0 || strcmp(test_type, "all") == 0)) {
-        std::cerr << "Error: UDMA multi-QP is supported for put/bi_put/get/bi_get only; put_signal remains single-QP"
-                  << std::endl;
+        ERROR_LOG("Error: UDMA multi-QP is supported for put/bi_put/get/bi_get only; put_signal remains single-QP");
         return 1;
     }
 #if defined(ACLSHMEM_RELAY_SUPPORT)
     if (qp_count > 1) {
-        std::cerr << "Error: UDMA multi-QP is unavailable when ACLSHMEM_RELAY_SUPPORT is enabled" << std::endl;
+        ERROR_LOG("Error: UDMA multi-QP is unavailable when ACLSHMEM_RELAY_SUPPORT is enabled");
         return 1;
     }
 #endif
     if (loop_count < 1) {
-        std::cerr << "Error: --loop-count must be >= 1 (got " << loop_count << ")" << std::endl;
+        ERROR_LOG("Error: --loop-count must be >= 1 (got %d)", loop_count);
         return 1;
     }
     if (metric == perftest::PERF_METRIC_BW && batch > 1 && strcmp(test_type, "put_signal") != 0) {
@@ -486,8 +490,11 @@ int main(int argc, char* argv[])
         const uint64_t effective_batch = static_cast<uint64_t>(batch > loop_count ? loop_count : batch);
         const uint64_t ub_bytes = ub_size_kib > 0 ? static_cast<uint64_t>(ub_size_kib) * 1024ULL : 0ULL;
         if (effective_batch >= UDMA_SQ_RING_DEPTH || effective_batch * UDMA_WQE_STAGING_BYTES > ub_bytes) {
-            std::cerr << "Error: --batch must fit UDMA aggregate limits: batch < " << UDMA_SQ_RING_DEPTH
-                      << " and batch * " << UDMA_WQE_STAGING_BYTES << " <= --ub-size * 1024" << std::endl;
+            ERROR_LOG(
+                "Error: --batch %llu exceeds UDMA aggregate limits (batch < %llu, batch * %llu <= --ub-size %llu "
+                "bytes)",
+                (unsigned long long)effective_batch, (unsigned long long)UDMA_SQ_RING_DEPTH,
+                (unsigned long long)UDMA_WQE_STAGING_BYTES, (unsigned long long)ub_bytes);
             return 1;
         }
     }
@@ -501,29 +508,28 @@ int main(int argc, char* argv[])
         }
         const uint64_t ub_bytes = ub_size_kib > 0 ? static_cast<uint64_t>(ub_size_kib) * 1024ULL : 0ULL;
         if (static_cast<uint64_t>(batch + 1) * 64ULL > ub_bytes) {
-            std::cerr << "Error: --batch " << batch << " window needs " << ((batch + 1) * 64)
-                      << "B UB staging (defer window + submit), exceeds --ub-size " << ub_size_kib << " KiB"
-                      << std::endl;
+            ERROR_LOG(
+                "Error: --batch %d window needs %dB UB staging (defer window + submit), exceeds --ub-size %d KiB",
+                batch, (batch + 1) * 64, ub_size_kib);
             return 1;
         }
     }
     if (min_exponent < 0 || min_exponent > max_exponent || max_exponent > 62) {
-        std::cerr << "Error: exponent range must satisfy 0 <= min <= max <= 62 (got " << min_exponent << "-"
-                  << max_exponent << ")" << std::endl;
+        ERROR_LOG("Error: exponent range must satisfy 0 <= min <= max <= 62 (got %d-%d)", min_exponent, max_exponent);
         return 1;
     }
-    std::cout << "[INFO] udma_perftest start, pe=" << (pe_id + f_pe) << ", t=" << test_type << ", d=" << fuc_data_type
-              << ", exp=" << min_exponent << "-" << max_exponent << ", loop=" << loop_count << ", ub=" << ub_size_kib
-              << "KiB"
-              << ", metric=" << metric_str << ", batch=" << batch << ", qp_count=" << qp_count
-              << ", shared_jetty=" << g_shared_jetty << std::endl;
+    INFO_LOG(
+        "udma_perftest start, pe=%d, t=%s, d=%s, exp=%d-%d, loop=%d, ub=%dKiB, metric=%s, batch=%d, qp_count=%d, "
+        "shared_jetty=%d",
+        pe_id + f_pe, test_type, fuc_data_type, min_exponent, max_exponent, loop_count, ub_size_kib, metric_str, batch,
+        qp_count, g_shared_jetty);
 
     fuc_test_type = test_type;
     perftest::udma_mode_t test_mode = get_udma_mode(test_type);
     perftest::perf_data_type_t data_type_enum = get_data_type(fuc_data_type);
     const uint64_t max_per_qp_datasize = 1ULL << max_exponent;
     if (max_per_qp_datasize > std::numeric_limits<uint64_t>::max() / static_cast<uint64_t>(qp_count)) {
-        std::cerr << "Error: required multi-QP buffer size overflows uint64_t" << std::endl;
+        ERROR_LOG("Error: required multi-QP buffer size overflows uint64_t");
         return 1;
     }
     const uint64_t max_datasize = max_per_qp_datasize * static_cast<uint64_t>(qp_count);
@@ -531,13 +537,15 @@ int main(int argc, char* argv[])
     const uint64_t ONE_GB = 1024UL * 1024UL * 1024;
     const uint64_t MAX_GB = 40;
     if (max_datasize > std::numeric_limits<uint64_t>::max() / 2) {
-        std::cerr << "Error: required src/dst buffer size overflows uint64_t" << std::endl;
+        ERROR_LOG("Error: required src/dst buffer size overflows uint64_t");
         return 1;
     }
     if (max_datasize * 2 > local_mem_size) {
         uint64_t gb_needed = (max_datasize * 2 + ONE_GB - 1) / ONE_GB;
         if (gb_needed > MAX_GB) {
-            std::cerr << "Error: required mem exceeds 40GB" << std::endl;
+            ERROR_LOG(
+                "Error: required mem %llu GB exceeds limit %llu GB", (unsigned long long)gb_needed,
+                (unsigned long long)MAX_GB);
             return 1;
         }
         local_mem_size = gb_needed * ONE_GB;
@@ -565,7 +573,7 @@ int main(int argc, char* argv[])
 #undef UDMA_TEST_IMPL_OP
 
     if (status != 0) {
-        std::cerr << "[FAILED] udma_perftest failed in pe " << (pe_id + f_pe) << std::endl;
+        ERROR_LOG("udma_perftest failed in pe %d", pe_id + f_pe);
         return status;
     }
     if ((pe_id + f_pe) == prof_pe) {
@@ -577,6 +585,6 @@ int main(int argc, char* argv[])
         write_csv(csv_filename, csv_data);
     }
 
-    std::cout << "[SUCCESS] udma_perftest done in pe " << (pe_id + f_pe) << std::endl;
+    INFO_LOG("udma_perftest done in pe %d", pe_id + f_pe);
     return 0;
 }

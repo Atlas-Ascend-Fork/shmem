@@ -361,7 +361,7 @@ int32_t aclshmemi_team_init_sync_counter()
 int32_t aclshmemi_team_init_core_sync_pool(uint32_t aiv_count)
 {
     if (aiv_count == 0) {
-        SHM_LOG_ERROR("invalid internal core sync config, aiv_count=" << aiv_count);
+        SHM_LOG_ERROR("invalid internal core sync config, aiv_count=" << aiv_count << ", expected aiv_count > 0");
         return ACLSHMEM_INNER_ERROR;
     }
     const uint32_t core_sync_stride = core_sync_stride_for_aiv_count(aiv_count);
@@ -566,8 +566,10 @@ int32_t aclshmem_team_split_strided_precheck(
 
     if (pe_start >= ACLSHMEM_MAX_PES || pe_stride >= ACLSHMEM_MAX_PES || pe_size > ACLSHMEM_MAX_PES) {
         SHM_LOG_ERROR(
-            "create team failed, input invalid, pe_start:" << pe_start << " pe_size:" << pe_size << " pe_stride:"
-                                                           << pe_stride << " parent:" << team_config2string(src_team));
+            "create team failed, input invalid, pe_start:"
+            << pe_start << " pe_size:" << pe_size << " pe_stride:" << pe_stride
+            << " required: pe_start/pe_stride must be < " << ACLSHMEM_MAX_PES
+            << ", pe_size must be <= " << ACLSHMEM_MAX_PES << ", parent:" << team_config2string(src_team));
         return ACLSHMEM_INVALID_PARAM;
     }
     return ACLSHMEM_SUCCESS;
@@ -588,8 +590,10 @@ int32_t aclshmem_team_split_strided(
     aclshmemx_team_t* src_team = &g_aclshmem_team_pool[parent_team];
     if (pe_start < 0 || pe_start >= src_team->size || pe_size <= 0 || pe_size > src_team->size || pe_stride < 1) {
         SHM_LOG_ERROR(
-            "create team failed, input invalid, pe_start:" << pe_start << " pe_size:" << pe_size << " pe_stride:"
-                                                           << pe_stride << " parent:" << team_config2string(src_team));
+            "create team failed, input invalid, pe_start:"
+            << pe_start << " pe_size:" << pe_size << " pe_stride:" << pe_stride
+            << " required: 0 <= pe_start < parent size, "
+            << "0 < pe_size <= parent size, pe_stride >= 1, parent:" << team_config2string(src_team));
         return ACLSHMEM_INVALID_PARAM;
     }
 
@@ -608,7 +612,7 @@ int32_t aclshmem_team_split_strided(
 
     if (global_pe_start >= aclshmem_n_pes() || global_pe_end >= aclshmem_n_pes()) {
         SHM_LOG_ERROR(
-            "create team failed, large than world size, pe_start:"
+            "create team failed, larger than world size, pe_start:"
             << pe_start << " pe_size:" << pe_size << " pe_stride:" << pe_stride << " world_size:" << aclshmem_n_pes()
             << " parent:" << team_config2string(src_team));
         return ACLSHMEM_INVALID_PARAM;
@@ -673,7 +677,7 @@ int aclshmemi_team_split_2d_precheck(
     }
 
     if (x_range <= 0) {
-        SHM_LOG_ERROR("input x range must be larger than 0.");
+        SHM_LOG_ERROR("input x range must be larger than 0, x_range: " << x_range << ".");
         return ACLSHMEM_INVALID_PARAM;
     }
 
@@ -710,7 +714,7 @@ int aclshmemi_team_split_2d_x(
         if (my_xteam != ACLSHMEM_TEAM_INVALID) {
             if (*x_team == ACLSHMEM_TEAM_INVALID) {
                 *x_team = my_xteam;
-                SHM_LOG_INFO("Current pe is " << src_team->mype << " , split x-axis succeed for x- " << i);
+                SHM_LOG_INFO("Current pe is " << src_team->mype << " , split x-axis succeeded for x- " << i);
             } else {
                 return ACLSHMEM_INNER_ERROR;
             }
@@ -745,7 +749,7 @@ int aclshmemi_team_split_2d_y(
         if (my_yteam != ACLSHMEM_TEAM_INVALID) {
             if (*y_team == ACLSHMEM_TEAM_INVALID) {
                 *y_team = my_yteam;
-                SHM_LOG_INFO("Current pe is " << src_team->mype << " , split y-axis succeed for y- " << i);
+                SHM_LOG_INFO("Current pe is " << src_team->mype << " , split y-axis succeeded for y- " << i);
             } else {
                 return ACLSHMEM_INNER_ERROR;
             }
@@ -833,7 +837,7 @@ void aclshmem_team_destroy(aclshmem_team_t team)
         }
         g_state.team_pools[team] = nullptr;
         if (update_device_state() != ACLSHMEM_SUCCESS) {
-            SHM_LOG_WARN("update state failed when destroy team!");
+            SHM_LOG_WARN("update state failed when destroying team!");
         }
         return;
     }

@@ -425,7 +425,8 @@ void aclshmemi_exception_report_dump_cqes(
     if (cq.buf_addr == 0 || cq.depth == 0 || cq.cqe_size == 0) {
         SHM_LOG_ERROR(
             "[EXCEPTION][UDMA CQE] " << aclshmemi_exception_report_slot_text(label) << " qp=" << qp_idx
-                                     << " has invalid CQ buffer/depth/cqeSize.");
+                                     << " has invalid CQ: bufAddr=0x" << std::hex << cq.buf_addr << std::dec
+                                     << " depth=" << cq.depth << " cqeSize=" << cq.cqe_size << ".");
         return;
     }
     const uint32_t cq_tail = state.cq_tail;
@@ -524,13 +525,17 @@ int aclshmemi_exception_report_load_udma_info(aclshmemi_aiv_udma_info_t& info)
         return ACLSHMEM_NOT_SUPPORTED;
     }
     if (g_state.npes <= 0 || g_state.npes > ACLSHMEM_MAX_PES) {
-        SHM_LOG_ERROR("[EXCEPTION][UDMA] invalid npes=" << g_state.npes << ", skip UDMA dump.");
+        SHM_LOG_ERROR(
+            "[EXCEPTION][UDMA] invalid npes=" << g_state.npes << ", valid range: [1, " << ACLSHMEM_MAX_PES
+                                              << "], skip UDMA dump.");
         return ACLSHMEM_INNER_ERROR;
     }
 
     ACLSHMEM_CHECK_RET(aclshmemi_exception_report_copy_from_device(info, udma_info_address, "UDMA info"));
     if (info.qp_num == 0 || info.qp_num > ACLSHMEMI_EXCEPTION_REPORT_MAX_QP_NUM) {
-        SHM_LOG_ERROR("[EXCEPTION][UDMA] invalid qp_num=" << info.qp_num << ", skip UDMA dump.");
+        SHM_LOG_ERROR(
+            "[EXCEPTION][UDMA] invalid qp_num=" << info.qp_num << ", valid range: [1, "
+                                                << ACLSHMEMI_EXCEPTION_REPORT_MAX_QP_NUM << "], skip UDMA dump.");
         return ACLSHMEM_INNER_ERROR;
     }
     return ACLSHMEM_SUCCESS;

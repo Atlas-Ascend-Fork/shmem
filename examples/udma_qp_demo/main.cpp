@@ -125,7 +125,7 @@ bool ParseQpNetLayers(const char* text, std::map<uint32_t, uint32_t>& net_layers
             return false;
         }
         if (!net_layers.emplace(static_cast<uint32_t>(qp_idx), static_cast<uint32_t>(net_layer)).second) {
-            std::cerr << "duplicate qp_idx " << qp_idx << " in -qp_net_layers" << std::endl;
+            ERROR_LOG("duplicate qp_idx %llu in -qp_net_layers", (unsigned long long)qp_idx);
             return false;
         }
         if (end == std::string::npos) {
@@ -157,7 +157,7 @@ bool ParseDeviceIds(const char* text, std::vector<int>& device_ids)
         }
         const int parsed_id = static_cast<int>(device_id);
         if (std::find(device_ids.begin(), device_ids.end(), parsed_id) != device_ids.end()) {
-            std::cerr << "duplicate device_id " << parsed_id << " in -device_ids" << std::endl;
+            ERROR_LOG("duplicate device_id %d in -device_ids", parsed_id);
             return false;
         }
         device_ids.push_back(parsed_id);
@@ -264,13 +264,13 @@ bool Validate(const std::vector<uint8_t>& actual, int expected_pe, const char* o
     for (uint64_t i = 0; i < actual.size(); ++i) {
         const uint8_t expected = Pattern(expected_pe, i);
         if (actual[i] != expected) {
-            std::cerr << "[FAIL] op=" << operation << " pe=" << pe << " index=" << i
-                      << " actual=" << static_cast<uint32_t>(actual[i])
-                      << " expected=" << static_cast<uint32_t>(expected) << std::endl;
+            ERROR_LOG(
+                "op=%s pe=%d index=%llu actual=%u expected=%u, data mismatch", operation, pe, (unsigned long long)i,
+                static_cast<uint32_t>(actual[i]), static_cast<uint32_t>(expected));
             return false;
         }
     }
-    std::cout << "[PASS] op=" << operation << " pe=" << pe << " elements=" << actual.size() << std::endl;
+    INFO_LOG("op=%s pe=%d elements=%zu check passed", operation, pe, actual.size());
     return true;
 }
 
@@ -281,12 +281,13 @@ bool ValidateSignals(const std::vector<uint64_t>& actual, int expected_pe, int p
     for (uint32_t qp_idx = 0; qp_idx < static_cast<uint32_t>(actual.size()); ++qp_idx) {
         const uint64_t expected = SignalValue(expected_pe, qp_idx);
         if (actual[qp_idx] != expected) {
-            std::cerr << "[FAIL] op=put_signal pe=" << pe << " qp_idx=" << qp_idx << " signal=" << actual[qp_idx]
-                      << " expected=" << expected << std::endl;
+            ERROR_LOG(
+                "op=put_signal pe=%d qp_idx=%u signal=%llu expected=%llu, data mismatch", pe, qp_idx,
+                (unsigned long long)actual[qp_idx], (unsigned long long)expected);
             return false;
         }
     }
-    std::cout << "[PASS] op=put_signal pe=" << pe << " signals=" << actual.size() << std::endl;
+    INFO_LOG("op=put_signal pe=%d signals=%zu check passed", pe, actual.size());
     return true;
 }
 
@@ -308,7 +309,7 @@ void RecordCleanupError(int cleanup_status, const char* operation, int& status)
     if (cleanup_status == 0) {
         return;
     }
-    std::cerr << operation << " failed during cleanup, status=" << cleanup_status << std::endl;
+    ERROR_LOG("%s failed during cleanup, status=%d", operation, cleanup_status);
     if (status == 0) {
         status = cleanup_status;
     }
@@ -361,7 +362,7 @@ int CleanupResources(RuntimeResources& resources, int status)
 // 运行阶段失败时先通知所有 PE 退出，避免其他 PE 阻塞，再清理本 PE 已创建的资源。
 int HandleRuntimeFailure(RuntimeResources& resources, int status, const char* operation)
 {
-    std::cerr << operation << " failed, status=" << status << std::endl;
+    ERROR_LOG("%s failed, status=%d", operation, status);
     // 单个 PE 直接返回可能导致其他 PE 阻塞在后续集合通信中，因此先通知所有 PE 退出。
     // 如果全局退出接口返回，则继续清理本 PE 已创建的资源。
     aclshmem_global_exit(status);
@@ -386,13 +387,17 @@ int main(int argc, char** argv)
         return 1;
     }
     if (!options.device_ids.empty() && options.device_ids.size() != static_cast<size_t>(options.pes)) {
-        std::cerr << "-device_ids must contain exactly one unique logical device ID per PE" << std::endl;
+        ERROR_LOG("-device_ids must contain exactly one unique logical device ID per PE");
         return 1;
     }
     // 后续内存分配和拷贝需要使用实际字节数，因此先排除整数溢出。
     if (options.elements > std::numeric_limits<size_t>::max() ||
         options.heap_mb > std::numeric_limits<uint64_t>::max() / (1024ULL * 1024ULL)) {
-        std::cerr << "Size argument overflows this process" << std::endl;
+        ERROR_LOG(
+            "Size argument overflows this process: elements=%llu, heap_mb=%llu, max elements=%zu, max heap_mb=%llu",
+            (unsigned long long)options.elements, (unsigned long long)options.heap_mb,
+            std::numeric_limits<size_t>::max(),
+            (unsigned long long)(std::numeric_limits<uint64_t>::max() / (1024ULL * 1024ULL)));
         return 1;
     }
     // heap 分配层要求 2MB（ACLSHMEM_PAGE_SIZE）整数倍，非对齐值向上取整。
@@ -401,7 +406,7 @@ int main(int argc, char** argv)
     const uint64_t required_symmetric_bytes =
         options.op == "put_signal" ? options.elements + signal_bytes : options.elements;
     if (required_symmetric_bytes < options.elements || required_symmetric_bytes > heap_bytes) {
-        std::cerr << "-heap_mb must cover all symmetric buffers" << std::endl;
+        ERROR_LOG("-heap_mb must cover all symmetric buffers");
         return 1;
     }
 
@@ -409,7 +414,9 @@ int main(int argc, char** argv)
                                    static_cast<uint64_t>(options.first_npu) + static_cast<uint64_t>(options.pe) :
                                    static_cast<uint64_t>(options.device_ids[options.pe]);
     if (device_id > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-        std::cerr << "Resolved logical device ID exceeds the supported range" << std::endl;
+        ERROR_LOG(
+            "Resolved logical device ID %llu exceeds the supported range [0, %d]", (unsigned long long)device_id,
+            std::numeric_limits<int>::max());
         return 1;
     }
 
@@ -419,19 +426,19 @@ int main(int argc, char** argv)
     // 阶段 2：初始化 ACL、绑定当前 PE 对应的逻辑 NPU，并创建提交 device kernel 的 stream。
     int status = aclInit(nullptr);
     if (status != 0) {
-        std::cerr << "aclInit failed, status=" << status << std::endl;
+        ERROR_LOG("aclInit failed, status=%d", status);
         return status;
     }
     resources.acl_initialized = true;
     status = aclrtSetDevice(resources.device_id);
     if (status != 0) {
-        std::cerr << "aclrtSetDevice failed, status=" << status << std::endl;
+        ERROR_LOG("aclrtSetDevice failed, status=%d", status);
         return CleanupResources(resources, status);
     }
     resources.device_set = true;
     status = aclrtCreateStream(&resources.stream);
     if (status != 0) {
-        std::cerr << "aclrtCreateStream failed, status=" << status << std::endl;
+        ERROR_LOG("aclrtCreateStream failed, status=%d", status);
         return CleanupResources(resources, status);
     }
     resources.stream_created = true;
@@ -441,14 +448,14 @@ int main(int argc, char** argv)
     aclshmemx_init_attr_t attr{};
     status = test_set_attr(options.pe, options.pes, heap_bytes, options.ipport.c_str(), default_flag_uid, &attr);
     if (status != 0) {
-        std::cerr << "test_set_attr failed, status=" << status << std::endl;
+        ERROR_LOG("test_set_attr failed, status=%d", status);
         return CleanupResources(resources, status);
     }
     // 所有 PE 必须由启动器保证配置相同的 QP 数。
     attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
     status = aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, options.qp_count);
     if (status != 0) {
-        std::cerr << "aclshmemx_set_qp_num failed, status=" << status << std::endl;
+        ERROR_LOG("aclshmemx_set_qp_num failed, status=%d", status);
         return CleanupResources(resources, status);
     }
     if (options.shared_jetty) {
@@ -457,22 +464,23 @@ int main(int argc, char** argv)
     }
     if (!options.qp_net_layers.empty()) {
         if (options.qp_net_layers.rbegin()->first >= options.qp_count) {
-            std::cerr << "qp_net_layers contains qp_idx outside [0, qp_count)" << std::endl;
+            ERROR_LOG(
+                "qp_net_layers contains qp_idx %u outside [0, %u)", options.qp_net_layers.rbegin()->first,
+                options.qp_count);
             return CleanupResources(resources, 1);
         }
         for (const auto& [qp_idx, net_layer] : options.qp_net_layers) {
             status = aclshmemx_set_qp_net_layer(
                 ACLSHMEM_DATA_OP_UDMA, qp_idx, static_cast<aclshmemx_net_layer_t>(net_layer));
             if (status != 0) {
-                std::cerr << "aclshmemx_set_qp_net_layer failed, qp_idx=" << qp_idx << ", status=" << status
-                          << std::endl;
+                ERROR_LOG("aclshmemx_set_qp_net_layer failed, qp_idx=%u, status=%d", qp_idx, status);
                 return CleanupResources(resources, status);
             }
         }
     }
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr);
     if (status != 0) {
-        std::cerr << "aclshmemx_init_attr failed, status=" << status << std::endl;
+        ERROR_LOG("aclshmemx_init_attr failed, status=%d", status);
         return CleanupResources(resources, status);
     }
     resources.shmem_initialized = true;
@@ -482,7 +490,7 @@ int main(int argc, char** argv)
         aclshmemx_net_layer_t net_layer = ACLSHMEM_NET_LAYER_0;
         status = aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, next_pe, qp_idx, &net_layer);
         if (status != 0) {
-            std::cerr << "aclshmemx_get_qp_net_layer failed, qp_idx=" << qp_idx << ", status=" << status << std::endl;
+            ERROR_LOG("aclshmemx_get_qp_net_layer failed, qp_idx=%u, status=%d", qp_idx, status);
             return CleanupResources(resources, status);
         }
         const auto policy_it = options.qp_net_layers.find(qp_idx);
@@ -504,13 +512,13 @@ int main(int argc, char** argv)
      */
     resources.symmetric = static_cast<uint8_t*>(aclshmem_malloc(static_cast<size_t>(options.elements)));
     if (resources.symmetric == nullptr) {
-        std::cerr << "aclshmem_malloc failed" << std::endl;
+        ERROR_LOG("aclshmem_malloc failed");
         return CleanupResources(resources, 1);
     }
     if (options.op == "put_signal") {
         resources.signal_words = static_cast<uint64_t*>(aclshmem_malloc(static_cast<size_t>(signal_bytes)));
         if (resources.signal_words == nullptr) {
-            std::cerr << "aclshmem_malloc signal_words failed" << std::endl;
+            ERROR_LOG("aclshmem_malloc signal_words failed");
             return CleanupResources(resources, 1);
         }
     }
@@ -518,7 +526,7 @@ int main(int argc, char** argv)
         reinterpret_cast<void**>(&resources.local_buffer), static_cast<size_t>(options.elements),
         ACL_MEM_MALLOC_HUGE_FIRST);
     if (status != 0) {
-        std::cerr << "aclrtMalloc failed, status=" << status << std::endl;
+        ERROR_LOG("aclrtMalloc failed, status=%d", status);
         return CleanupResources(resources, status);
     }
 

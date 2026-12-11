@@ -424,8 +424,7 @@ static bool CheckData(const void* data, size_t len, int expected_pe)
     const int8_t expected = static_cast<int8_t>(expected_pe + 10);
     for (size_t i = 0; i < len; ++i) {
         if (p[i] != expected) {
-            std::cerr << "[ERROR] data[" << i << "]=" << static_cast<int>(p[i])
-                      << " expected=" << static_cast<int>(expected) << std::endl;
+            ERROR_LOG("data[%zu]=%d expected=%d", i, static_cast<int>(p[i]), static_cast<int>(expected));
             return false;
         }
     }
@@ -637,8 +636,7 @@ static int32_t RunOneConfig(
         should_verify = (options.pe == (IsPut(op) ? PASSIVE_PE : ACTIVE_PE));
     }
 
-    std::cout << "[INFO] scope=" << ScopeName(scope) << " op=" << OpName(op) << " pe=" << options.pe
-              << " qp_count=" << options.qp_count << std::endl;
+    INFO_LOG("scope=%s op=%s pe=%d qp_count=%u", ScopeName(scope), OpName(op), options.pe, options.qp_count);
 
     const uint32_t grid = (scope == Scope::BLOCK) ? options.qp_count : 1;
     const int32_t scope_arg = static_cast<int32_t>(scope);
@@ -657,8 +655,9 @@ static int32_t RunOneConfig(
     for (int exp = options.min_exponent; exp <= options.max_exponent; ++exp) {
         const uint64_t slice = 1ULL << exp;
         const uint64_t total = slice * options.qp_count;
-        std::cout << "pe: " << options.pe << " size(per QP): " << slice << "B, total: " << total
-                  << "B frame_id: " << frame_id << std::endl;
+        INFO_LOG(
+            "pe: %d size(per QP): %lluB, total: %lluB frame_id: %d", options.pe, static_cast<unsigned long long>(slice),
+            static_cast<unsigned long long>(total), frame_id);
 
         // The symmetric heap lives in device memory; host-side data must be
         // staged in host memory first and transferred with an explicit copy.
@@ -715,7 +714,7 @@ static int32_t RunOneConfig(
                 ERROR_LOG("Data verification FAILED on PE %d", options.pe);
                 ever_failed = true;
             } else {
-                std::cout << "[Verification] SUCCESS" << std::endl;
+                INFO_LOG("[Verification] SUCCESS");
             }
         }
 
@@ -794,8 +793,7 @@ static int32_t RunOneConfig(
 
         frame_id += (options.metric == METRIC_LAT) ? 2 : 1;
         if (frame_id >= ACLSHMEM_CYCLE_PROF_FRAME_CNT) {
-            std::cerr << "warning: frame_id reached limit " << ACLSHMEM_CYCLE_PROF_FRAME_CNT
-                      << "; stopping the remaining configurations" << std::endl;
+            WARN_LOG("frame_id reached limit %d; stopping the remaining configurations", ACLSHMEM_CYCLE_PROF_FRAME_CNT);
             WriteConfigCsv(options, scope, op, csv_data);
             return 1;
         }
@@ -888,8 +886,8 @@ int main(int argc, char* argv[])
 
     if (options.loop_count >= SQ_CREDIT_LIMIT || options.warmup >= SQ_CREDIT_LIMIT) {
         ERROR_LOG(
-            "loop_count/warmup must < %u (SQ credit limit); got loop=%u warmup=%u", SQ_CREDIT_LIMIT, options.loop_count,
-            options.warmup);
+            "loop_count/warmup must be < %u (SQ credit limit); got loop=%u warmup=%u", SQ_CREDIT_LIMIT,
+            options.loop_count, options.warmup);
         return 1;
     }
 
@@ -948,10 +946,10 @@ int main(int argc, char* argv[])
 
     status = CleanupResources(resources, 0);
     if (ret != 0 || status != 0) {
-        std::cerr << "[FAILED] simt_udma_perftest failed in pe " << options.pe << std::endl;
+        ERROR_LOG("simt_udma_perftest failed in pe %d", options.pe);
         return (ret != 0) ? ret : status;
     }
 
-    std::cout << "[SUCCESS] simt_udma_perftest done in pe " << options.pe << std::endl;
+    INFO_LOG("simt_udma_perftest done in pe %d", options.pe);
     return 0;
 }
