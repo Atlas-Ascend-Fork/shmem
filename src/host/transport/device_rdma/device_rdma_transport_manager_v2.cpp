@@ -385,34 +385,29 @@ Result RdmaTransportManagerV2::CreateEndpoint()
     return ACLSHMEM_SUCCESS;
 }
 
-void RdmaTransportManagerV2::DestroyEndpoint()
+Result RdmaTransportManagerV2::DestroyEndpoint()
 {
-    if (atomicMemHandle_ != nullptr && endpointHandle_ != nullptr) {
-        HcommResult hret = DlHcommApi::HcommMemUnreg(endpointHandle_, atomicMemHandle_);
-        if (hret != 0) {
-            SHM_LOG_WARN("rank[" << rankId_ << "] HcommMemUnreg for atomic memory failed: " << hret);
-        }
+    if (atomicMemHandle_ != nullptr) {
+        ACLSHMEM_CHECK_RET(DlHcommApi::HcommMemUnreg(endpointHandle_, atomicMemHandle_));
         atomicMemHandle_ = nullptr;
         atomicLkey_ = 0;
     }
 
     if (endpointHandle_ != nullptr) {
-        HcommResult hret = DlHcommApi::HcommEndpointDestroy(endpointHandle_);
-        if (hret != 0) {
-            SHM_LOG_WARN("rank[" << rankId_ << "] HcommEndpointDestroy failed: " << hret);
-        }
+        ACLSHMEM_CHECK_RET(DlHcommApi::HcommEndpointDestroy(endpointHandle_));
         endpointHandle_ = nullptr;
     }
 
     if (atomicSharedMemory_ != nullptr) {
-        DlAclApi::AclrtFree(atomicSharedMemory_);
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(atomicSharedMemory_));
         atomicSharedMemory_ = nullptr;
     }
 
     if (qpInfo_ != nullptr) {
-        DlAclApi::AclrtFree(reinterpret_cast<void*>(qpInfo_));
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(qpInfo_));
         qpInfo_ = nullptr;
     }
+    return ACLSHMEM_SUCCESS;
 }
 
 TransportDeviceInfo RdmaTransportManagerV2::GetDeviceInfo() const
@@ -426,14 +421,18 @@ TransportDeviceInfo RdmaTransportManagerV2::GetDeviceInfo() const
 
 Result RdmaTransportManagerV2::CloseDevice()
 {
-    ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
+    if (!channelPtrs_.empty()) {
+        ACLSHMEM_CHECK_RET(DlHcommApi::HcommChannelDestroy(
+            reinterpret_cast<const ChannelHandle*>(channelPtrs_.data()), channelPtrs_.size()));
+        channelPtrs_.clear();
+    }
     channelRecords_.clear();
-    DlHcommApi::HcommChannelDestroy(reinterpret_cast<const ChannelHandle*>(channelPtrs_.data()), channelPtrs_.size());
-    channelPtrs_.clear();
 
-    ClearAllRegisterMRs();
-    DestroyEndpoint();
-    return ACLSHMEM_SUCCESS;
+    while (!registeredMRs_.empty()) {
+        ACLSHMEM_CHECK_RET(UnregisterMemoryRegion(registeredMRs_.begin()->first));
+    }
+    ACLSHMEM_CHECK_RET(DestroyEndpoint());
+    return ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
 }
 
 Result RdmaTransportManagerV2::RegisterMemoryRegion(const TransportMemoryRegion& mr)

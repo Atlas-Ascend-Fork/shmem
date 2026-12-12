@@ -62,16 +62,28 @@ For complete samples, see `examples/init`. For multiple instances, see [multi_in
 | `aclshmemx_init_status()` | Meaning |
 |---------------------------|------|
 | `ACLSHMEM_STATUS_NOT_INITIALIZED` | `is_aclshmem_created == false` |
-| `ACLSHMEM_STATUS_SHM_CREATED` | The heap is created and submodules are being initialized (intermediate state) |
+| `ACLSHMEM_STATUS_SHM_CREATED` | The instance is unusable while initialization or cleanup is incomplete. The heap may be only partially created. |
 | `ACLSHMEM_STATUS_IS_INITIALIZED` | `aclshmem_malloc`, RMA operations, teams, and other APIs are available |
 
 The same `instance_id` cannot be initialized repeatedly: after `setup_heap` sets `is_aclshmem_created = true`, you must not call `aclshmemx_init_attr` again.
 
 ### 1.5 Finalization Constraints
 
-1. Every PE must finalize.
-2. Wait for device kernels / streams to complete before finalize; every PE must enter finalize symmetrically, so that all PEs align on the Config Store through `aclshmemi_control_barrier_all` before Bootstrap is dismantled (see Section 4.2).
-3. Do not call SHMEM APIs after finalize.
+For normal shutdown, every PE waits for the instance's device kernels and streams to complete, then calls finalize symmetrically. Initialize the instance again before using it.
+
+If the current initialization attempt fails, select the target instance again and call `aclshmemx_init_status()`. If it reports `ACLSHMEM_STATUS_SHM_CREATED`, finish local rollback with `aclshmem_finalize()` before retrying initialization. If the instance is gone or the status is `ACLSHMEM_STATUS_NOT_INITIALIZED`, retry initialization directly. A status of `ACLSHMEM_STATUS_IS_INITIALIZED` indicates an existing live instance, for example after a rejected duplicate initialization.
+
+If some PEs are unreachable, surviving PEs can call `aclshmemx_abort()` on a target instance that uses non-MPI bootstrap. Stop the associated device work, ensure in-flight operations and peers can no longer access the target heap, and keep the target device context current. Serialize instance selection and abort as a pair against other host calls that use or switch the active instance.
+
+```c
+int abort_instance(uint64_t instance_id)
+{
+    int status = aclshmemx_instance_ctx_set(instance_id);
+    return status == ACLSHMEM_SUCCESS ? aclshmemx_abort() : status;
+}
+```
+
+Abort forcibly destroys the instance's default stream, cleans up local resources, and returns to the caller. The process and other instances can continue. Total time depends on local cleanup. See the `aclshmemx_abort()` API documentation for retryable failures.
 
 ---
 
@@ -92,8 +104,9 @@ The same `instance_id` cannot be initialized repeatedly: after `setup_heap` sets
 
 | Interface | Description |
 |------|------|
-| `aclshmem_finalize` | Finalizes the currently active instance. |
-| `aclshmemx_finalize` | Finalizes by `instance_id`. |
+| `aclshmem_finalize` | Collectively finalizes the active instance during normal shutdown, or finishes pending local initialization rollback. |
+| `aclshmemx_finalize` | Selects `instance_id` and performs the same cleanup. |
+| `aclshmemx_abort` | Cleans up the active local instance without participation from other PEs. |
 
 ### In-Operator Helpers
 

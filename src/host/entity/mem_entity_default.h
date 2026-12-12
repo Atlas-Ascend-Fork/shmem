@@ -48,7 +48,7 @@ public:
 
     int32_t Initialize(const hybm_options* options) noexcept override;
     int32_t Initialize(const hybm_options* options, const transport::TransportOptions* transport_options) noexcept;
-    void UnInitialize() noexcept override;
+    int32_t UnInitialize() noexcept override;
 
     int32_t ReserveMemorySpace(void** reservedMem) noexcept override;
     int32_t UnReserveMemorySpace() noexcept override;
@@ -71,7 +71,8 @@ public:
     int32_t SetExtraContext(const void* context, uint32_t size) noexcept override;
 
     int32_t Mmap() noexcept override;
-    void Unmap() noexcept override;
+    int32_t Unmap() noexcept override;
+    int32_t CloseTransport() noexcept override;
 
     bool CheckAddressInEntity(const void* ptr, uint64_t length) const noexcept override;
     bool SdmaReaches(uint32_t remoteRank) const noexcept override;
@@ -96,7 +97,8 @@ private:
     Result InitDramSegment();
     Result InitTransManager();
 
-    void ReleaseResources();
+    int32_t ReleaseResources() noexcept;
+    int32_t CloseTransportLocked() noexcept;
     int32_t UnReserveMemorySpaceLocked() noexcept;
     int32_t SetThreadAclDevice();
 

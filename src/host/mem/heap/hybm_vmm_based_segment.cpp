@@ -141,15 +141,18 @@ Result HybmVmmBasedSegment::UnReserveMemorySpace() noexcept
 {
     while (!slices_.empty()) {
         auto slice = slices_.begin()->second.slice;
-        ReleaseSliceMemory(slice);
+        ACLSHMEM_CHECK_RET(ReleaseSliceMemory(slice));
     }
     allocatedSize_ = 0;
     sliceCount_ = 0;
     if (singleReservation_ && !reservedVirtualAddresses_.empty()) {
-        DlAclApi::AclrtReleaseMemAddress(reinterpret_cast<void*>(reservedVirtualAddresses_[0]));
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtReleaseMemAddress(reinterpret_cast<void*>(reservedVirtualAddresses_[0])));
     } else {
         for (auto& va : reservedVirtualAddresses_) {
-            DlAclApi::AclrtReleaseMemAddress(reinterpret_cast<void*>(va));
+            if (va != 0) {
+                ACLSHMEM_CHECK_RET(DlAclApi::AclrtReleaseMemAddress(reinterpret_cast<void*>(va)));
+                va = 0;
+            }
         }
     }
     reservedVirtualAddresses_.clear();
@@ -185,21 +188,21 @@ Result HybmVmmBasedSegment::AllocLocalMemory(uint64_t size, std::shared_ptr<MemS
     allocatedSize_ += size;
     slice = std::make_shared<MemSlice>(sliceCount_++, MEM_TYPE_DEVICE_HBM, MEM_PT_TYPE_GVM, allocAddr, size);
     SHM_ASSERT_RETURN(slice != nullptr, ACLSHMEM_MALLOC_FAILED);
-    slices_.emplace(slice->index_, MemSliceStatus(slice, reinterpret_cast<void*>(handle)));
+    auto& status = slices_.emplace(slice->index_, MemSliceStatus(slice, reinterpret_cast<void*>(handle))).first->second;
+    status.mapped = false;
 
     MemShareHandle sHandle = {};
     ret = ExportInner(slice, sHandle);
     if (ret != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("export failed: " << ret);
-        DlHalApi::HalMemRelease(handle);
         return ACLSHMEM_INNER_ERROR;
     }
     ret = DlHalApi::HalMemMap(reinterpret_cast<void*>(allocAddr), size, 0, handle, 0);
     if (ret != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("HalMemMap failed: " << ret);
-        DlHalApi::HalMemRelease(handle);
         return ACLSHMEM_DL_FUNC_FAILED;
     }
+    status.mapped = true;
     SHM_LOG_DEBUG("alloc mem success, addr:0x" << std::hex << allocAddr << " size:0x" << size);
     return ACLSHMEM_SUCCESS;
 }
@@ -226,11 +229,11 @@ Result HybmVmmBasedSegment::ReleaseSliceMemory(const std::shared_ptr<MemSlice>& 
         return ACLSHMEM_INVALID_PARAM;
     }
 
-    auto res = DlHalApi::HalMemUnmap(reinterpret_cast<void*>(slice->vAddress_));
-    SHM_LOG_INFO("unmap slice(idx:" << slice->index_ << "), size: " << slice->size_ << " return:" << res);
-
-    res = DlHalApi::HalMemRelease(reinterpret_cast<drv_mem_handle_t*>(pos->second.handle));
-    SHM_LOG_INFO("release slice(idx:" << slice->index_ << "), size: " << slice->size_ << " return:" << res);
+    if (pos->second.mapped) {
+        ACLSHMEM_CHECK_RET(DlHalApi::HalMemUnmap(reinterpret_cast<void*>(slice->vAddress_)));
+        pos->second.mapped = false;
+    }
+    ACLSHMEM_CHECK_RET(DlHalApi::HalMemRelease(reinterpret_cast<drv_mem_handle_t*>(pos->second.handle)));
 
     slices_.erase(pos);
     return ACLSHMEM_SUCCESS;
@@ -384,7 +387,9 @@ Result HybmVmmBasedSegment::Mmap() noexcept
         }
 
         auto remoteAddress = reservedVirtualAddresses_[im.rankId];
-        if (mappedMem_.find(remoteAddress) != mappedMem_.end()) {
+        auto existing = mappedMem_.find(remoteAddress);
+        if (existing != mappedMem_.end()) {
+            SHM_VALIDATE_RETURN(existing->second.mapped, "remote mapping cleanup is pending", ACLSHMEM_INNER_ERROR);
             SHM_LOG_INFO("remote slice on rank(" << im.rankId << ") has maped: " << (void*)remoteAddress);
             continue;
         }
@@ -404,16 +409,25 @@ Result HybmVmmBasedSegment::Mmap() noexcept
             "HalMemImport memory failed:" << ret << " local sdid:" << sdid_ << " remote ssid:" << im.sdid,
             ACLSHMEM_INNER_ERROR);
 
+        auto& mapping = mappedMem_.emplace(remoteAddress, ImportedMapping{handle, false}).first->second;
         ret = DlHalApi::HalMemMap(reinterpret_cast<void*>(remoteAddress), im.size, 0, handle, 0);
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("HalMemMap memory failed:" << ret);
-            DlHalApi::HalMemRelease(handle);
             return ACLSHMEM_INNER_ERROR;
         }
-        mappedMem_.emplace(remoteAddress, handle);
+        mapping.mapped = true;
     }
     imports_.clear();
     return ACLSHMEM_SUCCESS;
+}
+
+Result HybmVmmBasedSegment::ReleaseImportedMapping(uint64_t address, ImportedMapping& mapping) noexcept
+{
+    if (mapping.mapped) {
+        ACLSHMEM_CHECK_RET(DlHalApi::HalMemUnmap(reinterpret_cast<void*>(address)));
+        mapping.mapped = false;
+    }
+    return DlHalApi::HalMemRelease(mapping.handle);
 }
 
 Result HybmVmmBasedSegment::Unmap() noexcept
@@ -423,11 +437,11 @@ Result HybmVmmBasedSegment::Unmap() noexcept
         return ACLSHMEM_SUCCESS;
     }
 
-    for (auto pd : mappedMem_) {
-        DlHalApi::HalMemUnmap(reinterpret_cast<void*>(pd.first));
-        DlHalApi::HalMemRelease(pd.second);
+    while (!mappedMem_.empty()) {
+        const auto mapping = mappedMem_.begin();
+        ACLSHMEM_CHECK_RET(ReleaseImportedMapping(mapping->first, mapping->second));
+        mappedMem_.erase(mapping);
     }
-    mappedMem_.clear();
     return ACLSHMEM_SUCCESS;
 }
 
@@ -447,15 +461,9 @@ Result HybmVmmBasedSegment::RemoveImported(const std::vector<uint32_t>& ranks) n
     for (auto& rank : ranks) {
         uint64_t addr = reinterpret_cast<uint64_t>(globalVirtualAddress_) + reserveAlignedSize * rank;
         auto it = mappedMem_.lower_bound(addr);
-        auto st = it;
         while (it != mappedMem_.end() && (*it).first < addr + reserveAlignedSize) {
-            DlHalApi::HalMemUnmap(reinterpret_cast<void*>((*it).first));
-            DlHalApi::HalMemRelease((*it).second);
-            it++;
-        }
-
-        if (st != it) {
-            mappedMem_.erase(st, it);
+            ACLSHMEM_CHECK_RET(ReleaseImportedMapping(it->first, it->second));
+            it = mappedMem_.erase(it);
         }
     }
     return ACLSHMEM_SUCCESS;

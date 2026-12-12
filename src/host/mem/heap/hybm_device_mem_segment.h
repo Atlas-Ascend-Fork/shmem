@@ -102,7 +102,7 @@ public:
     static void LogUnreachableSummary(uint32_t unreachableCnt, bool anySuspicious) noexcept;
 
 protected:
-    void FreeMemory() noexcept;
+    Result FreeMemory() noexcept;
     Result SetMemAccess() noexcept;
     Result FindAvaliableVirtualAddr(uint64_t size, uint64_t& baseVa) noexcept;
     Result ReserveEachPeMemorySpace(size_t reserveAlignedSize, size_t totalReservedSize, uint64_t expectSt) noexcept;
@@ -163,7 +163,7 @@ private:
     void UnmapUserBufferTarget(uint64_t target, Result& firstError) noexcept;
     void UnmapUserBufferRank(uint32_t rank, size_t wireCount, Result& firstError) noexcept;
     void ReleaseUserBufferLocalHandle(Result& firstError) noexcept;
-    void ReleaseUserBufferAddresses(Result& firstError) noexcept;
+    void ReleaseReservedAddresses(Result& firstError) noexcept;
     bool ResolveUserBufferHeapRange(
         const void* address, uint64_t length, uint32_t* rankId, uint32_t* segmentIndex) const noexcept;
     uint64_t ExternalBytes() const noexcept;

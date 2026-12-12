@@ -102,6 +102,7 @@ The Host completes instance switching through the **global variable swap mechani
 - If the same `instance_id` is created repeatedly, a WARN log is printed and the call returns immediately (the instance is not created repeatedly).
 - `aclshmemx_finalize(instance_id)` switches the context only when the target instance is not the current active instance, and then releases it. Passing a nonexistent `instance_id` returns an error and does not affect the current active instance.
 - `aclshmem_finalize()` releases the current active instance and does not switch the context. In multi-instance scenarios, use it together with `aclshmemx_instance_ctx_set`, or directly use `aclshmemx_finalize`.
+- If peer PEs are unreachable, select the affected instance and call `aclshmemx_abort()`. See the finalization constraints in the [initialization and finalization guide](init_finalize.md).
 - The instance context-related API path is protected by a mutex lock.
 - The Host current instance is a process-level state: in multi-thread calls, the upper layer must use the same lock to protect the complete sequence of `aclshmemx_instance_ctx_set` and quiet calls, and all threads that switch instances must follow this convention.
 - After a Host UDMA quiet is enqueued, the instance is fixed. Later switching of `instance_id` does not change the submitted quiet. The instance, stream, and communication buffers must be preserved until the quiet completes. Synchronize the stream and coordinate with receiving PEs before reading data or releasing/destroying the instance.

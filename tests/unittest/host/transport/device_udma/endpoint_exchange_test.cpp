@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -292,6 +293,63 @@ protected:
         DlAclApi::pAclrtMalloc = RecordAclMalloc;
         DlAclApi::pAclrtMemset = RecordAclMemset;
         DlAclApi::pAclrtFree = RecordAclFree;
+    }
+
+    static void CheckDeviceBufferCleanupRetry()
+    {
+        static void* fail_once = nullptr;
+        static std::vector<void*> frees;
+        DlAclApi::pAclrtFree = [](void* ptr) -> int {
+            frees.push_back(ptr);
+            if (ptr == fail_once) {
+                fail_once = nullptr;
+                return ACLSHMEM_DL_FUNC_FAILED;
+            }
+            return ACLSHMEM_SUCCESS;
+        };
+        int storage[4]{};
+        const std::vector<void*> expected{&storage[0], &storage[1], &storage[2], &storage[3]};
+        for (auto target : expected) {
+            UdmaTransportManager manager;
+            manager.udma_info_dev_ = expected[0];
+            manager.eid_dev_ = expected[1];
+            manager.amo_dev_list_ = {expected[2]};
+            manager.queue_state_dev_list_ = {expected[3]};
+            fail_once = target;
+            frees.clear();
+
+            EXPECT_EQ(manager.CloseDevice(), ACLSHMEM_DL_FUNC_FAILED);
+            EXPECT_EQ(manager.CloseDevice(), ACLSHMEM_SUCCESS);
+            auto expected_with_retry = expected;
+            const auto failed = std::find(expected_with_retry.begin(), expected_with_retry.end(), target);
+            expected_with_retry.insert(failed, target);
+            EXPECT_EQ(frees, expected_with_retry);
+        }
+    }
+
+    static void CheckActiveQpListCleanupRetry()
+    {
+        static void* fail_once = nullptr;
+        static std::vector<void*> frees;
+        DlAclApi::pAclrtFree = [](void* ptr) -> int {
+            frees.push_back(ptr);
+            if (ptr == fail_once) {
+                fail_once = nullptr;
+                return ACLSHMEM_DL_FUNC_FAILED;
+            }
+            return ACLSHMEM_SUCCESS;
+        };
+        int storage[2]{};
+        auto offsets = reinterpret_cast<uint64_t>(&storage[0]);
+        auto indices = reinterpret_cast<uint64_t>(&storage[1]);
+        fail_once = &storage[0];
+        frees.clear();
+        EXPECT_EQ(ReleaseActiveQpList(offsets, indices), ACLSHMEM_DL_FUNC_FAILED);
+        EXPECT_EQ(indices, 0U);
+        EXPECT_EQ(offsets, reinterpret_cast<uint64_t>(&storage[0]));
+        EXPECT_EQ(ReleaseActiveQpList(offsets, indices), ACLSHMEM_SUCCESS);
+        EXPECT_EQ(offsets, 0U);
+        EXPECT_EQ(frees, (std::vector<void*>{&storage[1], &storage[0], &storage[0]}));
     }
 
     static SqContext MakeSqContext(uint32_t jfs_id, uint64_t sq_va, uint64_t db_va)
@@ -763,6 +821,10 @@ protected:
     inline static std::vector<std::pair<uintptr_t, uintptr_t>> observed_name_addresses_;
     inline static std::vector<uint8_t> peer_endpoint_blob_;
 };
+
+TEST_F(UdmaEndpointExchangeTest, RetriesOnlyRemainingDeviceBuffers) { CheckDeviceBufferCleanupRetry(); }
+
+TEST_F(UdmaEndpointExchangeTest, RetriesOnlyRemainingActiveQpList) { CheckActiveQpListCleanupRetry(); }
 
 #if !defined(ACLSHMEM_RELAY_SUPPORT)
 TEST_F(UdmaEndpointExchangeTest, BuildsOnlySelectedChannelsAndQueriesSelectedLayers)

@@ -52,7 +52,7 @@ struct QpBitmapConfig {
 };
 
 Result PublishActiveQpList(const std::vector<std::vector<uint32_t>>& peers, uint64_t& offsets, uint64_t& indices);
-void ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept;
+Result ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept;
 
 // Input is validated during initialization. Return original logical indices, never compact ordinals.
 inline std::vector<uint32_t> BuildSelectedQpIndices(const QpBitmapConfig& bitmap, uint32_t peer, uint32_t Q)

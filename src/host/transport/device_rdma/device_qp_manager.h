@@ -31,7 +31,7 @@ public:
     virtual int SetRemoteRankInfo(const std::unordered_map<uint32_t, ConnectRankInfo>& ranks) noexcept = 0;
     virtual int SetLocalMemories(const MemoryRegionMap& mrs) noexcept = 0;
     virtual int Startup(void* rdma) noexcept = 0;
-    virtual void Shutdown() noexcept = 0;
+    virtual int Shutdown() noexcept = 0;
     virtual int WaitingConnectionReady() noexcept;
     virtual const void* GetQpInfoAddress() const noexcept;
     void GetActiveQpListAddresses(uint64_t& offsets, uint64_t& indices) const noexcept

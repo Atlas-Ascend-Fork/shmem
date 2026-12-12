@@ -245,7 +245,7 @@ private:
     void FillWqCtx(const SqContext& sq_context, uint32_t dst_pe, aclshmemi_udma_wq_ctx_t& dst_wq) const;
     void FillCqCtx(const CqContext& cq_context, aclshmemi_udma_cq_ctx_t& dst_cq) const;
     // Release all queue state buffers and clear the list. Also used by the mid-fill failure path.
-    void FreeQueueStateBuffers();
+    Result FreeQueueStateBuffers();
     // Distinct local endpoint keys this peer's channels egress on: one per QP route on the direct
     // build, the default route otherwise. Shared by the grouping log's expected/actual sides.
     Result AppendRouteEndpointKeys(const PeerRouteInfo& routes, std::vector<EndpointKey>& keys) const;
@@ -263,10 +263,10 @@ private:
     void RegisterUdmaQpSanitizerRegions(const aclshmemi_aiv_udma_info_t& copy_info);
     void UnregisterUdmaQpSanitizerRegions();
 #endif
-    void FreeDeviceInfo();
-    void DestroyChannels();
+    Result FreeDeviceInfo();
+    Result DestroyChannels();
     Result CheckPrepareOptions(const HybmTransPrepareOptions& options);
-    void CleanupResources();
+    Result CleanupResources();
     // Relay-only helper (only reached when ACLSHMEM_UDMA_RELAY_ENABLED == true).
     // Resolve (local egress EID, remote target EID) for relay slot (actual_pe, relay_pe).
     // skip=true for the meaningless diagonal (actual == relay, actual != me).

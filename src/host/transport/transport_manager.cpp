@@ -25,15 +25,17 @@
 namespace shm {
 namespace transport {
 
-void ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept
+Result ReleaseActiveQpList(uint64_t& offsets, uint64_t& indices) noexcept
 {
     if (indices != 0) {
-        (void)DlAclApi::AclrtFree(reinterpret_cast<void*>(indices));
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(reinterpret_cast<void*>(indices)));
+        indices = 0;
     }
     if (offsets != 0) {
-        (void)DlAclApi::AclrtFree(reinterpret_cast<void*>(offsets));
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(reinterpret_cast<void*>(offsets)));
+        offsets = 0;
     }
-    offsets = indices = 0;
+    return ACLSHMEM_SUCCESS;
 }
 
 Result PublishActiveQpList(const std::vector<std::vector<uint32_t>>& peers, uint64_t& offsets, uint64_t& indices)
@@ -44,6 +46,7 @@ try {
         active.insert(active.end(), peers[p].begin(), peers[p].end());
         prefix[p + 1] = active.size();
     }
+    ACLSHMEM_CHECK_RET(ReleaseActiveQpList(offsets, indices));
     void* new_offsets = nullptr;
     void* new_indices = nullptr;
     const size_t prefix_bytes = prefix.size() * sizeof(uint64_t);
@@ -59,18 +62,12 @@ try {
                 new_indices, active_bytes, active.data(), active_bytes, ACL_MEMCPY_HOST_TO_DEVICE);
         }
     }
-    if (ret != 0) {
-        if (new_indices != nullptr) {
-            (void)DlAclApi::AclrtFree(new_indices);
-        }
-        if (new_offsets != nullptr) {
-            (void)DlAclApi::AclrtFree(new_offsets);
-        }
-        return ACLSHMEM_DL_FUNC_FAILED;
-    }
-    ReleaseActiveQpList(offsets, indices);
     offsets = reinterpret_cast<uint64_t>(new_offsets);
     indices = reinterpret_cast<uint64_t>(new_indices);
+    if (ret != 0) {
+        (void)ReleaseActiveQpList(offsets, indices);
+        return ACLSHMEM_DL_FUNC_FAILED;
+    }
     return ACLSHMEM_SUCCESS;
 }
 

@@ -61,7 +61,7 @@ public:
 private:
     Result CreateEndpoint();
     Result InitActualListenPort();
-    void DestroyEndpoint();
+    Result DestroyEndpoint();
     Result BuildEndpointDesc(EndpointDesc& desc);
     void ClearAllRegisterMRs();
     int CheckPrepareOptions(const HybmTransPrepareOptions& options);

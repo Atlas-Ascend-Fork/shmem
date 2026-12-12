@@ -426,6 +426,12 @@ ACLSHMEM_HOST_API int aclshmemx_init_attr_with_buffers(
  *        directly, which releases a specific instance by id without an explicit
  *        context switch.
  *
+ *        If collective heap cleanup fails, all PEs must retry finalize
+ *        before reinitializing the instance. After a failed initialization
+ *        leaves local cleanup pending, select the same instance and check
+ *        aclshmemx_init_status(). If it reports ACLSHMEM_STATUS_SHM_CREATED,
+ *        call finalize locally to finish cleanup before retrying initialization.
+ *
  * @return Returns 0 on success or an error code on failure
  */
 ACLSHMEM_HOST_API int aclshmem_finalize(void);
@@ -437,12 +443,35 @@ ACLSHMEM_HOST_API int aclshmem_finalize(void);
  *        active), then finalizes it. After finalization, if the destroyed
  *        instance was non-zero, the context falls back to instance 0.
  *        Recommended for multi-instance scenarios.
+ *        See aclshmem_finalize() for recovery after incomplete initialization
+ *        or heap cleanup.
  *
  * @param instance_id the unique identifier of the instance to finalize.
  * @return Returns 0 on success or an error code on failure
  */
 ACLSHMEM_HOST_API int aclshmemx_finalize(uint64_t instance_id);
 #define shmemx_finalize aclshmemx_finalize
+
+/**
+ * @brief Releases the active local SHMEM instance without collective synchronization.
+ * Select the target with aclshmemx_instance_ctx_set() before calling this API.
+ * Destroying a nonzero instance switches the active context to instance 0.
+ * @return ACLSHMEM_SUCCESS on success, or a nonzero error code.
+ * @note The target instance must use non-MPI bootstrap. Other instances may remain active.
+ * Serialize instance selection and abort together against context switches and
+ * host operations that use the active instance.
+ * Stop work on application streams, ensure that no in-flight device work or peer
+ * can still access the target's heap, and keep its device context current.
+ * Abort forcibly destroys the instance's default stream.
+ * Validation and default-stream destruction failures leave heap teardown unstarted.
+ * If team, heap or backend cleanup fails, the instance is no longer usable and
+ * collective finalize is rejected. Select the same instance and retry abort
+ * before reinitializing it. Resources already released are skipped on retry.
+ * Bootstrap shutdown can report an error after the backend has been released.
+ * In this case the instance context is still retired.
+ * Total abort time depends on the local resource cleanup.
+ */
+ACLSHMEM_HOST_API int aclshmemx_abort(void);
 
 /**
  * @brief returns the major and minor version.

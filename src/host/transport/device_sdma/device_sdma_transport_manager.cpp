@@ -261,31 +261,36 @@ Result SdmaTransportManager::LaunchSdmaAicpuKernel(uint64_t streams_addr, uint64
 
 Result SdmaTransportManager::CloseDevice()
 {
+    constexpr int32_t stream_timeout_ms = 1000;
+    for (auto& stream : streams_) {
+        if (stream.stream_) {
+            auto handle = reinterpret_cast<void*>(stream.stream_);
+            ACLSHMEM_CHECK_RET(aclrtSynchronizeStreamWithTimeout(handle, stream_timeout_ms));
+            ACLSHMEM_CHECK_RET(aclrtDestroyStream(handle));
+            stream.stream_ = 0;
+        }
+    }
     if (op_res_info_.streams_addr) {
-        (void)aclrtFree(reinterpret_cast<void*>(op_res_info_.streams_addr));
+        ACLSHMEM_CHECK_RET(aclrtFree(reinterpret_cast<void*>(op_res_info_.streams_addr)));
         op_res_info_.streams_addr = 0;
     }
     if (op_res_info_device_ptr_) {
-        (void)aclrtFree(op_res_info_device_ptr_);
+        ACLSHMEM_CHECK_RET(aclrtFree(op_res_info_device_ptr_));
         op_res_info_device_ptr_ = nullptr;
     }
     if (op_res_info_.workspace_addr) {
+        ACLSHMEM_CHECK_RET(aclrtFree(reinterpret_cast<void*>(op_res_info_.workspace_addr)));
         if (g_state.sdma_workspace_addr == op_res_info_.workspace_addr) {
             g_state.sdma_workspace_addr = 0;
         }
-        (void)aclrtFree(reinterpret_cast<void*>(op_res_info_.workspace_addr));
-    }
-    for (auto& stream : streams_) {
-        if (stream.stream_) {
-            (void)aclrtDestroyStream(reinterpret_cast<void*>(stream.stream_));
-        }
+        op_res_info_.workspace_addr = 0;
     }
     for (size_t i = 0; i < ACLSHMEM_MAX_AIV_PER_NPU; i++) {
         if (notify_arr_[i]) {
+            ACLSHMEM_CHECK_RET(aclrtDestroyNotify(notify_arr_[i]));
             if (g_state_host.notify_arr[i] == notify_arr_[i]) {
                 g_state_host.notify_arr[i] = nullptr;
             }
-            (void)aclrtDestroyNotify(notify_arr_[i]);
             notify_arr_[i] = nullptr;
         }
     }

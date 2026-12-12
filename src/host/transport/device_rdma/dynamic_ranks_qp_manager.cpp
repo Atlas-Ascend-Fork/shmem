@@ -146,7 +146,7 @@ int DynamicRanksQpManager::Startup(void* rdma) noexcept
     return ACLSHMEM_SUCCESS;
 }
 
-void DynamicRanksQpManager::Shutdown() noexcept { CloseServices(); }
+int DynamicRanksQpManager::Shutdown() noexcept { return CloseServices(); }
 
 void* DynamicRanksQpManager::GetQpHandleWithRankId(uint32_t rankId) const noexcept
 {
@@ -678,7 +678,7 @@ void DynamicRanksQpManager::ProcessUpdateRemoteMrTask() noexcept
     }
 }
 
-void DynamicRanksQpManager::CloseServices() noexcept
+int DynamicRanksQpManager::CloseServices() noexcept
 {
     if (backGroundThread_ != nullptr) {
         managerRunning_.store(false);
@@ -687,16 +687,18 @@ void DynamicRanksQpManager::CloseServices() noexcept
         backGroundThread_ = nullptr;
     }
 
-    std::vector<HccpSocketCloseInfo> socketCloseInfos;
     for (auto it = connections_.begin(); it != connections_.end(); ++it) {
         if (it->second.qpHandle != nullptr) {
             auto ret = DlHccpApi::RaQpDestroy(it->second.qpHandle);
             if (ret != 0) {
                 SHM_LOG_WARN("destroy QP to server: " << it->first << " failed: " << ret);
+                return ret;
             }
             it->second.qpHandle = nullptr;
         }
-
+    }
+    std::vector<HccpSocketCloseInfo> socketCloseInfos;
+    for (auto it = connections_.begin(); it != connections_.end(); ++it) {
         if (it->second.socketFd != nullptr) {
             HccpSocketCloseInfo info;
             info.handle = it->second.socketHandle;
@@ -724,6 +726,7 @@ void DynamicRanksQpManager::CloseServices() noexcept
     }
     connections_.clear();
     DestroyServerSocket();
+    return ACLSHMEM_SUCCESS;
 }
 
 std::vector<lite_mr_info> DynamicRanksQpManager::GenerateLocalLiteMrs() noexcept

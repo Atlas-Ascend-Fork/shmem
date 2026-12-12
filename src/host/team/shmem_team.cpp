@@ -293,6 +293,10 @@ inline int32_t device_team_update(int team_idx, aclshmemx_team_t* host_team_ptr)
         ACL_MEMCPY_HOST_TO_DEVICE);
     if (ret != 0) {
         SHM_LOG_ERROR("memcpy device team info failed, ret: " << ret);
+        if (team_idx == ACLSHMEM_TEAM_WORLD) {
+            g_state.team_pools[team_idx] = static_cast<aclshmemx_team_t*>(team_ptr);
+            return ret;
+        }
         ACLSHMEM_CHECK_RET(aclrtFree(team_ptr));
         return ACLSHMEM_INNER_ERROR;
     }
@@ -328,13 +332,11 @@ int32_t aclshmemi_team_init_sync_pool()
 {
     g_state.sync_pool = (uint64_t)aclshmem_malloc(SYNC_POOL_SIZE);
     if (g_state.sync_pool == 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("malloc sync pool failed.");
         return ACLSHMEM_INNER_ERROR;
     }
     auto ret = aclrtMemset((void*)g_state.sync_pool, SYNC_POOL_SIZE, 0, SYNC_POOL_SIZE);
     if (ret != 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("memset sync pool failed. ret=" << ret);
         return ACLSHMEM_INNER_ERROR;
     }
@@ -345,13 +347,11 @@ int32_t aclshmemi_team_init_sync_counter()
 {
     g_state.sync_counter = (uint64_t)aclshmem_malloc(SYNC_COUNTERS_SIZE);
     if (g_state.sync_counter == 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("malloc sync counter failed.");
         return ACLSHMEM_INNER_ERROR;
     }
     auto ret = aclrtMemset((void*)g_state.sync_counter, SYNC_COUNTERS_SIZE, 0, SYNC_COUNTERS_SIZE);
     if (ret != 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("memset sync counter failed.");
         return ACLSHMEM_INNER_ERROR;
     }
@@ -368,13 +368,11 @@ int32_t aclshmemi_team_init_core_sync_pool(uint32_t aiv_count)
     size_t core_sync_pool_size = static_cast<size_t>(aiv_count) * core_sync_stride * ACLSHMEM_SYNCBIT_SIZE;
     auto ret = aclrtMalloc((void**)&(g_state.core_sync_pool), core_sync_pool_size, ACL_MEM_MALLOC_HUGE_FIRST);
     if (ret != 0 || g_state.core_sync_pool == 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("malloc core sync pool failed.");
         return ACLSHMEM_INNER_ERROR;
     }
     ret = aclrtMemset((void*)g_state.core_sync_pool, core_sync_pool_size, 0, core_sync_pool_size);
     if (ret != 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("memset core sync pool failed.");
         return ACLSHMEM_INNER_ERROR;
     }
@@ -386,14 +384,12 @@ int32_t aclshmemi_team_init_core_sync_counter()
     auto ret =
         aclrtMalloc((void**)&(g_state.core_sync_counter), ACLSHMEM_CORE_SYNC_COUNTER_SIZE, ACL_MEM_MALLOC_HUGE_FIRST);
     if (ret != 0 || g_state.core_sync_counter == 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("malloc core sync counter failed, ret=" << ret);
         return ACLSHMEM_INNER_ERROR;
     }
     ret = aclrtMemset(
         (void*)g_state.core_sync_counter, ACLSHMEM_CORE_SYNC_COUNTER_SIZE, 0, ACLSHMEM_CORE_SYNC_COUNTER_SIZE);
     if (ret != 0) {
-        aclshmemi_team_finalize();
         SHM_LOG_ERROR("memset core sync counter failed, ret=" << ret);
         return ACLSHMEM_INNER_ERROR;
     }
@@ -427,7 +423,6 @@ int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count)
     aclshmemi_team_populate_pe_mappings_from_constant_stride(&aclshmem_team_world);
     int ret = device_team_update(ACLSHMEM_TEAM_WORLD, &aclshmem_team_world);
     if (ret != 0) {
-        aclshmemi_team_finalize();
         return ret;
     }
 
@@ -458,49 +453,63 @@ int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count)
         g_team_exchange_buffer = static_cast<uint8_t*>(aclshmem_malloc(bytes));
         int32_t local_status = g_team_exchange_buffer == nullptr ? ACLSHMEM_INNER_ERROR :
                                                                    aclrtMemset(g_team_exchange_buffer, bytes, 0, bytes);
-        // 初始化本来就由全员参与，成功收尾或集合清理之前先汇总新增缓冲的准备结果。
+        // 初始化时汇总准备结果，失败后由实例回收各自已经取得的资源。
         std::array<int32_t, ACLSHMEM_MAX_PES> peer_status;
         ret = g_boot_handle.allgather(&local_status, peer_status.data(), sizeof(local_status), &g_boot_handle);
-        // 任一 PE 准备失败，所有 PE 都进入相同的清理路径。
         for (int i = 0; ret == ACLSHMEM_SUCCESS && i < size; ++i) {
             ret = peer_status[i];
         }
         if (ret != ACLSHMEM_SUCCESS) {
-            // 局部分配失败时各端指针可能不同，先本地回收新增缓冲，避免 collective free 缺员。
-            if (g_team_exchange_buffer != nullptr) {
-                (void)aclshmemi_memory_manager->release(g_team_exchange_buffer);
-                g_team_exchange_buffer = nullptr;
-            }
-            aclshmemi_team_finalize();
             return ACLSHMEM_INNER_ERROR;
         }
     }
     return ACLSHMEM_SUCCESS;
 }
 
-int32_t aclshmemi_team_finalize()
+void aclshmemi_team_switch_context(aclshmemi_team_context& current, const aclshmemi_team_context& next)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
+    current.pool = g_aclshmem_team_pool;
+    current.exchange_buffer = g_team_exchange_buffer;
+    current.mask = g_team_mask;
+    g_aclshmem_team_pool = next.pool;
+    g_team_exchange_buffer = next.exchange_buffer;
+    g_team_mask = next.mask;
+}
+
+int32_t aclshmemi_team_finalize(bool collective)
 {
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
     /* Destroy all undestroyed teams */
     int team_size = g_instance_ctx->id == 0 ? ACLSHMEM_MAX_TEAMS : 1;
     for (int32_t i = 0; i < team_size; i++) {
         aclshmem_team_t team = i;
-        if (is_valid_team(team)) {
+        if (!collective && g_state.team_pools[team] != nullptr) {
+            // Local teardown starts after access has stopped. The instance's device state is discarded with the heap.
+            ACLSHMEM_CHECK_RET(aclrtFree(g_state.team_pools[team]));
+            g_state.team_pools[team] = nullptr;
+        } else if (collective && is_valid_team(team)) {
             aclshmem_team_destroy(team);
         }
     }
 
     // 仅实例 0 持有创建协商暂存区，其生命周期与 team 模块一致。
     if (g_instance_ctx->id == 0 && g_team_exchange_buffer != nullptr) {
-        aclshmem_free(g_team_exchange_buffer);
+        if (collective) {
+            aclshmem_free(g_team_exchange_buffer);
+        }
         g_team_exchange_buffer = nullptr;
     }
     if (g_state.sync_counter != 0) {
-        aclshmem_free(reinterpret_cast<void*>(g_state.sync_counter));
+        if (collective) {
+            aclshmem_free(reinterpret_cast<void*>(g_state.sync_counter));
+        }
         g_state.sync_counter = 0;
     }
     if (g_state.sync_pool != 0) {
-        aclshmem_free(reinterpret_cast<void*>(g_state.sync_pool));
+        if (collective) {
+            aclshmem_free(reinterpret_cast<void*>(g_state.sync_pool));
+        }
         g_state.sync_pool = 0;
     }
     if (g_state.core_sync_counter != 0) {

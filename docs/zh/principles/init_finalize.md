@@ -64,16 +64,28 @@ rank 0: 广播 uid                              // 库不负责广播
 | `aclshmemx_init_status()` | 含义 |
 |---------------------------|------|
 | `ACLSHMEM_STATUS_NOT_INITIALIZED` | `is_aclshmem_created == false` |
-| `ACLSHMEM_STATUS_SHM_CREATED` | 堆已建，子模块初始化中（中间态） |
+| `ACLSHMEM_STATUS_SHM_CREATED` | 实例尚不可用。初始化或清理尚未完成，heap 可能未完整创建。 |
 | `ACLSHMEM_STATUS_IS_INITIALIZED` | 可调用 `aclshmem_malloc`、RMA、team 等 |
 
 同一 `instance_id` 不可重复 init：`setup_heap` 置 `is_aclshmem_created = true` 后不得再次调用 `aclshmemx_init_attr`。
 
 ### 1.5 终止约束
 
-1. 每个 PE 均须 finalize。
-2. finalize 前等待 device kernel / stream 完成；各 PE 须对称进入 finalize，以便 Bootstrap 拆除前经 `aclshmemi_control_barrier_all` 在 Config Store 上对齐（见 §4.2）。
-3. finalize 后不得再调用 SHMEM API。
+正常退出时，所有 PE 等待该实例的 device kernel 和 stream 完成，再对称调用 finalize。退出后的实例需要重新初始化才能使用。
+
+当本次初始化返回失败时，先选回目标实例并调用 `aclshmemx_init_status()`。若返回 `ACLSHMEM_STATUS_SHM_CREATED`，在本地调用 `aclshmem_finalize()` 完成回滚，再重新初始化。若目标实例已不存在或状态是 `ACLSHMEM_STATUS_NOT_INITIALIZED`，可直接重试初始化。若状态仍是 `ACLSHMEM_STATUS_IS_INITIALIZED`，说明目标实例仍在使用，例如本次调用是被拒绝的重复初始化。
+
+部分 PE 失联时，存活 PE 可以对使用非 MPI bootstrap 的目标实例调用 `aclshmemx_abort()`。调用方先停止相关设备工作，确保所有在途操作及其他 PE 均不再访问该实例的 heap，并保持该实例所在设备的 context 为当前 context。将选择实例和 abort 作为一组操作，与使用或切换当前实例的其他 Host 操作串行化。
+
+```c
+int abort_instance(uint64_t instance_id)
+{
+    int status = aclshmemx_instance_ctx_set(instance_id);
+    return status == ACLSHMEM_SUCCESS ? aclshmemx_abort() : status;
+}
+```
+
+Abort 强制销毁实例的默认 stream，执行本地清理后返回调用者。进程及其他实例可继续使用。总耗时取决于本地资源清理。可重试的失败阶段见 `aclshmemx_abort()` 的 API 注释。
 
 ---
 
@@ -94,8 +106,9 @@ rank 0: 广播 uid                              // 库不负责广播
 
 | 接口 | 说明 |
 |------|------|
-| `aclshmem_finalize` | 释放当前活动 instance。 |
-| `aclshmemx_finalize` | 按 `instance_id` 释放。 |
+| `aclshmem_finalize` | 正常退出时集体释放当前活动实例，也用于完成待处理的本地初始化回滚。 |
+| `aclshmemx_finalize` | 选择 `instance_id` 并执行相同的清理。 |
+| `aclshmemx_abort` | 仅清理当前活动的本地实例，无需其他 PE 参与。 |
 
 ### 算子内辅助
 

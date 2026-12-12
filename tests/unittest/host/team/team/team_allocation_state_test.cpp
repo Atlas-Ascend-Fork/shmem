@@ -25,6 +25,7 @@
 void aclshmemi_team_fail_next_device_update_for_test();
 void aclshmemi_team_fill_mask_for_test(int32_t free_team);
 void aclshmemi_team_restore_mask_for_test();
+bool aclshmemi_fail_init_state_copy_for_test(const void* src);
 
 namespace {
 int init_rendezvous[2] = {-1, -1};
@@ -49,6 +50,9 @@ thread_local aclrtMemcpyKind fail_team_copy_kind = ACL_MEMCPY_HOST_TO_DEVICE;
 extern "C" aclError aclrtMemcpy(void* dst, size_t size, const void* src, size_t count, aclrtMemcpyKind kind)
 {
     static const auto real_memcpy = reinterpret_cast<decltype(&aclrtMemcpy)>(dlsym(RTLD_NEXT, "aclrtMemcpy"));
+    if (aclshmemi_fail_init_state_copy_for_test(src)) {
+        return ACL_ERROR_INVALID_PARAM;
+    }
     // 记录通知区地址，区分同为 8 字节的控制信号和双 PE 状态回读。
     if (kind == ACL_MEMCPY_HOST_TO_DEVICE && count == sizeof(uint64_t)) {
         control_slot = reinterpret_cast<uintptr_t>(dst);

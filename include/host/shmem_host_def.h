@@ -118,7 +118,7 @@ enum aclshmemx_bootstrap_t : unsigned int {
  */
 enum aclshmemx_init_status_t {
     ACLSHMEM_STATUS_NOT_INITIALIZED = 0, ///< Uninitialized.
-    ACLSHMEM_STATUS_SHM_CREATED,         ///< Shared memory heap creation is complete.
+    ACLSHMEM_STATUS_SHM_CREATED,         ///< Instance is unusable while initialization or cleanup is incomplete.
     ACLSHMEM_STATUS_IS_INITIALIZED,      ///< Initialization is complete.
     ACLSHMEM_STATUS_INVALID = INT_MAX,   ///< Invalid status code.
 };

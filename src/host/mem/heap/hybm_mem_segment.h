@@ -27,6 +27,7 @@ class MemSegment;
 using MemSegmentPtr = std::shared_ptr<MemSegment>;
 
 struct MemSliceStatus {
+    bool mapped = true;
     std::shared_ptr<MemSlice> slice;
     void* handle;
 
