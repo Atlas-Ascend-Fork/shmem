@@ -170,9 +170,7 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_udma_unwrap_wq_tail(uint32_t old_tail, uint32
 
 ACLSHMEM_DEVICE uint32_t aclshmemi_udma_poll_cq(uint32_t slot, uint32_t qp_idx, uint32_t idx)
 {
-    if (idx == 0) {
-        return 0;
-    }
+    // idx == 0 is a legal target once cqe_cnt wraps; only cur_tail == idx means nothing to poll.
     __gm__ aclshmemi_aiv_udma_info_t* udma_info = aclshmemi_udma_qp_info_fetch();
     __gm__ aclshmemi_udma_qp_table_t* tbl = aclshmemi_udma_active_table(udma_info);
     uint32_t qp_num = udma_info->qp_num;
@@ -1212,9 +1210,10 @@ ACLSHMEM_DEVICE void aclshmemx_udma_quiet(int pe)
     uint32_t actual_pe = static_cast<uint32_t>(pe);
     if constexpr (ACLSHMEM_RELAY_SUPPORTED) {
         uint32_t rank_count = static_cast<uint32_t>(aclshmemi_get_total_pe());
-        // Drain every (pe, relay_pe) slot. Slots that never produced a CQE have cqe_cnt==0
-        // and poll_cq returns immediately. UDMA does not support self ops (pe == myPe), so the
-        // (pe, pe) diagonal is never posted to and host leaves it unfilled -- skip it.
+        // Drain every (pe, relay_pe) slot. Slots with no pending CQE return immediately inside
+        // poll_cq, and a cqe_cnt that wrapped to 0 is still polled. UDMA does not support self
+        // ops (pe == myPe), so the (pe, pe) diagonal is never posted to and host leaves it
+        // unfilled -- skip it.
         for (uint32_t relay_pe = 0; relay_pe < rank_count; ++relay_pe) {
             if (relay_pe == actual_pe) {
                 continue;
@@ -1227,11 +1226,7 @@ ACLSHMEM_DEVICE void aclshmemx_udma_quiet(int pe)
                 // Slot the host never filled: no channel for this (pe, relay_pe) pair.
                 continue;
             }
-            uint32_t cqe_cnt = state->cqe_cnt;
-            if (cqe_cnt == 0) {
-                continue;
-            }
-            aclshmemi_udma_poll_cq(slot, 0, cqe_cnt);
+            aclshmemi_udma_poll_cq(slot, 0, state->cqe_cnt);
         }
     } else {
         // Original direct path: poll only the single slot == pe. Does not read rankCount.
