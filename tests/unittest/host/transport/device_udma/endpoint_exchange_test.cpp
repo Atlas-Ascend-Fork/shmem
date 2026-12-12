@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 
@@ -353,6 +354,38 @@ protected:
         DlAclApi::pAclrtFree = RecordAclFree;
     }
 
+    static void CheckDeviceBufferCleanupRetry()
+    {
+        static void* fail_once = nullptr;
+        static std::vector<void*> frees;
+        DlAclApi::pAclrtFree = [](void* ptr) -> int {
+            frees.push_back(ptr);
+            if (ptr == fail_once) {
+                fail_once = nullptr;
+                return ACLSHMEM_DL_FUNC_FAILED;
+            }
+            return ACLSHMEM_SUCCESS;
+        };
+        int storage[4]{};
+        const std::vector<void*> expected{&storage[0], &storage[1], &storage[2], &storage[3]};
+        for (auto target : expected) {
+            UdmaTransportManager manager;
+            manager.udma_info_dev_ = expected[0];
+            manager.eid_dev_ = expected[1];
+            manager.amo_dev_list_ = {expected[2]};
+            manager.queue_state_dev_list_ = {expected[3]};
+            fail_once = target;
+            frees.clear();
+
+            EXPECT_EQ(manager.CloseDevice(), ACLSHMEM_DL_FUNC_FAILED);
+            EXPECT_EQ(manager.CloseDevice(), ACLSHMEM_SUCCESS);
+            auto expected_with_retry = expected;
+            const auto failed = std::find(expected_with_retry.begin(), expected_with_retry.end(), target);
+            expected_with_retry.insert(failed, target);
+            EXPECT_EQ(frees, expected_with_retry);
+        }
+    }
+
     static SqContext MakeSqContext(uint32_t jfs_id, uint64_t sq_va, uint64_t db_va)
     {
         SqContext context{};
@@ -440,6 +473,8 @@ protected:
     inline static std::vector<EndpointHandle> channel_create_with_config_endpoints_;
     inline static size_t legacy_channel_create_calls_{0};
 };
+
+TEST_F(UdmaEndpointExchangeTest, RetriesOnlyRemainingDeviceBuffers) { CheckDeviceBufferCleanupRetry(); }
 
 TEST_F(UdmaEndpointExchangeTest, BuildsChannelsThroughConfigApisWhenSharedJettyEnabled)
 {

@@ -109,16 +109,21 @@ int FixedRanksQpManager::Startup(void* rdma) noexcept
     return ACLSHMEM_SUCCESS;
 }
 
-void FixedRanksQpManager::Shutdown() noexcept
+int FixedRanksQpManager::Shutdown() noexcept
 {
-    CloseServices();
+    const auto status = CloseServices();
+    if (status != ACLSHMEM_SUCCESS) {
+        return status;
+    }
     if (qpInfo_ != nullptr) {
         auto ret = DlAclApi::AclrtFree(qpInfo_);
         if (ret != 0) {
             SHM_LOG_WARN(rankId_ << " free qpInfo device memory failed: " << ret);
+            return ret;
         }
         qpInfo_ = nullptr;
     }
+    return ACLSHMEM_SUCCESS;
 }
 
 int FixedRanksQpManager::WaitingConnectionReady() noexcept
@@ -707,7 +712,7 @@ void FixedRanksQpManager::CopyAiCQInfo(struct AiQpRMACQ& dest, const ai_data_pla
     }
 }
 
-void FixedRanksQpManager::CloseServices() noexcept
+int FixedRanksQpManager::CloseServices() noexcept
 {
     if (serverConnectThread_ != nullptr) {
         serverConnectThread_->join();
@@ -719,33 +724,33 @@ void FixedRanksQpManager::CloseServices() noexcept
         clientConnectThread_ = nullptr;
     }
 
-    CloseServerConnections();
-    SHM_LOG_INFO(rankId_ << " server connections closed.");
-
-    CloseClientConnections();
-    SHM_LOG_INFO(rankId_ << " client connections closed.");
+    const auto serverStatus = CloseServerConnections();
+    const auto clientStatus = CloseClientConnections();
+    return serverStatus == ACLSHMEM_SUCCESS ? clientStatus : serverStatus;
 }
 
-void FixedRanksQpManager::CloseClientConnections() noexcept { CloseConnections(clientConnections_); }
+int FixedRanksQpManager::CloseClientConnections() noexcept { return CloseConnections(clientConnections_); }
 
-void FixedRanksQpManager::CloseServerConnections() noexcept
+int FixedRanksQpManager::CloseServerConnections() noexcept
 {
     DestroyServerSocket();
-    CloseConnections(serverConnections_);
+    return CloseConnections(serverConnections_);
 }
 
-void FixedRanksQpManager::CloseConnections(std::unordered_map<uint32_t, ConnectionChannel>& connections) noexcept
+int FixedRanksQpManager::CloseConnections(std::unordered_map<uint32_t, ConnectionChannel>& connections) noexcept
 {
-    std::vector<HccpSocketCloseInfo> socketCloseInfos;
     for (auto it = connections.begin(); it != connections.end(); ++it) {
         if (it->second.qpHandles[CONN_QP_AI_CORE] != nullptr) {
             auto ret = DlHccpApi::RaQpDestroy(it->second.qpHandles[CONN_QP_AI_CORE]);
             if (ret != 0) {
                 SHM_LOG_WARN(rankId_ << " destroy AI QP to server: " << it->first << " failed: " << ret);
+                return ret;
             }
             it->second.qpHandles[CONN_QP_AI_CORE] = nullptr;
         }
-
+    }
+    std::vector<HccpSocketCloseInfo> socketCloseInfos;
+    for (auto it = connections.begin(); it != connections.end(); ++it) {
         if (it->second.socketFd != nullptr) {
             HccpSocketCloseInfo info;
             info.handle = it->second.socketHandle;
@@ -783,6 +788,7 @@ void FixedRanksQpManager::CloseConnections(std::unordered_map<uint32_t, Connecti
     }
 
     connections.clear();
+    return ACLSHMEM_SUCCESS;
 }
 } // namespace device
 } // namespace transport

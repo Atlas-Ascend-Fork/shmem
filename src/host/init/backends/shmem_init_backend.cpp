@@ -177,6 +177,10 @@ int aclshmemi_init_backend::release_aclshmem_entity(uint64_t instance_id)
         return ACLSHMEM_INNER_ERROR;
     }
     entity_member* elem = it->second;
+    if (elem->hbm_entity != nullptr || elem->dram_entity != nullptr) {
+        SHM_LOG_ERROR("Cannot release backend state while heap entities still exist.");
+        return ACLSHMEM_INNER_ERROR;
+    }
 
     if (elem->entity_host_state != nullptr) {
         elem->entity_host_state->is_aclshmem_created = false;
@@ -304,21 +308,12 @@ int aclshmemi_init_backend::create_entity(aclshmem_mem_type_t mem_type)
     std::string defaultNic = "10002";
     std::copy_n(defaultNic.c_str(), defaultNic.size() + 1, options.nic);
     transport_options.nic = defaultNic;
-    auto entity_id = instance_id << 1;
-    if (mem_type == HOST_SIDE) {
-        elem->dram_entity = hybm_create_entity_with_transport_options(entity_id + 1, &options, &transport_options, 0);
-        if (elem->dram_entity == nullptr) {
-            SHM_LOG_ERROR("create host dram entity failed");
-            return ACLSHMEM_SMEM_ERROR;
-        }
-        return ACLSHMEM_SUCCESS;
-    }
-
-    elem->hbm_entity = hybm_create_entity_with_transport_options(entity_id, &options, &transport_options, 0);
-    if (elem->hbm_entity == nullptr) {
-        SHM_LOG_ERROR("create device hbm entity failed");
-        return ACLSHMEM_SMEM_ERROR;
-    }
+    const bool host_heap = mem_type == HOST_SIDE;
+    const auto entity_id = (instance_id << 1) + (host_heap ? 1 : 0);
+    auto& entity = host_heap ? elem->dram_entity : elem->hbm_entity;
+    ACLSHMEM_CHECK_RET(
+        hybm_create_entity_with_transport_options(entity_id, &options, &transport_options, 0, entity),
+        "Failed to initialize heap entity", ACLSHMEM_SMEM_ERROR);
     return ACLSHMEM_SUCCESS;
 }
 
@@ -833,6 +828,7 @@ int aclshmemi_init_backend::remove_heap(aclshmem_mem_type_t mem_type)
         return ACLSHMEM_SUCCESS;
     }
 
+    ACLSHMEM_CHECK_RET(hybm_close_transport(entity));
     auto host_state = elem->entity_host_state;
     auto device_state = elem->entity_device_state;
     if (host_state == nullptr || device_state == nullptr) {
@@ -842,38 +838,55 @@ int aclshmemi_init_backend::remove_heap(aclshmem_mem_type_t mem_type)
     }
 
     if (host_state->p2p_device_heap_base != nullptr) {
+        if (device_state->p2p_device_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->p2p_device_heap_base));
+            device_state->p2p_device_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->p2p_device_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->p2p_device_heap_base));
         host_state->p2p_device_heap_base = nullptr;
     }
     if (host_state->rdma_device_heap_base != nullptr) {
+        if (device_state->rdma_device_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->rdma_device_heap_base));
+            device_state->rdma_device_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->rdma_device_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->rdma_device_heap_base));
         host_state->rdma_device_heap_base = nullptr;
     }
     if (host_state->sdma_device_heap_base != nullptr) {
+        if (device_state->sdma_device_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->sdma_device_heap_base));
+            device_state->sdma_device_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->sdma_device_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->sdma_device_heap_base));
         host_state->sdma_device_heap_base = nullptr;
     }
     if (host_state->p2p_host_heap_base != nullptr) {
+        if (device_state->p2p_host_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->p2p_host_heap_base));
+            device_state->p2p_host_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->p2p_host_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->p2p_host_heap_base));
         host_state->p2p_host_heap_base = nullptr;
     }
     if (host_state->rdma_host_heap_base != nullptr) {
+        if (device_state->rdma_host_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->rdma_host_heap_base));
+            device_state->rdma_host_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->rdma_host_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->rdma_host_heap_base));
         host_state->rdma_host_heap_base = nullptr;
     }
     if (host_state->sdma_host_heap_base != nullptr) {
+        if (device_state->sdma_host_heap_base != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtFree(device_state->sdma_host_heap_base));
+            device_state->sdma_host_heap_base = nullptr;
+        }
         ACLSHMEM_CHECK_RET(aclrtFreeHost(host_state->sdma_host_heap_base));
-        ACLSHMEM_CHECK_RET(aclrtFree(device_state->sdma_host_heap_base));
         host_state->sdma_host_heap_base = nullptr;
     }
 
-    hybm_unmap(entity, 0);
-    return ACLSHMEM_SUCCESS;
+    return hybm_unmap(entity, 0);
 }
 
 int aclshmemi_init_backend::release_heap(aclshmem_mem_type_t mem_type)
@@ -897,29 +910,8 @@ int aclshmemi_init_backend::release_heap(aclshmem_mem_type_t mem_type)
         return ACLSHMEM_SUCCESS;
     }
 
-    int32_t firstError = ACLSHMEM_SUCCESS;
-
-    // release reserved_mem
-    const bool useUserBufferHeap = mem_type == DEVICE_SIDE && elem->user_buffer_heap_input != nullptr;
-    if (reserved_mem != nullptr || useUserBufferHeap) {
-        auto ret = hybm_unreserve_mem_space(entity, 0, reserved_mem);
-        if (ret != 0) {
-            SHM_LOG_INFO("unreserve mem space failed: " << ret);
-            firstError = ret;
-        }
-        if (useUserBufferHeap) {
-            const int32_t gateStatus =
-                aclshmemi_collective_status_gate(ret, elem->entity_host_state->npes, elem->entity_boot_handle);
-            if (firstError == ACLSHMEM_SUCCESS && gateStatus != ACLSHMEM_SUCCESS) {
-                firstError = gateStatus;
-            }
-        }
-    } else {
-        SHM_LOG_DEBUG("reserved_mem not reserved, skip release.");
-    }
-
-    // release entity resource
-    hybm_destroy_entity(entity, 0);
+    ACLSHMEM_CHECK_RET(hybm_unreserve_mem_space(entity, 0, reserved_mem));
+    ACLSHMEM_CHECK_RET(hybm_destroy_entity(entity, 0));
     if (mem_type == HOST_SIDE) {
         elem->dram_slice = nullptr;
         elem->dram_gva = nullptr;
@@ -929,7 +921,7 @@ int aclshmemi_init_backend::release_heap(aclshmem_mem_type_t mem_type)
         elem->hbm_gva = nullptr;
         elem->hbm_entity = nullptr;
     }
-    return firstError;
+    return ACLSHMEM_SUCCESS;
 }
 
 int aclshmemi_init_backend::aclshmemi_control_barrier_all() { return g_boot_handle.barrier(&g_boot_handle); }

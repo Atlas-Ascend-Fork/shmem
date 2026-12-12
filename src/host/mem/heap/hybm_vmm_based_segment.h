@@ -72,7 +72,12 @@ private:
 
     std::map<uint16_t, MemSliceStatus> slices_;
     std::map<uint16_t, std::string> exportMap_;
-    std::map<uint64_t, drv_mem_handle_t*> mappedMem_;
+    struct ImportedMapping {
+        drv_mem_handle_t* handle;
+        bool mapped = true;
+    };
+    static Result ReleaseImportedMapping(uint64_t address, ImportedMapping& mapping) noexcept;
+    std::map<uint64_t, ImportedMapping> mappedMem_;
     std::map<uint16_t, MemExportInfo> importMap_;
 };
 } // namespace shm

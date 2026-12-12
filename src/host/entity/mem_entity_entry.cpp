@@ -288,36 +288,43 @@ HYBM_API void hybm_uninit(void) { (void)hybm_uninit_with_status(); }
 
 HYBM_API hybm_entity_t hybm_create_entity(uint16_t id, const hybm_options* options, uint32_t flags)
 {
-    return hybm_create_entity_with_transport_options(id, options, nullptr, flags);
+    hybm_entity_t entity = nullptr;
+    if (hybm_create_entity_with_transport_options(id, options, nullptr, flags, entity) != ACLSHMEM_SUCCESS) {
+        if (entity != nullptr) {
+            const auto status = hybm_destroy_entity(entity, flags);
+            if (status != ACLSHMEM_SUCCESS) {
+                SHM_LOG_ERROR("entity initialization rollback failed: " << status);
+            }
+        }
+        return nullptr;
+    }
+    return entity;
 }
 
-hybm_entity_t hybm_create_entity_with_transport_options(
-    uint16_t id, const hybm_options* options, const transport::TransportOptions* transport_options, uint32_t flags)
+int32_t hybm_create_entity_with_transport_options(
+    uint16_t id, const hybm_options* options, const transport::TransportOptions* transport_options, uint32_t flags,
+    hybm_entity_t& result)
 {
     auto& factory = shm::MemEntityFactory::Instance();
     auto entity = factory.GetOrCreateEngine(id, flags);
     if (entity == nullptr) {
         SHM_LOG_ERROR("create entity failed.");
-        return nullptr;
+        return ACLSHMEM_SMEM_ERROR;
     }
 
-    auto ret = entity->Initialize(options, transport_options);
-    if (ret != 0) {
-        shm::MemEntityFactory::Instance().RemoveEngine(entity.get());
-        SHM_LOG_ERROR("initialize entity failed: " << ret);
-        return nullptr;
-    }
-
-    return entity.get();
+    // The caller owns cleanup even when Initialize only partially succeeds.
+    result = entity.get();
+    return entity->Initialize(options, transport_options);
 }
 
-HYBM_API void hybm_destroy_entity(hybm_entity_t e, uint32_t flags)
+HYBM_API int32_t hybm_destroy_entity(hybm_entity_t e, uint32_t flags)
 {
-    SHM_ASSERT_RET_VOID(e != nullptr);
+    SHM_ASSERT_RETURN(e != nullptr, ACLSHMEM_INVALID_PARAM);
     auto entity = shm::MemEntityFactory::Instance().FindEngineByPtr(e);
-    SHM_ASSERT_RET_VOID(entity != nullptr);
-    entity->UnInitialize();
+    SHM_ASSERT_RETURN(entity != nullptr, ACLSHMEM_INVALID_PARAM);
+    ACLSHMEM_CHECK_RET(entity->UnInitialize());
     shm::MemEntityFactory::Instance().RemoveEngine(e);
+    return ACLSHMEM_SUCCESS;
 }
 
 HYBM_API int32_t hybm_reserve_mem_space(hybm_entity_t e, uint32_t flags, void** reservedMem)
@@ -497,10 +504,16 @@ HYBM_API int32_t hybm_set_extra_context(hybm_entity_t e, const void* context, ui
     return ACLSHMEM_SUCCESS;
 }
 
-HYBM_API void hybm_unmap(hybm_entity_t e, uint32_t flags)
+int32_t hybm_close_transport(hybm_entity_t e)
 {
-    SHM_ASSERT_RET_VOID(e != nullptr);
     auto entity = shm::MemEntityFactory::Instance().FindEngineByPtr(e);
-    SHM_ASSERT_RET_VOID(entity != nullptr);
-    entity->Unmap();
+    return entity == nullptr ? ACLSHMEM_INVALID_PARAM : entity->CloseTransport();
+}
+
+HYBM_API int32_t hybm_unmap(hybm_entity_t e, uint32_t flags)
+{
+    SHM_ASSERT_RETURN(e != nullptr, ACLSHMEM_INVALID_PARAM);
+    auto entity = shm::MemEntityFactory::Instance().FindEngineByPtr(e);
+    SHM_ASSERT_RETURN(entity != nullptr, ACLSHMEM_INVALID_PARAM);
+    return entity->Unmap();
 }

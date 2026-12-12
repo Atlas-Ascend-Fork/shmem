@@ -47,7 +47,6 @@ public:
 
 private:
     TransManagerPtr GetManager(TransportType type) const;
-    void CloseManagersReverse();
 
 private:
     std::array<TransManagerPtr, TT_BUTT> managers_{};

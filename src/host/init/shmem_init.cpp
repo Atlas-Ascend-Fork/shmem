@@ -113,12 +113,21 @@ static uint32_t g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
 // Instance context used to store global_resources
 struct aclshmem_context {
     uint64_t instance_id = 0;
+    bool local_abort_supported = false;
+    bool abort_in_progress = false;
+    bool finalize_in_progress = false;
+    bool finalize_heaps_released = false;
+    bool finalize_backend_released = false;
+    bool init_rollback_pending = false;
+    bool rollback_team_pending = false;
+    bool device_state_initialized = false;
 
     aclshmem_device_host_state_t state = ACLSHMEM_DEVICE_HOST_STATE_INITIALIZER;
     aclshmem_host_state_t host_state = {nullptr, DEFAULT_TEVENT, DEFAULT_BLOCK_NUM};
+    aclshmemi_team_context team_context{};
 
     void* bootstrap_plugin_hdl = nullptr;
-    aclshmemi_bootstrap_handle_t boot_handle;
+    aclshmemi_bootstrap_handle_t boot_handle{};
 
     std::shared_ptr<memory_manager> dev_mem_manager = nullptr;
     std::shared_ptr<memory_manager> host_mem_manager = nullptr;
@@ -1257,6 +1266,7 @@ int aclshmemx_instance_ctx_set_impl(uint64_t instance_id)
         current_context->dev_mem_manager = aclshmemi_memory_manager;
         current_context->host_mem_manager = aclshmemi_host_memory_manager;
         aclshmemi_exception_report_save_context(current_context->exception_report_context);
+        aclshmemi_team_switch_context(current_context->team_context, new_context->team_context);
 
         // Set Global_vars by new_context
         g_state = new_context->state;
@@ -1281,9 +1291,82 @@ enum class InitHeapMode : uint8_t {
     USER_BUFFER_HEAP,
 };
 
+static int32_t aclshmemi_release_instance_heaps(bool collective)
+{
+    for (auto heap : {DEVICE_SIDE, HOST_SIDE}) {
+        if (collective && heap == HOST_SIDE && !check_support_d2h()) {
+            break;
+        }
+        int32_t status = init_manager->remove_heap(heap);
+        if (collective) {
+            status = aclshmemi_collective_status_gate(status, g_state.npes, &g_boot_handle);
+        }
+        ACLSHMEM_CHECK_RET(status);
+        status = init_manager->release_heap(heap);
+        if (collective) {
+            status = aclshmemi_collective_status_gate(status, g_state.npes, &g_boot_handle);
+        }
+        ACLSHMEM_CHECK_RET(status);
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+#ifdef ACLSHMEM_UNIT_TEST
+static thread_local bool fail_next_backend_release = false;
+
+void aclshmemi_fail_next_backend_release_for_test() { fail_next_backend_release = true; }
+#endif
+
+static int32_t aclshmemi_release_instance_backend(aclshmem_context& context)
+{
+    if (context.device_state_initialized) {
+        const auto status = init_manager->finalize_device_state();
+        // On dev the entity layer owns pending metadata retirement after the backend drops its reference.
+        context.device_state_initialized = false;
+        ACLSHMEM_CHECK_RET(status);
+    }
+#ifdef ACLSHMEM_UNIT_TEST
+    if (fail_next_backend_release) {
+        fail_next_backend_release = false;
+        return ACLSHMEM_INNER_ERROR;
+    }
+#endif
+    return init_manager->release_aclshmem_entity(context.instance_id);
+}
+
+static int32_t aclshmemi_rollback_instance_resources(aclshmem_context& context)
+{
+    if (g_state_host.default_stream != nullptr) {
+        ACLSHMEM_CHECK_RET(aclrtDestroyStreamForce(g_state_host.default_stream));
+        g_state_host.default_stream = nullptr;
+    }
+    if (context.rollback_team_pending) {
+        ACLSHMEM_CHECK_RET(aclshmemi_team_finalize(false));
+        context.rollback_team_pending = false;
+    }
+    memory_manager_destroy();
+    ACLSHMEM_CHECK_RET(aclshmemi_release_instance_heaps(false));
+    return aclshmemi_release_instance_backend(context);
+}
+
+static void aclshmemi_put_init_manager(bool reset_config)
+{
+    if (--g_init_manager_count == 0) {
+        delete init_manager;
+        init_manager = nullptr;
+    }
+    if (init_manager == nullptr && reset_config) {
+        g_rdma_qp_config = shm::transport::TransportOptions::RdmaQpConfig{};
+        g_udma_qp_config = shm::transport::UdmaQpConfig{};
+        g_sdma_qp_config = shm::transport::SdmaQpConfig{};
+        g_qp_config_frozen = false;
+        g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
+    }
+}
+
 static int32_t aclshmemi_init_attr_impl(
     aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes, InitHeapMode heap_mode,
-    const void* buffer_descs, size_t buffer_count)
+    const void* buffer_descs, size_t buffer_count, int32_t& cleanup_status)
 {
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
     SHM_ASSERT_RETURN(attributes != nullptr, ACLSHMEM_INVALID_PARAM);
@@ -1295,54 +1378,51 @@ static int32_t aclshmemi_init_attr_impl(
     // Multi-instance create ctx. Only install rollback for newly created
     // instances — re-init of an existing instance must not destroy it on failure.
     bool is_new_instance = (id != 0 && aclshmem_ctx_domain.find(id) == aclshmem_ctx_domain.end());
+    const uint64_t previous_instance_id = g_instance_ctx->id;
     ACLSHMEM_CHECK_RET(aclshmemi_instance_ctx_create(attributes));
-    auto ctx_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), [id, is_new_instance](void*) {
-        if (is_new_instance) {
-            (void)aclshmemi_instance_ctx_destroy(id);
-        }
-    });
+    auto ctx_guard =
+        shm::utils::make_scope_guard(static_cast<void*>(nullptr), [id, is_new_instance, previous_instance_id](void*) {
+            if (is_new_instance && !aclshmem_resource_domain.at(id)->init_rollback_pending) {
+                (void)aclshmemi_instance_ctx_destroy(id);
+            }
+            if (g_instance_ctx->id != previous_instance_id) {
+                (void)aclshmemx_instance_ctx_set_impl(previous_instance_id);
+            }
+        });
     ACLSHMEM_CHECK_RET(aclshmemx_instance_ctx_set_impl(id));
+    // A rejected re-init must never install rollback for the live instance.
+    auto& context = *aclshmem_resource_domain.at(id);
+    ACLSHMEM_CHECK_RET(
+        context.init_rollback_pending || aclshmemx_init_status() != ACLSHMEM_STATUS_NOT_INITIALIZED,
+        "SHMEM has been initialized, do not call init interface repeatedly!", ACLSHMEM_INNER_ERROR);
 
     bool init_succeeded = false;
     bool bootstrap_initialized = false;
     bool backend_counted = false;
     bool entity_bound = false;
-    bool device_state_initialized = false;
-    bool heap_reserved = false;
     auto init_abort_guard = shm::utils::make_scope_guard(static_cast<void*>(nullptr), [&](void*) {
         if (init_succeeded) {
             return;
         }
 
         SHM_LOG_WARN("ACL SHMEM initialization failed; releasing partial resources without synchronization.");
-        memory_manager_destroy();
+        g_state.is_aclshmem_initialized = false;
         if (init_manager != nullptr && entity_bound) {
-            if (heap_reserved) {
-                (void)init_manager->remove_heap();
-            }
-            (void)init_manager->release_heap();
-            if (device_state_initialized) {
-                (void)init_manager->finalize_device_state();
-            }
-            (void)init_manager->release_aclshmem_entity(id);
+            cleanup_status = aclshmemi_rollback_instance_resources(context);
         }
         if (bootstrap_initialized) {
             aclshmemi_bootstrap_finalize();
         }
-        if (backend_counted) {
-            --g_init_manager_count;
-            if (g_init_manager_count == 0) {
-                delete init_manager;
-                init_manager = nullptr;
-            }
+        if (cleanup_status != ACLSHMEM_SUCCESS) {
+            context.init_rollback_pending = true;
+            g_state.is_aclshmem_created = true;
+            SHM_LOG_ERROR("Initialization rollback is incomplete, retry with finalize, ret=" << cleanup_status);
+        } else if (backend_counted) {
+            aclshmemi_put_init_manager(false);
         }
-        g_state.is_aclshmem_initialized = false;
     });
 
     // config init
-    ACLSHMEM_CHECK_RET(
-        aclshmemx_init_status() != ACLSHMEM_STATUS_NOT_INITIALIZED,
-        "SHMEM has been initialized, do not call init interface repeatedly!", ACLSHMEM_INNER_ERROR);
     ACLSHMEM_CHECK_RET(aclshmemx_set_log_level(aclshmem_log::ERROR_LEVEL));
     ACLSHMEM_CHECK_RET(
         use_user_buffer_heap ? check_user_buffer_heap_attr(attributes) : check_attr(attributes),
@@ -1410,7 +1490,7 @@ static int32_t aclshmemi_init_attr_impl(
         g_rdma_qp_config.qpNum, g_sdma_qp_config.qpNum, sync_timeout_effective));
     entity_bound = true;
     ACLSHMEM_CHECK_RET(init_manager->init_device_state());
-    device_state_initialized = true;
+    context.device_state_initialized = true;
     auto exception_guard =
         shm::utils::make_scope_guard(static_cast<void*>(nullptr), [](void*) { aclshmemi_exception_report_finalize(); });
     ACLSHMEM_CHECK_RET(aclshmemi_exception_report_apply_deferred_config(attributes->option_attr.data_op_engine_type));
@@ -1420,7 +1500,6 @@ static int32_t aclshmemi_init_attr_impl(
     } else {
         ACLSHMEM_CHECK_RET(reserve_status);
     }
-    heap_reserved = true;
     ACLSHMEM_CHECK_RET(init_manager->setup_heap());
 
     // shmem submodules init
@@ -1429,12 +1508,15 @@ static int32_t aclshmemi_init_attr_impl(
 
     if (check_support_d2h()) {
         // only reserve dramp heap, skip setup_heap for host dram, setup heap when malloc on host
-        ACLSHMEM_CHECK_RET(init_manager->reserve_heap(HOST_SIDE));
+        // Reserve can create an entity before failing to reserve its address space.
+        const int32_t host_reserve_status = init_manager->reserve_heap(HOST_SIDE);
+        ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(host_reserve_status, attributes->n_pes, &g_boot_handle));
     }
     uint32_t aiv_count = 0;
     const int32_t core_sync_config_status = query_vector_core_count(aiv_count);
     ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(core_sync_config_status, g_state.npes, &g_boot_handle));
     ACLSHMEM_CHECK_RET(aclshmemi_signal_init());
+    context.rollback_team_pending = true;
     ACLSHMEM_CHECK_RET(aclshmemi_team_init(g_state.mype, g_state.npes, aiv_count));
     ACLSHMEM_CHECK_RET(aclshmemi_sync_init());
     g_state.is_aclshmem_initialized = true;
@@ -1446,8 +1528,11 @@ static int32_t aclshmemi_init_attr_impl(
     ACLSHMEM_CHECK_RET(update_device_state());
     ACLSHMEM_CHECK_RET(aclshmemi_control_barrier_all());
     SHM_LOG_INFO("The ACLSHMEM pe: " << aclshmem_my_pe() << " init success.");
+    current_context->second->local_abort_supported =
+        (bootstrap_flags & ACLSHMEMX_INIT_WITH_UNIQUEID) != 0 || (bootstrap_flags & ACLSHMEMX_INIT_WITH_MPI) == 0;
     exception_guard.release();
     init_succeeded = true;
+    context.rollback_team_pending = false;
     // Phase 2: publish the effective mode exactly when the freeze takes effect, so a failed
     // attempt never leaks its configuration.
     g_udma_qp_config.sharedJettyEnabled = shared_jetty_effective;
@@ -1464,7 +1549,10 @@ static int32_t aclshmemi_init_attr_impl(
 
 int32_t aclshmemx_init_attr(aclshmemx_bootstrap_t bootstrap_flags, aclshmemx_init_attr_t* attributes)
 {
-    return aclshmemi_init_attr_impl(bootstrap_flags, attributes, InitHeapMode::DEFAULT_HEAP, nullptr, 0);
+    int32_t cleanup_status = ACLSHMEM_SUCCESS;
+    const auto status =
+        aclshmemi_init_attr_impl(bootstrap_flags, attributes, InitHeapMode::DEFAULT_HEAP, nullptr, 0, cleanup_status);
+    return cleanup_status == ACLSHMEM_SUCCESS ? status : cleanup_status;
 }
 
 int32_t aclshmemx_init_attr_with_buffers(
@@ -1479,15 +1567,18 @@ int32_t aclshmemx_init_attr_with_buffers(
     return ACLSHMEM_NOT_SUPPORTED;
 #else
     SHM_ASSERT_RETURN(attributes != nullptr, ACLSHMEM_INVALID_PARAM);
-    return aclshmemi_init_attr_impl(bootstrap_flags, attributes, InitHeapMode::USER_BUFFER_HEAP, buffers, buffer_count);
+    int32_t cleanup_status = ACLSHMEM_SUCCESS;
+    const auto status = aclshmemi_init_attr_impl(
+        bootstrap_flags, attributes, InitHeapMode::USER_BUFFER_HEAP, buffers, buffer_count, cleanup_status);
+    return cleanup_status == ACLSHMEM_SUCCESS ? status : cleanup_status;
 #endif
 }
 
-static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
+static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = true)
 {
-    // A previous partial init/finalize can have retired its backend while the
-    // entity layer still owns an arena. Retry before the null-manager fast path.
-    ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
+    if (!collective || init_manager == nullptr) {
+        ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
+    }
     // Only switch context when finalizing a non-active instance; finalizing the
     // currently active instance needs no switch (globals already hold its state).
     // set_impl also validates that instance_id exists, preventing accidental
@@ -1504,22 +1595,75 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
         return ACLSHMEM_SUCCESS;
     }
 
-    if (g_init_manager_count == 1) {
-        aclshmemi_exception_report_finalize();
+    auto* context = aclshmem_resource_domain.at(instance_id);
+    if (context->init_rollback_pending) {
+        if (collective) {
+            ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
+        }
+        ACLSHMEM_CHECK_RET(aclshmemi_rollback_instance_resources(*context));
+        context->init_rollback_pending = false;
+        aclshmemi_put_init_manager(g_qp_config_frozen);
+        return aclshmemi_instance_ctx_destroy(instance_id);
+    }
+    if (collective && context->abort_in_progress) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    if (!g_state.is_aclshmem_created && !context->abort_in_progress && !context->finalize_in_progress) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    if (!collective) {
+        if (g_state_host.default_stream != nullptr) {
+            ACLSHMEM_CHECK_RET(aclrtDestroyStreamForce(g_state_host.default_stream));
+            g_state_host.default_stream = nullptr;
+        }
+        context->abort_in_progress = true;
+        g_state.is_aclshmem_initialized = false;
     }
 
-    ACLSHMEM_CHECK_RET(aclshmemi_control_barrier_all());
+    if (!context->finalize_in_progress) {
+        if (g_init_manager_count == 1) {
+            aclshmemi_exception_report_finalize();
+        }
+        if (collective) {
+            ACLSHMEM_CHECK_RET(aclshmemi_control_barrier_all());
+        }
+        ACLSHMEM_CHECK_RET(aclshmemi_team_finalize(collective));
+        if (collective) {
+            ACLSHMEM_CHECK_RET(aclshmemi_signal_finalize());
+        } else {
+            // Signal and team buffers within the symmetric heap are reclaimed with it.
+            g_state.signal_addr = 0;
+        }
+        memory_manager_destroy();
+        g_state.is_aclshmem_initialized = false;
+        context->finalize_in_progress = true;
+    }
 
-    // shmem submodules finalize
-    ACLSHMEM_CHECK_RET(aclshmemi_team_finalize());
-    ACLSHMEM_CHECK_RET(aclshmemi_signal_finalize());
-    memory_manager_destroy();
+    if (!context->finalize_heaps_released) {
+        ACLSHMEM_CHECK_RET(aclshmemi_release_instance_heaps(collective));
+        context->finalize_heaps_released = true;
+    }
 
-    // From this point onward the runtime submodules are no longer usable.  Keep
-    // is_aclshmem_created set until every destructive heap-cleanup step has
-    // completed, so a cleanup failure is reported as SHM_CREATED rather than as
-    // a fully initialized (or fully finalized) instance.
-    g_state.is_aclshmem_initialized = false;
+    // Every rank reaches this gate, even if it already released its local backend.
+    int32_t backend_status = ACLSHMEM_SUCCESS;
+    if (!context->finalize_backend_released) {
+        // A failed arena retirement must also reach the collective status gate.
+        if (collective) {
+            backend_status = hybm_retry_pending_meta();
+        }
+        if (backend_status == ACLSHMEM_SUCCESS) {
+            backend_status = aclshmemi_release_instance_backend(*context);
+        }
+        context->finalize_backend_released = backend_status == ACLSHMEM_SUCCESS;
+    }
+    if (collective) {
+        backend_status = aclshmemi_collective_status_gate(backend_status, g_state.npes, &g_boot_handle);
+        if (backend_status != ACLSHMEM_SUCCESS) {
+            // Keep initialization blocked until all ranks finish backend cleanup.
+            g_state.is_aclshmem_created = true;
+        }
+    }
+    ACLSHMEM_CHECK_RET(backend_status);
 
     int32_t firstCleanupStatus = ACLSHMEM_SUCCESS;
     auto recordCleanupStatus = [&](int32_t status, const char* operation) {
@@ -1532,39 +1676,22 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
         }
     };
 
-    // shmem basic finalize
-    const int32_t removeStatus = init_manager->remove_heap();
-    recordCleanupStatus(removeStatus, "remove_heap");
-    recordCleanupStatus(
-        aclshmemi_collective_status_gate(removeStatus, g_state.npes, &g_boot_handle),
-        "collective remove_heap status gate");
-    recordCleanupStatus(init_manager->release_heap(), "release_heap");
-    recordCleanupStatus(init_manager->finalize_device_state(), "finalize_device_state");
-    if (check_support_d2h()) {
-        recordCleanupStatus(init_manager->remove_heap(HOST_SIDE), "remove host heap");
-        recordCleanupStatus(init_manager->release_heap(HOST_SIDE), "release host heap");
-    }
-    recordCleanupStatus(init_manager->release_aclshmem_entity(instance_id), "release ACLSHMEM entity");
-    if (g_state_host.default_stream != nullptr) {
-        auto ret = aclrtSynchronizeStream(g_state_host.default_stream);
-        recordCleanupStatus(ret, "synchronize default stream");
-        ret = aclrtDestroyStream(g_state_host.default_stream);
-        recordCleanupStatus(ret, "destroy default stream");
-        g_state_host.default_stream = nullptr;
-    }
+    if (collective) {
+        if (g_state_host.default_stream != nullptr) {
+            auto ret = aclrtSynchronizeStream(g_state_host.default_stream);
+            recordCleanupStatus(ret, "synchronize default stream");
+            ret = aclrtDestroyStream(g_state_host.default_stream);
+            recordCleanupStatus(ret, "destroy default stream");
+            g_state_host.default_stream = nullptr;
+        }
 
-    // Synchronize all ranks before destroying the store, so that no rank
-    // can start the next init while another rank's store is still alive.
-    recordCleanupStatus(aclshmemi_control_barrier_all(), "finalize control barrier");
+        // Synchronize all ranks before destroying the store, so that no rank
+        // can start the next init while another rank's store is still alive.
+        recordCleanupStatus(aclshmemi_control_barrier_all(), "finalize control barrier");
+    }
     aclshmemi_bootstrap_finalize();
 
-    // Only when the process has no instance, release init_manager.
-    g_init_manager_count--;
-    const bool is_last_instance = (g_init_manager_count == 0);
-    if (is_last_instance) {
-        delete init_manager;
-        init_manager = nullptr;
-    }
+    aclshmemi_put_init_manager(true);
     if (firstCleanupStatus == ACLSHMEM_SUCCESS) {
         SHM_LOG_INFO("The pe: " << aclshmem_my_pe() << " finalize success.");
     } else {
@@ -1572,14 +1699,13 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id)
             "The pe: " << aclshmem_my_pe() << " completed finalize cleanup with error: " << firstCleanupStatus);
     }
     g_state.is_aclshmem_initialized = false;
+    context->abort_in_progress = false;
+    context->finalize_in_progress = false;
+    context->finalize_heaps_released = false;
+    context->finalize_backend_released = false;
+    g_state.is_aclshmem_created = false;
+    context->local_abort_supported = false;
     recordCleanupStatus(aclshmemi_instance_ctx_destroy(instance_id), "destroy instance context");
-    if (is_last_instance) {
-        g_rdma_qp_config = shm::transport::TransportOptions::RdmaQpConfig{};
-        g_udma_qp_config = shm::transport::UdmaQpConfig{};
-        g_sdma_qp_config = shm::transport::SdmaQpConfig{};
-        g_qp_config_frozen = false;
-        g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
-    }
     return firstCleanupStatus;
 }
 
@@ -1588,6 +1714,22 @@ int32_t aclshmemx_finalize(uint64_t instance_id)
     SHM_LOG_INFO("aclshmemx_finalize called with instance_id=" << instance_id);
     std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
     return aclshmemi_finalize_impl(instance_id);
+}
+
+int32_t aclshmemx_abort(void)
+{
+    std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
+    const uint64_t instance_id = g_instance_ctx->id;
+    const auto context = aclshmem_resource_domain.find(instance_id);
+    if (context == aclshmem_resource_domain.end() || init_manager == nullptr ||
+        (!g_state.is_aclshmem_initialized && !context->second->abort_in_progress &&
+         !context->second->finalize_in_progress)) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    if (!context->second->local_abort_supported) {
+        return ACLSHMEM_NOT_SUPPORTED;
+    }
+    return aclshmemi_finalize_impl(instance_id, false);
 }
 
 int32_t aclshmem_finalize(void)

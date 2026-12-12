@@ -11,14 +11,77 @@
 #include <gtest/gtest.h>
 
 #include <arpa/inet.h>
+#include <acl/acl.h>
 #include <cstdint>
+#include <dlfcn.h>
 #include <string>
 
 #include "shmemi_host_common.h"
 #include "shmemi_host_def.h"
+#include "init/shmemi_init.h"
 #include "unittest_main_test.h"
 #include "store_factory.h"
 #include "store_utils.h"
+
+void aclshmemi_fail_next_backend_release_for_test();
+
+namespace {
+constexpr int kInjectedSdmaFreeError = ACLSHMEM_DL_FUNC_FAILED;
+thread_local bool fail_sdma_workspace_free = false;
+thread_local bool fail_init_state_copy = false;
+thread_local bool fail_rollback_team_free = false;
+#ifdef USE_ACLRT_MEM_FABRIC_HANDLE
+thread_local void* fail_unmap_at = nullptr;
+thread_local void* fail_address_release_at = nullptr;
+#endif
+} // namespace
+
+extern "C" aclError aclrtFree(void* ptr)
+{
+    static const auto free_device = reinterpret_cast<decltype(&aclrtFree)>(dlsym(RTLD_NEXT, "aclrtFree"));
+    if (fail_sdma_workspace_free && ptr != nullptr && reinterpret_cast<uintptr_t>(ptr) == g_state.sdma_workspace_addr) {
+        fail_sdma_workspace_free = false;
+        return kInjectedSdmaFreeError;
+    }
+    if (fail_rollback_team_free && ptr != nullptr && ptr == g_state.team_pools[ACLSHMEM_TEAM_WORLD]) {
+        fail_rollback_team_free = false;
+        return ACLSHMEM_DL_FUNC_FAILED;
+    }
+    return free_device ? free_device(ptr) : ACL_ERROR_INTERNAL_ERROR;
+}
+
+extern "C" aclError aclrtMemcpy(void* dst, size_t size, const void* src, size_t count, aclrtMemcpyKind kind)
+{
+    if (fail_init_state_copy && g_state.is_aclshmem_initialized && src == g_state.p2p_device_heap_base) {
+        fail_init_state_copy = false;
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    static const auto real_memcpy = reinterpret_cast<decltype(&aclrtMemcpy)>(dlsym(RTLD_NEXT, "aclrtMemcpy"));
+    return real_memcpy ? real_memcpy(dst, size, src, count, kind) : ACL_ERROR_INTERNAL_ERROR;
+}
+
+#ifdef USE_ACLRT_MEM_FABRIC_HANDLE
+extern "C" aclError aclrtUnmapMem(void* ptr)
+{
+    static const auto unmap = reinterpret_cast<decltype(&aclrtUnmapMem)>(dlsym(RTLD_NEXT, "aclrtUnmapMem"));
+    if (ptr != nullptr && ptr == fail_unmap_at) {
+        fail_unmap_at = nullptr;
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    return unmap ? unmap(ptr) : ACL_ERROR_INTERNAL_ERROR;
+}
+
+extern "C" aclError aclrtReleaseMemAddress(void* ptr)
+{
+    static const auto release =
+        reinterpret_cast<decltype(&aclrtReleaseMemAddress)>(dlsym(RTLD_NEXT, "aclrtReleaseMemAddress"));
+    if (ptr != nullptr && ptr == fail_address_release_at) {
+        fail_address_release_at = nullptr;
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    return release ? release(ptr) : ACL_ERROR_INTERNAL_ERROR;
+}
+#endif
 
 // UID mode embeds magic in the UID struct via aclshmemx_get_uniqueid.
 
@@ -89,6 +152,175 @@ TEST(TestFinalizeBarrier, RepeatInitFinalizeNoErrorUid)
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 256UL * 1024UL * 1024; // 256MB
     test_mutil_task_uid_loop(loop_init_finalize_uid, local_mem_size, process_count, /*loop_count=*/5);
+}
+
+static void check_abort_without_bootstrap_collectives(data_op_engine_type_t engines)
+{
+    test_mutil_task_uid_loop(
+        [engines](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            attr.option_attr.data_op_engine_type = engines;
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
+
+            g_boot_handle.barrier = [](aclshmemi_bootstrap_handle_t*) -> int {
+                ADD_FAILURE() << "abort called the bootstrap barrier";
+                return ACLSHMEM_BOOTSTRAP_ERROR;
+            };
+            g_boot_handle.allgather = [](const void*, void*, int, aclshmemi_bootstrap_handle_t*) -> int {
+                ADD_FAILURE() << "abort called bootstrap allgather";
+                return ACLSHMEM_BOOTSTRAP_ERROR;
+            };
+            ASSERT_EQ(aclshmemx_abort(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+            EXPECT_EQ(aclshmemx_abort(), ACLSHMEM_NOT_INITED);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+}
+
+TEST(TestFinalizeBarrier, AbortDoesNotUseBootstrapCollectives)
+{
+    check_abort_without_bootstrap_collectives(ACLSHMEM_DATA_OP_MTE);
+}
+
+TEST(TestFinalizeBarrier, AbortSdmaDoesNotUseBootstrapCollectives)
+{
+    check_abort_without_bootstrap_collectives(
+        static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_SDMA));
+}
+
+TEST(TestFinalizeBarrier, AbortRetainsSdmaResourcesAfterCloseFailure)
+{
+    if (test_gnpu_num < 2) {
+        GTEST_SKIP() << "SDMA transport requires multiple PEs";
+    }
+    test_mutil_task_uid_loop(
+        [](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            attr.option_attr.data_op_engine_type =
+                static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_SDMA);
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
+            const auto workspace = g_state.sdma_workspace_addr;
+            ASSERT_NE(workspace, 0U);
+
+            fail_sdma_workspace_free = true;
+            ASSERT_EQ(aclshmemx_abort(), kInjectedSdmaFreeError);
+            EXPECT_FALSE(fail_sdma_workspace_free);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
+            EXPECT_EQ(g_state.sdma_workspace_addr, workspace);
+            EXPECT_NE(g_state_host.notify_arr[0], nullptr);
+            EXPECT_EQ(aclshmem_finalize(), ACLSHMEM_NOT_SUPPORTED);
+            ASSERT_EQ(aclshmemx_abort(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+            EXPECT_EQ(g_state.sdma_workspace_addr, 0U);
+            EXPECT_EQ(g_state_host.notify_arr[0], nullptr);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+}
+
+TEST(TestFinalizeBarrier, FinalizeReturnsBackendFailureOnAllRanks)
+{
+    if (test_gnpu_num < 2 || test_global_ranks != test_gnpu_num || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires multiple PEs on one host";
+    }
+    test_mutil_task_uid_loop(
+        [](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
+            if (rank == 0) {
+                aclshmemi_fail_next_backend_release_for_test();
+            }
+            ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_INNER_ERROR);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
+            ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+}
+
+TEST(TestFinalizeBarrier, InitRollbackRetriesTeamCleanupBeforeHeap)
+{
+    test_mutil_task_uid_loop(
+        [](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            fail_init_state_copy = true;
+            fail_rollback_team_free = true;
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_DL_FUNC_FAILED);
+            EXPECT_FALSE(fail_init_state_copy);
+            EXPECT_FALSE(fail_rollback_team_free);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
+            EXPECT_NE(g_state.team_pools[ACLSHMEM_TEAM_WORLD], nullptr);
+            EXPECT_NE(g_state.heap_base, nullptr);
+            ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(g_state.team_pools[ACLSHMEM_TEAM_WORLD], nullptr);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+}
+
+TEST(TestFinalizeBarrier, AbortRetriesUnmapAndAddressRelease)
+{
+#ifdef USE_ACLRT_MEM_FABRIC_HANDLE
+    if (test_gnpu_num < 2 || test_global_ranks != test_gnpu_num || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires multiple PEs on one host";
+    }
+    test_mutil_task_uid_loop(
+        [](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
+            const int peer = (rank + 1) % ranks;
+            fail_unmap_at = g_state.p2p_device_heap_base[peer];
+            fail_address_release_at = g_state.p2p_device_heap_base[0];
+            ASSERT_NE(fail_unmap_at, nullptr);
+            ASSERT_NE(fail_address_release_at, nullptr);
+            ASSERT_EQ(aclshmemx_abort(), ACL_ERROR_INVALID_PARAM);
+            EXPECT_EQ(fail_unmap_at, nullptr);
+            EXPECT_NE(fail_address_release_at, nullptr);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
+            ASSERT_EQ(aclshmemx_abort(), ACLSHMEM_DL_FUNC_FAILED);
+            EXPECT_EQ(fail_address_release_at, nullptr);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
+            ASSERT_EQ(aclshmemx_abort(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+#else
+    GTEST_SKIP() << "Requires the ACL/Fabric heap backend";
+#endif
+}
+
+TEST(TestFinalizeBarrier, AbortRdmaDoesNotUseBootstrapCollectives)
+{
+#if defined(ACLSHMEM_UT_RDMA_ENABLED)
+    check_abort_without_bootstrap_collectives(
+        static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_ROCE));
+#else
+    GTEST_SKIP() << "RDMA support is disabled in this build";
+#endif
+}
+
+TEST(TestFinalizeBarrier, AbortUdmaDoesNotUseBootstrapCollectives)
+{
+#if defined(ACLSHMEM_UT_ASCEND950)
+    check_abort_without_bootstrap_collectives(
+        static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_UDMA));
+#else
+    GTEST_SKIP() << "UDMA requires Ascend950";
+#endif
+}
+
+TEST(TestFinalizeBarrier, AbortMixedTransportsDoesNotUseBootstrapCollectives)
+{
+#if defined(ACLSHMEM_UT_ASCEND950) && defined(ACLSHMEM_UT_RDMA_ENABLED)
+    check_abort_without_bootstrap_collectives(static_cast<data_op_engine_type_t>(
+        ACLSHMEM_DATA_OP_MTE | ACLSHMEM_DATA_OP_ROCE | ACLSHMEM_DATA_OP_SDMA | ACLSHMEM_DATA_OP_UDMA));
+#else
+    GTEST_SKIP() << "Mixed transports require Ascend950 with RDMA enabled";
+#endif
 }
 
 // UID init/finalize then default init on the same port.

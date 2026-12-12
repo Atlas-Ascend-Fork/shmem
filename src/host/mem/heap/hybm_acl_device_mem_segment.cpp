@@ -181,8 +181,7 @@ Result AclMemSegmentDevice::UnReserveMemorySpace() noexcept
     if (options_.userBufferHeapInput != nullptr) {
         return ReleaseUserBufferHeapResources();
     }
-    FreeMemory();
-    return ACLSHMEM_SUCCESS;
+    return FreeMemory();
 }
 
 Result AclMemSegmentDevice::AllocLocalMemory(uint64_t size, std::shared_ptr<MemSlice>& slice) noexcept
@@ -370,8 +369,12 @@ Result AclMemSegmentDevice::ReleaseSliceMemory(const std::shared_ptr<MemSlice>& 
         SHM_LOG_ERROR("input slice(magic:" << std::hex << slice->magic_ << ") not match.");
         return ACLSHMEM_INVALID_PARAM;
     }
-    auto res = aclrtUnmapMem(reinterpret_cast<void*>(slice->vAddress_));
-    SHM_LOG_INFO("unmap slice(idx:" << slice->index_ << "), size: " << slice->size_ << " return:" << res);
+    if (pos->second.mapped) {
+        ACLSHMEM_CHECK_RET(
+            aclrtUnmapMem(reinterpret_cast<void*>(slice->vAddress_)), "Failed to unmap local slice",
+            ACLSHMEM_DL_FUNC_FAILED);
+        pos->second.mapped = false;
+    }
 
     slices_.erase(pos);
     return ACLSHMEM_SUCCESS;
@@ -744,13 +747,11 @@ Result AclMemSegmentDevice::Unmap() noexcept
         SHM_LOG_INFO("no need to share, skip unmap");
         return ACLSHMEM_SUCCESS;
     }
-    for (auto va : mappedMem_) {
-        int32_t ret = aclrtUnmapMem(reinterpret_cast<void*>(va));
-        if (ret != 0) {
-            SHM_LOG_ERROR("aclrtUnmapMem memory failed:" << ret);
-        }
+    while (!mappedMem_.empty()) {
+        const auto mapping = mappedMem_.begin();
+        ACLSHMEM_CHECK_RET(aclrtUnmapMem(reinterpret_cast<void*>(*mapping)));
+        mappedMem_.erase(mapping);
     }
-    mappedMem_.clear();
     return ACLSHMEM_SUCCESS;
 }
 
@@ -870,9 +871,9 @@ void AclMemSegmentDevice::UnmapUserBufferTarget(uint64_t target, Result& firstEr
     if (position != mappedMem_.end()) {
         if (aclrtUnmapMem(reinterpret_cast<void*>(target)) != ACL_SUCCESS) {
             recordError(ACLSHMEM_DL_FUNC_FAILED);
-        } else {
-            mappedMem_.erase(position);
+            return;
         }
+        mappedMem_.erase(position);
     }
     auto imported = retainedImportedHandles_.find(target);
     if (imported != retainedImportedHandles_.end()) {
@@ -886,7 +887,7 @@ void AclMemSegmentDevice::UnmapUserBufferTarget(uint64_t target, Result& firstEr
 
 void AclMemSegmentDevice::UnmapUserBufferRank(uint32_t rank, size_t wireCount, Result& firstError) noexcept
 {
-    if (rank >= reservedVirtualAddresses_.size()) {
+    if (rank >= reservedVirtualAddresses_.size() || reservedVirtualAddresses_[rank] == 0) {
         return;
     }
     for (size_t segment = wireCount; segment > 0; --segment) {
@@ -907,7 +908,7 @@ void AclMemSegmentDevice::ReleaseUserBufferLocalHandle(Result& firstError) noexc
     }
 }
 
-void AclMemSegmentDevice::ReleaseUserBufferAddresses(Result& firstError) noexcept
+void AclMemSegmentDevice::ReleaseReservedAddresses(Result& firstError) noexcept
 {
     if (!reservedVirtualAddresses_.empty()) {
         if (socType_ == AscendSocType::ASCEND_950) {
@@ -952,6 +953,7 @@ Result AclMemSegmentDevice::ReleaseUserBufferHeapResources() noexcept
         }
     }
     UnmapUserBufferRank(options_.rankId, wireCount, firstError);
+    ACLSHMEM_CHECK_RET(firstError);
 
     slices_.clear();
     allocatedSize_ = 0;
@@ -959,41 +961,38 @@ Result AclMemSegmentDevice::ReleaseUserBufferHeapResources() noexcept
     imports_.clear();
     importMap_.clear();
     ReleaseUserBufferLocalHandle(firstError);
-    ReleaseUserBufferAddresses(firstError);
+    ACLSHMEM_CHECK_RET(firstError);
+    ReleaseReservedAddresses(firstError);
+    ACLSHMEM_CHECK_RET(firstError);
     globalVirtualAddress_ = nullptr;
     totalVirtualSize_ = 0;
     return firstError;
 }
 
-void AclMemSegmentDevice::FreeMemory() noexcept
+Result AclMemSegmentDevice::FreeMemory() noexcept
 {
+    Result firstError = ACLSHMEM_SUCCESS;
     while (!slices_.empty()) {
         auto slice = slices_.begin()->second.slice;
-        ReleaseSliceMemory(slice);
+        ACLSHMEM_CHECK_RET(ReleaseSliceMemory(slice));
     }
 
     if (local_handle_ != nullptr) {
         auto ret = aclrtFreePhysical(local_handle_);
         if (ret != 0) {
             SHM_LOG_ERROR("aclrtFreePhysical failed. ret: " << ret);
-            return;
+            return ACLSHMEM_DL_FUNC_FAILED;
         }
+        local_handle_ = nullptr;
     }
 
     allocatedSize_ = 0;
     sliceCount_ = 0;
-    if (globalVirtualAddress_ != nullptr) {
-        if (socType_ == AscendSocType::ASCEND_950 && !reservedVirtualAddresses_.empty()) {
-            aclrtReleaseMemAddress(reinterpret_cast<void*>(reservedVirtualAddresses_[0]));
-        } else {
-            for (auto reserved : reservedVirtualAddresses_) {
-                aclrtReleaseMemAddress(reinterpret_cast<void*>(reserved));
-            }
-        }
-        reservedVirtualAddresses_.clear();
-        totalVirtualSize_ = 0;
-        globalVirtualAddress_ = nullptr;
-    }
+    ReleaseReservedAddresses(firstError);
+    ACLSHMEM_CHECK_RET(firstError);
+    totalVirtualSize_ = 0;
+    globalVirtualAddress_ = nullptr;
+    return ACLSHMEM_SUCCESS;
 }
 
 bool AclMemSegmentDevice::CanMapRemote(const HbmExportInfo& rmi) noexcept

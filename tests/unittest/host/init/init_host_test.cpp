@@ -844,7 +844,9 @@ void test_runtime_config_frozen_across_instances(int rank_id, int /*n_ranks*/, u
     attr2.comm_args = nullptr;
     attr2.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_DISABLED;
     EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr2), ACLSHMEM_NOT_SUPPORTED);
-    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+    EXPECT_EQ(aclshmemx_instance_ctx_get()->id, 1U);
+    EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_IS_INITIALIZED);
+    EXPECT_EQ(aclshmemx_instance_ctx_set(2), ACLSHMEM_INNER_ERROR);
 
     // 实例 2 重试：匹配的 ENABLED（或 DEFAULT）成功。用全新 attr：上次 init 把 ip_port 原地
     // 改写成了实例端口，复用会因非零端口报 INVALID_VALUE。
@@ -1464,6 +1466,54 @@ TEST(TestInitAPI, TestShmemMultiInstanceInvalidId)
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
     test_mutil_task(test_aclshmem_multi_instance_invalid_id, local_mem_size, process_count);
+}
+
+TEST(TestInitAPI, AbortPreservesOtherLiveInstance)
+{
+    if (test_gnpu_num < 2 || test_global_ranks != test_gnpu_num || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires all ranks on one host and at least two devices";
+    }
+    ScopedEnv env_port("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    test_mutil_task(
+        [](int rank, int ranks, uint64_t bytes) {
+            const int device = test_first_npu + rank;
+            ASSERT_EQ(aclInit(nullptr), ACL_SUCCESS);
+            ASSERT_EQ(aclrtSetDevice(device), ACL_SUCCESS);
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), ACLSHMEM_SUCCESS);
+
+            aclshmemx_init_attr_t world{};
+            ASSERT_EQ(test_set_attr(rank, ranks, bytes, test_global_ipport, &world), ACLSHMEM_SUCCESS);
+            world.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_MTE;
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &world), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmem_team_n_pes(ACLSHMEM_TEAM_WORLD), ranks);
+
+            constexpr uint64_t target = 2;
+            std::vector<int> members;
+            for (int pe = 0; pe < ranks; ++pe) {
+                members.push_back(pe);
+            }
+            aclshmemx_init_attr_t other{};
+            bool joined = false;
+            ASSERT_EQ(multi_instance_init(rank, bytes, target, members, other, joined), ACLSHMEM_SUCCESS);
+            ASSERT_TRUE(joined);
+
+            // Explicitly select the abort target from the default context.
+            ASSERT_EQ(aclshmemx_instance_ctx_set(0), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_instance_ctx_set(target), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_abort(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_instance_ctx_get()->id, 0U);
+            EXPECT_NE(aclshmemx_instance_ctx_set(target), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmem_team_n_pes(ACLSHMEM_TEAM_WORLD), ranks);
+            EXPECT_EQ(aclshmem_team_my_pe(ACLSHMEM_TEAM_WORLD), rank);
+            void* ptr = aclshmem_malloc(1024);
+            ASSERT_NE(ptr, nullptr);
+            aclshmem_free(ptr);
+            ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+
+            EXPECT_EQ(aclrtResetDevice(device), ACL_SUCCESS);
+            EXPECT_EQ(aclFinalize(), ACL_SUCCESS);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num);
 }
 
 void test_aclshmemx_finalize_active(int rank_id, int n_ranks, uint64_t local_mem_size)

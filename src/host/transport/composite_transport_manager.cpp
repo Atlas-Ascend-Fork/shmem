@@ -33,36 +33,24 @@ TransManagerPtr CompositeTransportManager::GetManager(TransportType type) const
     return managers_[static_cast<size_t>(type)];
 }
 
-void CompositeTransportManager::CloseManagersReverse()
-{
-    for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
-        auto index = static_cast<size_t>(*it);
-        if (managers_[index] != nullptr) {
-            (void)managers_[index]->CloseDevice();
-            managers_[index] = nullptr;
-        }
-    }
-    connected_ = false;
-}
-
 Result CompositeTransportManager::OpenDevice(const TransportOptions& options)
 {
     for (auto type : order_) {
         auto manager = managerFactory_(type);
         if (manager == nullptr) {
             SHM_LOG_ERROR("create transport manager failed, type: " << type);
-            CloseManagersReverse();
+            (void)CloseDevice();
             return ACLSHMEM_NOT_SUPPORTED;
         }
 
-        auto ret = manager->OpenDevice(options);
+        auto& slot = managers_[static_cast<size_t>(type)];
+        slot = std::move(manager);
+        auto ret = slot->OpenDevice(options);
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("open transport manager failed, type: " << type << ", ret: " << ret);
-            (void)manager->CloseDevice();
-            CloseManagersReverse();
+            (void)CloseDevice();
             return ret;
         }
-        managers_[static_cast<size_t>(type)] = std::move(manager);
     }
     return ACLSHMEM_SUCCESS;
 }
@@ -77,9 +65,12 @@ Result CompositeTransportManager::CloseDevice()
         }
         auto ret = managers_[index]->CloseDevice();
         if (ret != ACLSHMEM_SUCCESS && result == ACLSHMEM_SUCCESS) {
+            SHM_LOG_ERROR("close transport manager failed, type: " << *it << ", ret: " << ret);
             result = ret;
         }
-        managers_[index] = nullptr;
+        if (ret == ACLSHMEM_SUCCESS) {
+            managers_[index] = nullptr;
+        }
     }
     connected_ = false;
     return result;

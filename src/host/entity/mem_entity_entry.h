@@ -49,9 +49,9 @@ uint64_t hybm_get_meta_base(void);
  */
 hybm_entity_t hybm_create_entity(uint16_t id, const hybm_options* options, uint32_t flags);
 
-hybm_entity_t hybm_create_entity_with_transport_options(
-    uint16_t id, const hybm_options* options, const shm::transport::TransportOptions* transport_options,
-    uint32_t flags);
+int32_t hybm_create_entity_with_transport_options(
+    uint16_t id, const hybm_options* options, const shm::transport::TransportOptions* transport_options, uint32_t flags,
+    hybm_entity_t& result);
 
 /**
  * @brief Destroy HyBM entity
@@ -59,7 +59,7 @@ hybm_entity_t hybm_create_entity_with_transport_options(
  * @param e                [in] entity created by hybm_create_entity
  * @param flags            [in] optional flags, default value 0
  */
-void hybm_destroy_entity(hybm_entity_t e, uint32_t flags);
+int32_t hybm_destroy_entity(hybm_entity_t e, uint32_t flags);
 
 /**
  * @brief Reserve virtual memory space at local side
@@ -214,6 +214,7 @@ int32_t hybm_set_extra_context(hybm_entity_t e, const void* context, uint32_t si
  * @param e                 [in] entity created by hybm_create_entity
  * @param flags             [in] optional flags, default value 0
  */
-void hybm_unmap(hybm_entity_t e, uint32_t flags);
+int32_t hybm_unmap(hybm_entity_t e, uint32_t flags);
+int32_t hybm_close_transport(hybm_entity_t e);
 
 #endif // MEM_FABRIC_HYBRID_HYBM_BIG_MEM_C_H

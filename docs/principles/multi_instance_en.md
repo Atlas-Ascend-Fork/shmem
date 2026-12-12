@@ -164,6 +164,8 @@ aclrtSynchronizeStream(stream);
 
 - If instances with the same `instance_id` are being created, a WARN log is generated and returned immediately (the instance will not be created repeatedly).
 - `aclshmemx_finalize(instance_id)` switches to the target instance and then releases the instance to avoid incorrect release.
+- If peer PEs are unreachable, stop work that can access the affected instance and ensure all in-flight and peer access to its heap has stopped. Keep its device context current. On instances using non-MPI bootstrap, select the target with `aclshmemx_instance_ctx_set(instance_id)`, check its return value, then call `aclshmemx_abort()` in the same host critical section. This releases the selected local instance without waiting for other PEs.
+- If an initialization attempt fails, select the target instance and query `aclshmemx_init_status()`. If it reports `ACLSHMEM_STATUS_SHM_CREATED`, finish local rollback with `aclshmem_finalize()` before reinitializing. This status also covers partially created resources.
 - The instance context-related API path is protected by a mutex lock.
 - Host instance selection is process-wide: when multiple Host threads are used, serialize the whole `aclshmemx_instance_ctx_set` plus quiet call sequence with one external lock, and all threads that change instances must follow this convention.
 - A Host UDMA quiet keeps the instance captured at enqueue, so later context switches do not redirect it. Keep the instance, stream and communication buffers alive until quiet completes; then synchronize the stream and coordinate receiving PEs before consuming data or releasing/finalizing the instance.

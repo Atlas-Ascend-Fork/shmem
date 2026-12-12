@@ -79,8 +79,7 @@ Result MemSegmentDevice::ReserveMemorySpace(void** address) noexcept
 Result MemSegmentDevice::UnReserveMemorySpace() noexcept
 {
     SHM_LOG_INFO("un-reserve memory space.");
-    FreeMemory();
-    return ACLSHMEM_SUCCESS;
+    return FreeMemory();
 }
 
 Result MemSegmentDevice::FindAvaliableVirtualAddr(uint64_t size, uint64_t& baseVa) noexcept
@@ -145,6 +144,7 @@ Result MemSegmentDevice::ReleaseSliceMemory(const std::shared_ptr<MemSlice>& sli
 
     auto res = drv::HalGvaFree(slice->vAddress_, slice->size_);
     SHM_LOG_INFO("free slice(idx:" << slice->index_ << "), size: " << slice->size_ << " return:" << res);
+    ACLSHMEM_CHECK_RET(res);
 
     slices_.erase(pos);
     return ACLSHMEM_SUCCESS;
@@ -329,13 +329,11 @@ Result MemSegmentDevice::Mmap() noexcept
 
 Result MemSegmentDevice::Unmap() noexcept
 {
-    for (auto va : mappedMem_) {
-        int32_t ret = drv::HalGvaClose(va, 0);
-        if (ret != 0) {
-            SHM_LOG_ERROR("HalGvaClose memory failed:" << ret);
-        }
+    while (!mappedMem_.empty()) {
+        const auto mapping = mappedMem_.begin();
+        ACLSHMEM_CHECK_RET(drv::HalGvaClose(*mapping, 0));
+        mappedMem_.erase(mapping);
     }
-    mappedMem_.clear();
     return ACLSHMEM_SUCCESS;
 }
 
@@ -397,20 +395,20 @@ bool MemSegmentDevice::MemoryInRange(const void* begin, uint64_t size) const noe
     return true;
 }
 
-void MemSegmentDevice::FreeMemory() noexcept
+Result MemSegmentDevice::FreeMemory() noexcept
 {
     while (!slices_.empty()) {
         auto slice = slices_.begin()->second.slice;
-        ReleaseSliceMemory(slice);
+        ACLSHMEM_CHECK_RET(ReleaseSliceMemory(slice));
     }
 
     allocatedSize_ = 0;
     sliceCount_ = 0;
     if (globalVirtualAddress_ != nullptr) {
-        for (auto reserved : reservedVirtualAddresses_) {
-            auto ret = drv::HalGvaUnreserveMemory((uint64_t)reserved);
-            if (ret != 0) {
-                SHM_LOG_ERROR("HalGvaUnreserveMemory failed: " << ret);
+        for (auto& reserved : reservedVirtualAddresses_) {
+            if (reserved != 0) {
+                ACLSHMEM_CHECK_RET(drv::HalGvaUnreserveMemory(static_cast<uint64_t>(reserved)));
+                reserved = 0;
             }
         }
 
@@ -418,6 +416,7 @@ void MemSegmentDevice::FreeMemory() noexcept
         totalVirtualSize_ = 0;
         globalVirtualAddress_ = nullptr;
     }
+    return ACLSHMEM_SUCCESS;
 }
 
 bool MemSegmentDevice::CanMapRemote(const HbmExportInfo& rmi) noexcept

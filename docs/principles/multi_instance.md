@@ -102,6 +102,7 @@ Host 通过**全局变量 swap 机制**完成实例切换：先回写当前实�
 - 重复创建同一 `instance_id` 时：会有WARN日志提示并立即返回（不会重复创建）。
 - `aclshmemx_finalize(instance_id)` 仅在目标实例非当前活动实例时才切换上下文，再执行释放；传入不存在的 `instance_id` 会返回错误，不会误伤当前活动实例。
 - `aclshmem_finalize()` 释放当前活动实例，不会切换上下文；多实例下需配合 `aclshmemx_instance_ctx_set` 使用，或直接改用 `aclshmemx_finalize`。
+- 对端 PE 失联时，可以选中目标实例后调用 `aclshmemx_abort()`。参见[初始化与终止指南](init_finalize.md)中的终止约束。
 - 实例上下文相关接口路径由互斥锁保护。
 - Host 当前实例是进程级状态：多线程调用时，上层须用同一把锁保护 `aclshmemx_instance_ctx_set` 与 quiet 调用的完整序列，所有切换实例的线程都须遵守该约定。
 - Host 侧 UDMA quiet 入队后实例已固定，后续切换 `instance_id` 不会改变已提交的 quiet；实例、stream 与通信缓冲区须保留到 quiet 完成，同步该 stream 并协调接收 PE 后才能读数据或释放/销毁实例。

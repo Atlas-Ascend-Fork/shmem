@@ -10,12 +10,20 @@
 #ifndef SHMEMI_TEAM_H
 #define SHMEMI_TEAM_H
 
-#include "stdint.h"
+#include <bitset>
+#include <cstdint>
 #include "host_device/shmem_common_types.h"
+
+struct aclshmemi_team_context {
+    aclshmemx_team_t* pool = nullptr;
+    std::bitset<ACLSHMEM_MAX_TEAMS> mask;
+};
+
+void aclshmemi_team_switch_context(aclshmemi_team_context& current, const aclshmemi_team_context& next);
 
 int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count);
 
-int32_t aclshmemi_team_finalize();
+int32_t aclshmemi_team_finalize(bool collective = true);
 
 void aclshmemi_team_populate_from_world_pe_mapping(aclshmemx_team_t* team);
 

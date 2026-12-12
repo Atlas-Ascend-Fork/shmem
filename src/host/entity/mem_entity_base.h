@@ -21,7 +21,7 @@ namespace shm {
 class MemEntity {
 public:
     virtual int32_t Initialize(const hybm_options* options) noexcept = 0;
-    virtual void UnInitialize() noexcept = 0;
+    virtual int32_t UnInitialize() noexcept = 0;
 
     virtual int32_t ReserveMemorySpace(void** reservedMem) noexcept = 0;
     virtual int32_t UnReserveMemorySpace() noexcept = 0;
@@ -44,7 +44,8 @@ public:
 
     virtual int32_t SetExtraContext(const void* context, uint32_t size) noexcept = 0;
 
-    virtual void Unmap() noexcept = 0;
+    virtual int32_t Unmap() noexcept = 0;
+    virtual int32_t CloseTransport() noexcept = 0;
     virtual int32_t Mmap() noexcept = 0;
     virtual bool SdmaReaches(uint32_t remoteRank) const noexcept = 0;
     virtual hybm_data_op_type CanReachDataOperators(uint32_t remoteRank) const noexcept = 0;

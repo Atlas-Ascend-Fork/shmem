@@ -32,7 +32,10 @@ MemEntityDefault::MemEntityDefault(int id) noexcept : id_(id), initialized(false
 MemEntityDefault::~MemEntityDefault()
 {
     SHM_LOG_INFO("Deconstruct MemEntity begin, try to release resource.");
-    ReleaseResources();
+    const auto status = ReleaseResources();
+    if (status != ACLSHMEM_SUCCESS) {
+        SHM_LOG_ERROR("MemEntity destructor could not release resources: " << status);
+    }
 }
 
 int32_t MemEntityDefault::Initialize(const hybm_options* options) noexcept { return Initialize(options, nullptr); }
@@ -91,10 +94,10 @@ int32_t MemEntityDefault::SetThreadAclDevice()
     return ACLSHMEM_SUCCESS;
 }
 
-void MemEntityDefault::UnInitialize() noexcept
+int32_t MemEntityDefault::UnInitialize() noexcept
 {
     SHM_LOG_INFO("MemEntity UnInitialize begin, try to release resource.");
-    ReleaseResources();
+    return ReleaseResources();
 }
 
 int32_t MemEntityDefault::ReserveMemorySpace(void** reservedMem) noexcept
@@ -127,15 +130,12 @@ int32_t MemEntityDefault::ReserveMemorySpace(void** reservedMem) noexcept
 int32_t MemEntityDefault::UnReserveMemorySpace() noexcept
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized) {
-        SHM_LOG_INFO("the object is not initialized, please check whether Initialize is called.");
-        return ACLSHMEM_NOT_INITED;
-    }
+    return UnReserveMemorySpaceLocked();
+}
 
-    if (transportManager_) {
-        transportManager_->CloseDevice();
-        transportManager_ = nullptr;
-    }
+int32_t MemEntityDefault::UnReserveMemorySpaceLocked() noexcept
+{
+    ACLSHMEM_CHECK_RET(CloseTransportLocked());
 
     int32_t firstError = ACLSHMEM_SUCCESS;
     if (hbmSegment_ != nullptr) {
@@ -489,19 +489,38 @@ int32_t MemEntityDefault::SetExtraContext(const void* context, uint32_t size) no
     return UpdateHybmDeviceInfo(size);
 }
 
-void MemEntityDefault::Unmap() noexcept
+int32_t MemEntityDefault::CloseTransport() noexcept
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return CloseTransportLocked();
+}
+
+int32_t MemEntityDefault::CloseTransportLocked() noexcept
+{
+    if (transportManager_ != nullptr) {
+        const auto status = transportManager_->CloseDevice();
+        if (status != ACLSHMEM_SUCCESS) {
+            return status;
+        }
+        transportManager_ = nullptr;
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+int32_t MemEntityDefault::Unmap() noexcept
 {
     if (!initialized) {
         SHM_LOG_INFO("the object is not initialized, please check whether Initialize is called.");
-        return;
+        return ACLSHMEM_SUCCESS;
     }
 
     if (hbmSegment_ != nullptr) {
-        hbmSegment_->Unmap();
+        ACLSHMEM_CHECK_RET(hbmSegment_->Unmap());
     }
     if (dramSegment_ != nullptr) {
-        dramSegment_->Unmap();
+        ACLSHMEM_CHECK_RET(dramSegment_->Unmap());
     }
+    return ACLSHMEM_SUCCESS;
 }
 
 int32_t MemEntityDefault::Mmap() noexcept
@@ -906,7 +925,6 @@ Result MemEntityDefault::InitTransManager()
     auto ret = transportManager_->OpenDevice(transportOptions_);
     if (ret != 0) {
         SHM_LOG_ERROR("Failed to open device, ret: " << ret);
-        transportManager_ = nullptr;
     }
     return ret;
 }
@@ -965,19 +983,14 @@ void* MemEntityDefault::GetReservedMemoryPtr(hybm_mem_type memType) noexcept
     return nullptr;
 }
 
-void MemEntityDefault::ReleaseResources()
+int32_t MemEntityDefault::ReleaseResources() noexcept
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized) {
-        return;
-    }
-    if (transportManager_) {
-        transportManager_->CloseDevice();
-        transportManager_ = nullptr;
-    }
+    ACLSHMEM_CHECK_RET(CloseTransportLocked());
     hbmSegment_.reset();
     dramSegment_.reset();
     initialized = false;
+    return ACLSHMEM_SUCCESS;
 }
 
 } // namespace shm

@@ -428,11 +428,7 @@ Result UdmaTransportManager::OpenDevice(const TransportOptions& options)
     return ACLSHMEM_SUCCESS;
 }
 
-Result UdmaTransportManager::CloseDevice()
-{
-    CleanupResources();
-    return ACLSHMEM_SUCCESS;
-}
+Result UdmaTransportManager::CloseDevice() { return CleanupResources(); }
 
 Result UdmaTransportManager::RegisterMemoryRegion(const TransportMemoryRegion& mr)
 {
@@ -528,9 +524,9 @@ Result UdmaTransportManager::UnregisterMemoryRegion(uint64_t addr)
     }
 
     auto& hcomm_handles = hcomm_pos->second;
-    if (!channel_handles_.empty() || udma_info_dev_ != nullptr) {
-        DestroyChannels();
-        FreeDeviceInfo();
+    if (!channel_handles_.empty() || udma_info_dev_ != nullptr || connected_) {
+        ACLSHMEM_CHECK_RET(DestroyChannels());
+        ACLSHMEM_CHECK_RET(FreeDeviceInfo());
         connected_ = false;
     }
     Result result = ACLSHMEM_SUCCESS;
@@ -1096,15 +1092,16 @@ void UdmaTransportManager::PrintSharedJettyGrouping(
     }
 }
 
-void UdmaTransportManager::FreeQueueStateBuffers()
+Result UdmaTransportManager::FreeQueueStateBuffers()
 {
     for (auto& queue_state_dev : queue_state_dev_list_) {
         if (queue_state_dev != nullptr) {
-            (void)DlAclApi::AclrtFree(queue_state_dev);
+            ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(queue_state_dev));
             queue_state_dev = nullptr;
         }
     }
     queue_state_dev_list_.clear();
+    return ACLSHMEM_SUCCESS;
 }
 
 Result UdmaTransportManager::CopyEidTableToDevice(const std::vector<uint8_t>& eid_table_host)
@@ -2356,30 +2353,31 @@ void UdmaTransportManager::UnregisterUdmaQpSanitizerRegions()
 }
 #endif
 
-void UdmaTransportManager::FreeDeviceInfo()
+Result UdmaTransportManager::FreeDeviceInfo()
 {
     if (udma_info_dev_ != nullptr) {
-        (void)DlAclApi::AclrtFree(udma_info_dev_);
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(udma_info_dev_));
         udma_info_dev_ = nullptr;
     }
     if (eid_dev_ != nullptr) {
-        (void)DlAclApi::AclrtFree(eid_dev_);
+        ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(eid_dev_));
         eid_dev_ = nullptr;
     }
     for (auto& amo_dev : amo_dev_list_) {
         if (amo_dev != nullptr) {
-            (void)DlAclApi::AclrtFree(amo_dev);
+            ACLSHMEM_CHECK_RET(DlAclApi::AclrtFree(amo_dev));
             amo_dev = nullptr;
         }
     }
     amo_dev_list_.clear();
     // Slots sharing a jetty share one buffer, so freeing the list once covers every state_addr handed
     // to the data plane.
-    FreeQueueStateBuffers();
+    ACLSHMEM_CHECK_RET(FreeQueueStateBuffers());
     udma_info_size_ = 0;
+    return ACLSHMEM_SUCCESS;
 }
 
-void UdmaTransportManager::DestroyChannels()
+Result UdmaTransportManager::DestroyChannels()
 {
 #if defined(ACLSHMEM_MSSANITIZER_BUILD)
     // mssanitizer: withdraw the UDMA SQ/CQ ring/doorbell regions BEFORE the HCOMM channels
@@ -2397,18 +2395,19 @@ void UdmaTransportManager::DestroyChannels()
             DlHcommApi::HcommChannelDestroy(channel_handles_.data(), static_cast<uint32_t>(channel_handles_.size()));
         if (hcomm_ret != 0) {
             SHM_LOG_WARN("HcommChannelDestroy failed, ret = " << hcomm_ret);
+            return hcomm_ret;
         }
     }
     channel_handles_.clear();
     SHM_LOG_INFO("Destroy hcomm channels success.");
+    return ACLSHMEM_SUCCESS;
 }
 
-void UdmaTransportManager::CleanupResources()
+Result UdmaTransportManager::CleanupResources()
 {
     // Order matters: all channels on an endpoint must be gone before the HcommEndpointDestroy loop
     // below, which is what HCOMM's CheckEndpointDestroy requires.
-    DestroyChannels();
-    FreeDeviceInfo();
+    ACLSHMEM_CHECK_RET(DestroyChannels());
 
 #if defined(ACLSHMEM_MSSANITIZER_BUILD)
     // DestroyChannels() already withdrew the UDMA SQ/CQ regions and dropped the registrar, so
@@ -2417,43 +2416,40 @@ void UdmaTransportManager::CleanupResources()
     udma_qp_regions_registered_ = false;
 #endif
 
-    for (const auto& mem_by_addr : mem_record_map_) {
-        for (const auto& mem_entry : mem_by_addr.second) {
-            auto endpoint_it = endpoint_handle_map_.find(mem_entry.first);
-            if (endpoint_it == endpoint_handle_map_.end() || endpoint_it->second == nullptr ||
-                mem_entry.second == nullptr) {
-                continue;
+    while (!mem_record_map_.empty()) {
+        auto memory = mem_record_map_.begin();
+        auto& registrations = memory->second;
+        while (!registrations.empty()) {
+            const auto registration = registrations.begin();
+            if (registration->second != nullptr) {
+                const auto endpoint = endpoint_handle_map_.find(registration->first);
+                if (endpoint == endpoint_handle_map_.end() || endpoint->second == nullptr) {
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                ACLSHMEM_CHECK_RET(DlHcommApi::HcommMemUnreg(endpoint->second, registration->second));
             }
-            auto hcomm_ret = DlHcommApi::HcommMemUnreg(endpoint_it->second, mem_entry.second);
-            if (hcomm_ret != 0) {
-                SHM_LOG_WARN(
-                    "HcommMemUnreg failed for EID index " << mem_entry.first.eid_index << ", peerRank "
-                                                          << mem_entry.first.peer_rank << ", ret = " << hcomm_ret);
-            }
+            registrations.erase(registration);
         }
+        mem_region_size_map_.erase(memory->first);
+        mem_record_map_.erase(memory);
     }
-    mem_record_map_.clear();
     mem_region_size_map_.clear();
-    SHM_LOG_INFO("Unregister memory success.");
 
-    for (const auto& endpoint_entry : endpoint_handle_map_) {
-        if (endpoint_entry.second == nullptr) {
-            continue;
+    while (!endpoint_handle_map_.empty()) {
+        const auto endpoint = endpoint_handle_map_.begin();
+        if (endpoint->second != nullptr) {
+            ACLSHMEM_CHECK_RET(DlHcommApi::HcommEndpointDestroy(endpoint->second));
         }
-        auto ret = DlHcommApi::HcommEndpointDestroy(endpoint_entry.second);
-        if (ret != 0) {
-            SHM_LOG_WARN(
-                "HcommEndpointDestroy failed for EID index " << endpoint_entry.first.eid_index << ", peerRank "
-                                                             << endpoint_entry.first.peer_rank << ", ret = " << ret);
-        }
+        endpoint_handle_map_.erase(endpoint);
     }
-    endpoint_handle_map_.clear();
+    ACLSHMEM_CHECK_RET(FreeDeviceInfo());
     peer_routes_.clear();
     endpoint_eid_aliases_.clear();
     endpoint_desc_map_.clear();
     endpoint_listen_port_map_.clear();
     channel_handles_.clear();
     connected_ = false;
+    return ACLSHMEM_SUCCESS;
 }
 
 } // namespace device

@@ -123,8 +123,13 @@ Result RdmaTransportManager::OpenDevice(const TransportOptions& options)
 Result RdmaTransportManager::CloseDevice()
 {
     if (qpManager_ != nullptr) {
-        qpManager_->Shutdown();
+        ACLSHMEM_CHECK_RET(qpManager_->Shutdown());
         qpManager_ = nullptr;
+    }
+    while (!registerMRS_.empty()) {
+        auto it = registerMRS_.begin();
+        ACLSHMEM_CHECK_RET(DlHccpApi::RaDeregisterMR(rdmaHandle_, it->second.mrHandle));
+        registerMRS_.erase(it);
     }
     return ACLSHMEM_SUCCESS;
 }
