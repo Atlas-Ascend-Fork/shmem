@@ -178,13 +178,19 @@ class BuildCppLibs(build_py):
         if dst_src.exists():
             shutil.rmtree(dst_src)
         dst_src.mkdir(parents=True, exist_ok=True)
-        # Only src/device is required (public headers cross-reference shmemi_device_cc.h
-        # and its transitive closure). src/device_simt and src/host_device are not
-        # referenced by any public header and are excluded from the wheel.
-        src_device = Path("src") / "device"
-        if src_device.exists() and src_device.is_dir():
-            shutil.copytree(src_device, dst_src / "device")
-        print(f"Copied src/device -> {dst_src}")
+        # src/device is required by public headers. Its UDMA implementation and the
+        # SIMT public headers reference src/host_device and src/device_simt through
+        # relative paths, so all three directories must be packaged.
+        required_src_dirs = (
+            Path("src") / "device",
+            Path("src") / "device_simt",
+            Path("src") / "host_device",
+        )
+        for src_dir in required_src_dirs:
+            if not (src_dir.exists() and src_dir.is_dir()):
+                raise RuntimeError(f"Missing required SHMEM source directory: {src_dir}")
+            shutil.copytree(src_dir, dst_src / src_dir.name)
+            print(f"Copied {src_dir} -> {dst_src / src_dir.name}")
 
         # version.info 由 build.sh 写入 install/ 目录
         version_file = Path("install") / "version.info"
