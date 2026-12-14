@@ -330,7 +330,7 @@ After building the wheel from the source code, you can also run the complete smo
 bash tests/package_smoke/run_install_smoke.sh dist/cann_shmem-*.whl
 ```
 
-For details about the automatic check upon the first `import shmem`, `--check`, `--diagnose`, and other parameters, see the [shmem-config Command Reference](en/tools/shmem_config_guide.md).
+Importing `shmem` selects the backend directory and checks that the directory and `libshmem.so` exist. Run `shmem-config --check` explicitly for the full hardware, network, and package checks. See the [shmem-config Command Reference](en/tools/shmem_config_guide.md) for other options.
 
 #### 5.1.4 General Configuration (Optional)
 

@@ -173,7 +173,7 @@ function _write_version_info() {
     # Wheel with dual RDMA backends: auto-detect from filesystem if both 950 variants exist
     if [ -d "${PROJECT_ROOT}/install/shmem/backends/950_hns1825" ] && \
        [ -d "${PROJECT_ROOT}/install/shmem/backends/950_xscale" ]; then
-        rdma_display="XSCALE, HNS_1825"
+        rdma_display="HNS_1825 (default), XSCALE"
     fi
     local cann_version=$(_get_cann_build_version)
 
@@ -280,8 +280,12 @@ function fn_whl_build()
         rdma_enabled=true
     fi
 
+    # Avoid packaging 950 backend artifacts left by a previous build with
+    # a different RDMA configuration.
+    rm -rf install/shmem/backends/950 install/shmem/backends/950_xscale install/shmem/backends/950_hns1825
+
     # ============================================================
-    # Build SOC 950 - XSCALE backend（默认，backends/950/ + backends/950_xscale/）
+    # Build SOC 950 - XSCALE backend（backends/950_xscale/）
     # ============================================================
     local step_950=2
     local step_total=4
@@ -312,7 +316,9 @@ function fn_whl_build()
         -DBUILD_PYTHON=OFF \
         .. || { echo "[ERROR] cmake failed for backend 950 (XSCALE)"; exit 1; }
     cmake --build . --target install || { echo "[ERROR] cmake build failed for backend 950 (XSCALE)"; exit 1; }
-    # Copy shared libraries from install/shmem/lib/ to wheel backend directory
+    # Copy shared libraries from install/shmem/lib/ to wheel backend directory.
+    # This initial 950/ copy is replaced with the HNS_1825 default below when
+    # the wheel includes both RDMA variants.
     mkdir -p ../install/shmem/backends/950
     cp ../install/shmem/lib/*.so ../install/shmem/backends/950/ || { echo "[ERROR] Failed to copy 950 (XSCALE) backend libraries (default)"; exit 1; }
     if [ "$rdma_enabled" = "true" ]; then
@@ -345,6 +351,7 @@ function fn_whl_build()
         cmake --build . --target install || { echo "[ERROR] cmake build failed for backend 950 (HNS_1825)"; exit 1; }
         mkdir -p ../install/shmem/backends/950_hns1825
         cp ../install/shmem/lib/*.so ../install/shmem/backends/950_hns1825/ || { echo "[ERROR] Failed to copy 950 (HNS_1825) backend libraries"; exit 1; }
+        cp ../install/shmem/backends/950_hns1825/*.so ../install/shmem/backends/950/ || { echo "[ERROR] Failed to set the default 950 backend to HNS_1825"; exit 1; }
         cd -
         echo "===== Backend 950 (HNS_1825) built ====="
     fi
