@@ -63,7 +63,6 @@ Result ParseDeviceNic(const std::string& nic, mf_sockaddr& address)
         }
 
         std::string ip_str = remaining.substr(1, bracket_end - 1);
-        std::string port_str = remaining.substr(bracket_end + 2);
 
         size_t port_start = remaining.find(':', bracket_end);
         if (port_start == std::string::npos) {
@@ -72,6 +71,10 @@ Result ParseDeviceNic(const std::string& nic, mf_sockaddr& address)
         }
 
         std::string actual_port = remaining.substr(port_start + 1);
+        if (actual_port.empty()) {
+            SHM_LOG_ERROR("IPv6 format error - empty port: " << nic);
+            return ACLSHMEM_INVALID_PARAM;
+        }
 
         if (actual_port.length() > 5) {
             SHM_LOG_ERROR("port number too long: " << actual_port);
