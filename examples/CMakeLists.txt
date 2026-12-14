@@ -153,6 +153,22 @@ function(aclshmem_add_collective_example NAME)
 
 endfunction()
 
+option(ACLSHMEM_BENCHMARK_ONLY "Register only the selected Benchmark example" OFF)
+
+if(ACLSHMEM_BENCHMARK_ONLY OR
+   NOT "${ACLSHMEM_BENCHMARK_CASE}" STREQUAL "" OR NOT "${ACLSHMEM_BENCHMARK_ENGINE}" STREQUAL "")
+    if(NOT USE_EXAMPLES)
+        message(FATAL_ERROR "Benchmark requires USE_EXAMPLES=ON")
+    endif()
+    if("${ACLSHMEM_BENCHMARK_CASE}" STREQUAL "" OR "${ACLSHMEM_BENCHMARK_ENGINE}" STREQUAL "")
+        message(FATAL_ERROR "Benchmark requires one case and one backend")
+    endif()
+    add_subdirectory(benchmark EXCLUDE_FROM_ALL)
+    if(ACLSHMEM_BENCHMARK_ONLY)
+        return()
+    endif()
+endif()
+
 foreach(EXAMPLE
     combine
     dispatch
