@@ -16,13 +16,16 @@ import re
 import sys
 import ctypes
 import logging
-import subprocess
 import torch
 import torch_npu
 from pathlib import Path
 
-from ._soc import detect_soc, select_backend, _read_proc_maps
-from .shmem_config import _read_version
+from ._soc import (
+    _get_backend_selection,
+    _read_proc_maps,
+    detect_soc,
+    select_backend_dir,
+)
 
 current_path = os.path.abspath(__file__)
 current_dir = os.path.dirname(current_path)
@@ -42,17 +45,13 @@ def _is_debug_build():
 
 _STRICT_MODE = not _is_debug_build()
 
-_env_already_checked = False
-
-
 def _hint():
     """Return a shmem-config --diagnose hint, only in debug builds."""
     return ("\nRun 'shmem-config --diagnose' for details." if not _STRICT_MODE else "")
 
 
 def _get_backend_so_dir():
-    backend = select_backend()
-    return _PKG_ROOT / "backends" / backend
+    return _BACKEND_SO_DIR
 
 
 def _pre_load_guard():
@@ -158,73 +157,8 @@ def _post_load_guard():
         logging.warning(f"[SHMEM startup guard] {w}")
 
 
-def _run_pre_import_env_check():
-    """首次 import shmem 时执行一次环境检测，后续跳过。
-
-    调用打包的 preinstall_check.sh，与 shmem-config --check 使用同一检测逻辑。
-    检测结果写入 ~/.cache/shmem/.env_checked 标记文件，
-    之后 import 不再重复检测。用户可随时手动运行 shmem-config --check 命令。
-
-    哨兵文件读写全部包裹 OSError 保护，避免 HOME 不可写或只读文件系统
-    导致 import shmem 直接崩溃。
-    """
-    global _env_already_checked
-    if _env_already_checked:
-        return
-
-    # 通过 shmem-config --check 调用时跳过自动检测，由 cmd_check() 统一处理，
-    # 避免 import __init__.py 和 cmd_check() 各跑一次 preinstall_check.sh 导致两份报告。
-    if "--check" in sys.argv:
-        _env_already_checked = True
-        return
-
-    sentinel = Path.home() / ".cache" / "shmem" / ".env_checked"
-    current_version = _read_version()
-
-    try:
-        if sentinel.exists():
-            cached_version = sentinel.read_text(encoding="utf-8").strip()
-            if cached_version == current_version:
-                _env_already_checked = True
-                return
-    except OSError:
-        pass
-
-    check_script = _PKG_ROOT / "scripts" / "preinstall_check.sh"
-    if not check_script.exists():
-        _env_already_checked = True
-        return
-
-    try:
-        result = subprocess.run(
-            [str(check_script), "--package", str(_PKG_ROOT)],
-            timeout=15
-        )
-        if result.returncode != 0:
-            logging.warning("[SHMEM env check] 环境检测返回非零状态码：%s", result.returncode)
-            _env_already_checked = True
-            return
-    except subprocess.TimeoutExpired:
-        print("\n[SHMEM env check] 环境检测超时（>15s），跳过。请手动运行 shmem-config --check。",
-              file=sys.stderr)
-        _env_already_checked = True
-        return
-    except Exception as e:
-        logging.warning("[SHMEM env check] 环境检测执行失败：%s", e)
-        _env_already_checked = True
-        return
-
-    # 写入标记，后续不再检测
-    try:
-        sentinel.parent.mkdir(parents=True, exist_ok=True)
-        sentinel.write_text(current_version or "unknown", encoding="utf-8")
-    except OSError:
-        pass
-    _env_already_checked = True
-
-
-# -- 装包后首次 import 自动检测一次，后续跳过 --
-_run_pre_import_env_check()
+_BACKEND_SELECTION = _get_backend_selection(_PKG_ROOT)
+_BACKEND_SO_DIR = _PKG_ROOT / _BACKEND_SELECTION["backend_dir"]
 
 _pre_load_guard()
 
@@ -476,7 +410,7 @@ def _ensure_native():
     except Exception as exc:
         _NATIVE_LOAD_ERROR = exc
         raise
-    from . import core  # noqa: E402
+    from . import core
     from .construct_tensor import calc_nbytes, construct_tensor_from_ptr  # noqa: E402
     globals().update({
         'core': core,

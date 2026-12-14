@@ -9,7 +9,7 @@
 | `shmem-config --version` | 查询 SHMEM 版本号 | `1.0.0` |
 | `shmem-config --backend` | 当前 SoC 后端选择结果 | `910` 或 `950` |
 | `shmem-config --include` | C/C++ 头文件 include 路径 | `/usr/local/lib/python3.x/.../shmem/include` |
-| `shmem-config --lib` | 后端 .so 库目录路径 | `/usr/local/lib/python3.x/.../shmem/backends/910` |
+| `shmem-config --lib` | 当前选择的后端 .so 库目录路径 | `/usr/local/lib/python3.x/.../shmem/backends/910` |
 | `shmem-config --ldflags` | 推荐链接参数（含 `-I`、`-L`、`-l`） | `-I.../include -L.../backends/910 -lshmem` |
 | `shmem-config --rpath` | 推荐 rpath 链接参数 | `-Wl,-rpath,.../backends/910` |
 | `shmem-config --root` | SHMEM 包根目录路径 | `/usr/local/lib/python3.x/.../shmem` |
@@ -35,6 +35,8 @@ $ shmem-config --version
 - `Ascend910` / `DAV-220*` 系列 → `910`
 - `Ascend950` / `DAV-3510` 系列 → `950`
 - 检测失败时兜底返回 `910`
+
+`--backend` 用于判断 SoC。脚本需要库目录时，请直接使用 `shmem-config --lib` 的输出。950 双后端 wheel 选中 XSCALE 时，`--backend` 返回 `950`，`--lib` 返回以 `backends/950_xscale` 结尾的路径。
 
 ```bash
 $ shmem-config --backend
@@ -82,13 +84,18 @@ $ shmem-config --runtime-root
 
 ### --diagnose
 
-以 JSON 格式输出结构化诊断信息，适用于 CI 集成或自动化巡检。全新安装首次加载包时会先执行环境检查；需要直接解析 JSON 的场景，应先单独执行一次 `shmem-config --check`，再采集 `--diagnose` 的标准输出。输出字段包括：
+以 JSON 格式输出结构化诊断信息，适用于 CI 集成或自动化巡检。命令只运行显式请求的诊断与原生库加载，不会启动完整环境预检。输出字段包括：
 
 | 字段 | 说明 |
 |---|---|
 | `version` | SHMEM 包版本 |
-| `backend.selected` | 当前选择的后端 |
+| `backend.selected` | 兼容字段，表示 SoC 标识，例如 `910` 或 `950` |
 | `backend.auto_detected_soc` | 自动检测的 SoC 型号 |
+| `backend.package_default` | wheel 默认后端目录 |
+| `backend.selected_backend` | 选中的后端目录名，例如 `950_xscale` |
+| `backend.selection_source` | 选择来源，例如 `IBV_EXTEND_DRIVERS`、`sysfs` 或 `package_default` |
+| `backend.probe_status` | 识别结果，例如 `unique`、`mixed`、`sysfs_no_devices` 或 `sysfs_incomplete` |
+| `backend.backend_dir` | 选中的后端在包内的相对路径，例如 `backends/950_xscale` |
 | `release_build` | 是否为 Release 构建 |
 | `native_load` | 本地扩展及依赖库是否加载成功 |
 | `multi_so_conflict` | 是否存在多版本 libshmem.so 冲突 |
@@ -105,7 +112,9 @@ $ shmem-config --runtime-root
   "version": "9.0.0.beta.2",
   "backend": {
     "selected": "910",
-    "auto_detected_soc": "Ascend910"
+    "auto_detected_soc": "910",
+    "selected_backend": "910",
+    "backend_dir": "backends/910"
   },
   "release_build": true,
   "native_load": {
@@ -165,21 +174,20 @@ shmem-config --check --package /absolute/path/to/package/root
 | UDMA | 显示 `N/A` | 检查 UB 组网和包内 UDMA 产物 |
 | RDMA | 检查 RoCE 网络 | 检查 XSCALE 或 HNS_1825 网卡及包后端 |
 
-## 首次导入自动检查
+## 导入时后端选择与环境检查
 
-wheel 安装后，当前用户第一次加载 `shmem` 包时会自动运行一次环境检查；执行 `import shmem` 或多数 `shmem-config` 子命令都会触发包加载：
+`import shmem` 在首次加载前固定后端目录。950 优先根据已有的 `IBV_EXTEND_DRIVERS` 选择唯一可识别的 provider。变量未设置时，只读扫描本地 `/sys/class/infiniband`，按 RDMA 设备名或驱动名的 `hrn5`、`xscale` 前缀识别，同类多卡按类型合并。完整环境预检由 `shmem-config --check` 触发。
+
+变量配置无效、sysfs 不可访问、没有可见设备、设备类型混合或识别不完整时，使用 wheel 默认后端。新构建的双后端 950 wheel 默认使用 HNS_1825。混合网卡或识别受限的节点需要使用 RDMA 时，在启动前将该变量设置为本作业使用的单一 provider 路径，例如 HNS_1825 的 `libhrn5-rdmav34.so` 或 XSCALE 的 `libxscale_nda.so`。可用 `shmem-config --diagnose` 查看选择来源、识别状态和实际后端目录。
 
 ```bash
 python3 -c "import shmem; print('import shmem success')"
 ```
 
-检查结果按 SHMEM 版本记录在 `~/.cache/shmem/.env_checked`，同一版本后续导入不再重复检查。自动检查超过 15 秒时会跳过，不阻塞模块导入。需要重新检查时直接执行 `shmem-config --check`。
-
-如需重新验证首次导入流程，可删除当前用户的检查标记后再次导入：
+完整硬件与包环境检查仅在显式执行 `shmem-config --check` 时运行。该命令输出诊断结果，不会为后续导入写入缓存标记。
 
 ```bash
-rm -f ~/.cache/shmem/.env_checked
-python3 -c "import shmem"
+shmem-config --check
 ```
 
 ## 安装验收与问题诊断

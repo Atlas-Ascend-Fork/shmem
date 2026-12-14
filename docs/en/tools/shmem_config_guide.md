@@ -9,7 +9,7 @@
 | `shmem-config --version` | Queries the SHMEM version number | `1.0.0` |
 | `shmem-config --backend` | Current SoC backend selection result | `910` or `950` |
 | `shmem-config --include` | C/C++ header file include path | `/usr/local/lib/python3.x/.../shmem/include` |
-| `shmem-config --lib` | Backend .so library directory path | `/usr/local/lib/python3.x/.../shmem/backends/910` |
+| `shmem-config --lib` | Selected backend shared library directory | `/usr/local/lib/python3.x/.../shmem/backends/910` |
 | `shmem-config --ldflags` | Recommended linking parameters (including `-I`, `-L`, `-l`) | `-I.../include -L.../backends/910 -lshmem` |
 | `shmem-config --rpath` | Recommended rpath linking parameter | `-Wl,-rpath,.../backends/910` |
 | `shmem-config --root` | SHMEM package root directory path | `/usr/local/lib/python3.x/.../shmem` |
@@ -35,6 +35,8 @@ This command automatically detects the current SoC model through the `aclrtGetSo
 - `Ascend910` / `DAV-220*` series → `910`
 - `Ascend950` / `DAV-3510` series → `950`
 - Returns the fallback value `910` if detection fails
+
+Use `shmem-config --lib` to get the selected library directory. For example, when XSCALE is selected, `--backend` returns `950` and `--lib` returns a path ending in `backends/950_xscale`.
 
 ```bash
 $ shmem-config --backend
@@ -82,13 +84,18 @@ $ shmem-config --runtime-root
 
 ### --diagnose
 
-This command outputs structured diagnostic information in JSON format. The information is suitable for CI integration or automated inspection. For a fresh installation, the environment check runs first when the package is loaded for the first time. If you need to directly parse the JSON, you should first run `shmem-config --check` separately once, and then collect the standard output of `--diagnose`. The output fields include:
+This command outputs structured diagnostic information in JSON format. The information is suitable for CI integration or automated inspection. This command attempts to load the native libraries. Run `shmem-config --check` for the full environment check. The output fields include:
 
 | Field | Description |
 |---|---|
 | `version` | SHMEM package version |
-| `backend.selected` | Currently selected backend |
-| `backend.auto_detected_soc` | Automatically detected SoC model |
+| `backend.selected` | Compatibility field containing the SoC identifier, such as `910` or `950` |
+| `backend.auto_detected_soc` | Automatically detected SoC identifier, or `unknown` |
+| `backend.package_default` | Default backend directory name |
+| `backend.selected_backend` | Selected backend directory name, such as `950_xscale` |
+| `backend.selection_source` | Selection source, such as `IBV_EXTEND_DRIVERS`, `sysfs`, or `package_default` |
+| `backend.probe_status` | Detection result, such as `unique`, `mixed`, or `sysfs_incomplete` |
+| `backend.backend_dir` | Selected directory relative to the package root, such as `backends/950_xscale` |
 | `release_build` | Whether the build is a Release build |
 | `native_load` | Whether the native extension and its dependent libraries are loaded successfully |
 | `multi_so_conflict` | Whether conflicts exist among multiple libshmem.so versions |
@@ -105,7 +112,9 @@ Example output:
   "version": "9.0.0.beta.2",
   "backend": {
     "selected": "910",
-    "auto_detected_soc": "Ascend910"
+    "auto_detected_soc": "910",
+    "selected_backend": "910",
+    "backend_dir": "backends/910"
   },
   "release_build": true,
   "native_load": {
@@ -165,21 +174,16 @@ The expected results on each platform are as follows:
 | UDMA | Displays `N/A` | Checks the UB networking and UDMA artifacts in the package |
 | RDMA | Checks the RoCE network | Checks the XSCALE or HNS_1825 NICs and the package backend |
 
-## Automatic Check on First Import
+## Backend Selection and Environment Checks
 
-After the wheel is installed, an environment check automatically runs once when the current user loads the `shmem` package for the first time. Running `import shmem` or most `shmem-config` subcommands triggers the package loading:
+Importing `shmem` fixes the backend directory for the process before the first library load. On Ascend 950, SHMEM first checks `IBV_EXTEND_DRIVERS` for a single recognized provider. When the variable is unset, SHMEM reads local `/sys/class/infiniband` device or driver names and selects a backend only if all visible devices resolve to one type.
 
-```bash
-python3 -c "import shmem; print('import shmem success')"
-```
+An invalid configuration, mixed devices, or missing or incomplete device information uses the package default. The dual-backend 950 wheel defaults to HNS_1825. For RDMA jobs on mixed nodes or nodes with limited device visibility, set `IBV_EXTEND_DRIVERS` to the job's provider before launch. Use `shmem-config --diagnose` to see the selection source and directory.
 
-The check result is recorded by SHMEM version in `~/.cache/shmem/.env_checked`. Subsequent imports of the same version do not trigger the check again. The automatic check is skipped when it takes more than 15 seconds, so it does not block module import. If you need to run the check again, directly run `shmem-config --check`.
-
-If you need to re-verify the first import process, delete the check marker of the current user and import the package again:
+Run the complete environment check explicitly:
 
 ```bash
-rm -f ~/.cache/shmem/.env_checked
-python3 -c "import shmem"
+shmem-config --check
 ```
 
 ## Installation Acceptance and Troubleshooting

@@ -39,9 +39,13 @@ PKG_RDMA_BACKEND="UNKNOWN"
 PKG_CANN_VERSION="UNKNOWN"
 PKG_HAS_ROOT_INFO="UNKNOWN"
 PKG_SOC_TYPE="UNKNOWN"
-PKG_UDMA_SUPPORT="UNKNOWN"
+PKG_UDMA_SUPPORT="否"
 
 PKG_DIR=""
+BACKEND_DIR=""
+PKG_TARGET_BACKEND=""
+PKG_LIBSHMEM_PATH=""
+PKG_METADATA_FOUND=false
 
 # 最小版本要求：CANN >= 9.0.0.beta.2（910B SDMA 需要）
 MIN_CANN_MAJOR=9
@@ -376,30 +380,13 @@ step5_check_udma() {
     # 使用 root_info_generate 输出检测 UDMA
     # 层级0（net_layer: 0）若包含 UB（Unified Bus），说明支持 UDMA
     local rootinfo_udma_ok=false
+    if [ -n "$rootinfo_bin" ] && [ -n "$PKG_DIR$BACKEND_DIR" ] && [ ! -f "$PKG_LIBSHMEM_PATH" ]; then
+        rootinfo_bin=""
+    fi
     if [ -n "$rootinfo_bin" ]; then
-        # root_info_generate 依赖 libshmem.so（含 topo_addr_info_get_size）
-        # 运行时需要 libshmem.so 在 LD_LIBRARY_PATH 中
         local rootinfo_ld_path=""
-        if [ -n "$PKG_DIR" ]; then
-            # pip wheel 布局：backends/<soc>/libshmem.so，优先匹配检测到的芯片
-            local target_soc=""
-            if echo "$CHIP" | grep -qi "950"; then
-                target_soc="950"
-            elif echo "$CHIP" | grep -qi "910"; then
-                target_soc="910"
-            fi
-            if [ -n "$target_soc" ] && [ -f "$PKG_DIR/backends/${target_soc}/libshmem.so" ]; then
-                rootinfo_ld_path="$PKG_DIR/backends/${target_soc}"
-            else
-                local lib_dir
-                lib_dir=$(find "$PKG_DIR/backends" -name "libshmem.so" -type f 2>/dev/null | head -1 | xargs dirname 2>/dev/null || true)
-                [ -n "$lib_dir" ] && rootinfo_ld_path="$lib_dir"
-            fi
-        fi
-        # .run 包布局：lib/libshmem.so
-        local lib_flat="$PKG_DIR/lib/libshmem.so"
-        if [ -z "$rootinfo_ld_path" ] && [ -f "$lib_flat" ]; then
-            rootinfo_ld_path=$(dirname "$lib_flat")
+        if [ -n "$PKG_LIBSHMEM_PATH" ]; then
+            rootinfo_ld_path=${PKG_LIBSHMEM_PATH%/*}
         fi
 
         # 遍历所有 NPU，只要任意一张卡输出包含 UB 即可
@@ -462,27 +449,6 @@ step5_check_udma() {
 
     # 条件2：读取包构建元信息中的 UDMA 支持状态
     # UDMA 能力在编译期由 CMake try_compile 确定，写入 VERSION/version.info，比 nm 更可靠
-    local pkg_udma_support="否"
-    if [ -n "$PKG_DIR" ]; then
-        local pkg_version_file=""
-        for candidate in \
-            "$PKG_DIR/version.info" \
-            "$PKG_DIR/shmem/version.info" \
-            "$PKG_DIR/VERSION"; do
-            if [ -f "$candidate" ]; then
-                pkg_version_file="$candidate"
-                break
-            fi
-        done
-        if [ -n "$pkg_version_file" ]; then
-            local udma_line
-            udma_line=$(grep -iE "udma.support|UDMA Support" "$pkg_version_file" | tail -1 || true)
-            if echo "$udma_line" | grep -qi "是"; then
-                pkg_udma_support="是"
-            fi
-        fi
-    fi
-    PKG_UDMA_SUPPORT="$pkg_udma_support"
     if [ "$PKG_UDMA_SUPPORT" = "是" ]; then
         log_info "包构建元信息：UDMA 已编译支持 ✓"
     else
@@ -681,98 +647,25 @@ _check_rdma_950() {
     log_info "请手动执行以下命令设置 RDMA QoS 环境变量："
     echo "  export HCCL_RDMA_TC=132"
     echo "  export HCCL_RDMA_SL=4"
-
-    # RDMA 后端 so 自动切换：检测到 1825 时切换到 HNS_1825 内核
-    # 检查返回值，cp 失败时更新 RDMA_SUPPORT 反映后端切换失败
-    _switch_950_rdma_backend || {
-        RDMA_SUPPORT="否（后端切换失败）"
-    }
-}
-
-_switch_950_rdma_backend() {
-    # 仅在指定包目录时执行（import shmem 时由 __init__.py 传入 --package）
-    if [ -z "${PKG_DIR:-}" ] || [ ! -d "$PKG_DIR" ]; then
-        return 0
-    fi
-
-    # 定位 backends 目录（兼容直接安装和 wheel 两种布局）
-    local backends_dir=""
-    for candidate in \
-        "$PKG_DIR/backends" \
-        "$PKG_DIR/shmem/backends"; do
-        if [ -d "$candidate" ]; then
-            backends_dir="$candidate"
-            break
-        fi
-    done
-
-    if [ -z "$backends_dir" ]; then
-        return 0
-    fi
-
-    local target_950="${backends_dir}/950"
-    local src_dir=""
-
-    # 根据 RDMA_NIC_TYPE（由 _check_rdma_950 设置）选择源目录
-    case "$RDMA_NIC_TYPE" in
-        "1825 网卡（HRN）")
-            src_dir="${backends_dir}/950_hns1825"
-            ;;
-        "云脉网卡（XSCALE）")
-            src_dir="${backends_dir}/950_xscale"
-            ;;
-        *)
-            # 未识别的 NIC 类型，保持默认（950 目录下已为 XSCALE）
-            return 0
-            ;;
-    esac
-
-    if [ ! -d "$src_dir" ]; then
-        log_warn "RDMA 后端目录不存在：$src_dir（wheel 可能未包含此后端）"
-        return 0
-    fi
-
-    if [ ! -d "$target_950" ]; then
-        log_warn "目标后端目录不存在：$target_950"
-        return 0
-    fi
-
-    # 检查源目录中是否有 .so 文件
-    local so_count
-    so_count=$(find "$src_dir" -maxdepth 1 -name "*.so" -type f 2>/dev/null | wc -l)
-    if [ "$so_count" -eq 0 ]; then
-        log_warn "RDMA 后端目录为空：$src_dir"
-        return 0
-    fi
-
-    log_info "检测到 ${RDMA_NIC_TYPE}，切换到对应 RDMA 内核后端"
-    cp "$src_dir"/*.so "$target_950/" || {
-        log_error "RDMA 后端 so 切换失败：cp $src_dir/*.so -> $target_950/"
-        return 1
-    }
-    log_info "RDMA 后端 so 切换完成：$(basename "$src_dir") -> 950/"
 }
 
 _detect_950_active_rdma_backend() {
-    # 通过对比 backends/950/libshmem.so 与已知变体的 md5，判断当前激活的 RDMA 后端
-    local backends_dir=""
-    for candidate in \
-        "$PKG_DIR/backends" \
-        "$PKG_DIR/shmem/backends"; do
-        if [ -d "$candidate" ]; then
-            backends_dir="$candidate"
-            break
-        fi
-    done
+    local active_so="$1"
+    local backend_dir="${active_so%/*}"
+    local backends_dir="${backend_dir%/*}"
+    if [ "${backends_dir##*/}" != "backends" ]; then
+        backends_dir=""
+        local candidate
+        for candidate in "$PKG_DIR/backends" "$PKG_DIR/shmem/backends"; do
+            if [ -d "$candidate" ]; then
+                backends_dir="$candidate"
+                break
+            fi
+        done
+    fi
 
     if [ -z "$backends_dir" ]; then
         PKG_RDMA_BACKEND="未知（未找到 backends 目录）"
-        return 0
-    fi
-
-    local active_so="${backends_dir}/950/libshmem.so"
-    if [ ! -f "$active_so" ]; then
-        PKG_RDMA_BACKEND="未知（未找到 libshmem.so）"
         return 0
     fi
 
@@ -810,6 +703,69 @@ _check_rdma_generic() {
     fi
 }
 
+_read_package_metadata() {
+    local pkg_version_file=""
+    local candidate
+    for candidate in \
+        "$PKG_DIR/version.info" \
+        "$PKG_DIR/shmem/version.info" \
+        "$PKG_DIR/VERSION"; do
+        if [ -f "$candidate" ]; then
+            pkg_version_file="$candidate"
+            break
+        fi
+    done
+
+    if [ -z "$pkg_version_file" ]; then
+        return 1
+    fi
+
+    PKG_CANN_VERSION=$(grep -iE "cann_version|CANN Version" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
+    PKG_RDMA_BACKEND=$(grep -iE "rdma_backend|RDMA Backend" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
+    PKG_SOC_TYPE=$(grep -iE "soc_type|SOC Type" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
+    PKG_UDMA_SUPPORT=$(grep -iE "udma.support|UDMA Support" "$pkg_version_file" | tail -1 | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "否")
+}
+
+_select_package_library() {
+    if [ -z "$BACKEND_DIR" ] && { [ -z "$PKG_DIR" ] || [ ! -d "$PKG_DIR" ]; }; then
+        return 0
+    fi
+
+    if echo "$CHIP" | grep -qi "950"; then
+        PKG_TARGET_BACKEND="950"
+    elif echo "$CHIP" | grep -qi "910"; then
+        PKG_TARGET_BACKEND="910"
+    elif echo "$PKG_SOC_TYPE" | grep -qi "950"; then
+        PKG_TARGET_BACKEND="950"
+    elif echo "$PKG_SOC_TYPE" | grep -qi "910"; then
+        PKG_TARGET_BACKEND="910"
+    else
+        PKG_TARGET_BACKEND="910"  # 兜底
+    fi
+    if [ -n "$BACKEND_DIR" ]; then
+        PKG_LIBSHMEM_PATH="$BACKEND_DIR/libshmem.so"
+    else
+        local candidate
+        for candidate in \
+            "$PKG_DIR/shmem/lib/libshmem.so" \
+            "$PKG_DIR/lib/libshmem.so" \
+            "$PKG_DIR/backends/${PKG_TARGET_BACKEND}/libshmem.so" \
+            "$PKG_DIR/backends/910/libshmem.so" \
+            "$PKG_DIR/backends/950/libshmem.so"; do
+            if [ -f "$candidate" ]; then
+                PKG_LIBSHMEM_PATH="$candidate"
+                break
+            fi
+        done
+        if [ -z "$PKG_LIBSHMEM_PATH" ]; then
+            PKG_LIBSHMEM_PATH=$(find "$PKG_DIR" -path "*/backends/${PKG_TARGET_BACKEND}/libshmem.so" -type f -print -quit 2>/dev/null) || true
+            if [ -z "$PKG_LIBSHMEM_PATH" ]; then
+                PKG_LIBSHMEM_PATH=$(find "$PKG_DIR" -name "libshmem.so" -type f -print -quit 2>/dev/null) || true
+            fi
+        fi
+    fi
+}
+
 # ============================================================
 # 第七步：包级别检查
 # ============================================================
@@ -826,70 +782,20 @@ step7_check_package() {
         return 1
     fi
 
-    # 读取包的版本/元信息（先读取，用于选择正确的 backend）
-    local pkg_version_file=""
-    for candidate in \
-        "$PKG_DIR/version.info" \
-        "$PKG_DIR/shmem/version.info" \
-        "$PKG_DIR/VERSION"; do
-        if [ -f "$candidate" ]; then
-            pkg_version_file="$candidate"
-            break
-        fi
-    done
-
-    if [ -n "$pkg_version_file" ] && [ -f "$pkg_version_file" ]; then
-        PKG_CANN_VERSION=$(grep -iE "cann_version|CANN Version" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
-        PKG_RDMA_BACKEND=$(grep -iE "rdma_backend|RDMA Backend" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
-        PKG_SOC_TYPE=$(grep -iE "soc_type|SOC Type" "$pkg_version_file" | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
-        PKG_UDMA_SUPPORT=$(grep -iE "udma.support|UDMA Support" "$pkg_version_file" | tail -1 | awk -F'[=:]' '{print $NF}' | tr -d ' ' || echo "UNKNOWN")
-        if [ -z "$PKG_UDMA_SUPPORT" ] || [ "$PKG_UDMA_SUPPORT" = "UNKNOWN" ]; then
-            PKG_UDMA_SUPPORT="否"
-        fi
+    if $PKG_METADATA_FOUND; then
         log_info "包 CANN 版本：$PKG_CANN_VERSION"
         log_info "包 UDMA 支持：$PKG_UDMA_SUPPORT"
     else
         log_warn "未找到包版本信息文件"
     fi
 
-    # 根据检测到的芯片选择 backend 目录（确保多 SOC 时选对 .so）
-    local target_backend=""
-    if echo "$CHIP" | grep -qi "950"; then
-        target_backend="950"
-    elif echo "$CHIP" | grep -qi "910"; then
-        target_backend="910"
-    elif echo "$PKG_SOC_TYPE" | grep -qi "950"; then
-        target_backend="950"
-    elif echo "$PKG_SOC_TYPE" | grep -qi "910"; then
-        target_backend="910"
-    else
-        target_backend="910"  # 兜底
-    fi
+    local target_backend="$PKG_TARGET_BACKEND"
+    local libshmem_path="$PKG_LIBSHMEM_PATH"
     log_info "目标 backend：${target_backend}（检测芯片：$CHIP）"
 
-    # 查找 libshmem.so（优先匹配 backend 目录）
-    local libshmem_path=""
-    for candidate in \
-        "$PKG_DIR/shmem/lib/libshmem.so" \
-        "$PKG_DIR/lib/libshmem.so" \
-        "$PKG_DIR/backends/${target_backend}/libshmem.so" \
-        "$PKG_DIR/backends/910/libshmem.so" \
-        "$PKG_DIR/backends/950/libshmem.so"; do
-        if [ -f "$candidate" ] && [ "${candidate%.so}" != "$candidate" ]; then
-            libshmem_path="$candidate"
-            break
-        fi
-    done
-    # 全局查找（仍使用 head -1，但已优先匹配目标 backend）
-    if [ -z "$libshmem_path" ]; then
-        libshmem_path=$(find "$PKG_DIR" -path "*/backends/${target_backend}/libshmem.so" -type f 2>/dev/null | head -1)
-        if [ -z "$libshmem_path" ]; then
-            libshmem_path=$(find "$PKG_DIR" -name "libshmem.so" -type f 2>/dev/null | head -1)
-        fi
-    fi
-
-    if [ -z "$libshmem_path" ] || [ ! -f "$libshmem_path" ]; then
-        log_warn "在包目录中未找到 libshmem.so"
+    if [ ! -f "$libshmem_path" ]; then
+        log_warn "未找到 libshmem.so：${libshmem_path:-$PKG_DIR}"
+        PKG_RDMA_BACKEND="UNKNOWN"
     else
         log_info "找到 libshmem.so（${target_backend} backend）：$libshmem_path"
 
@@ -926,10 +832,10 @@ step7_check_package() {
     fi
 
     # 包 RDMA 后端：910 有 RdmaTransportManager 则为默认，950 通过对比实际 .so 判断
-    if [ "$target_backend" = "910" ] && [ "$PKG_HAS_RDM_TRANSPORT" = "是" ]; then
+    if [ -f "$libshmem_path" ] && [ "$target_backend" = "910" ] && [ "$PKG_HAS_RDM_TRANSPORT" = "是" ]; then
         PKG_RDMA_BACKEND="默认"
-    elif [ "$target_backend" = "950" ]; then
-        _detect_950_active_rdma_backend
+    elif [ -f "$libshmem_path" ] && [ "$target_backend" = "950" ]; then
+        _detect_950_active_rdma_backend "$libshmem_path"
     fi
     log_info "包 ${target_backend} RDMA 后端：${PKG_RDMA_BACKEND}"
 
@@ -958,10 +864,10 @@ step8_print_summary() {
 # ============================================================
 print_usage() {
     cat <<EOF
-用法：$0
+用法：$0 [--package <pkg_dir>] [--help]
 
-通过 shmem-config --check 或 import shmem 自动调用。
-手动执行将仅输出环境检测结果（不含包级别检查）。
+完整环境预检：shmem-config --check。import shmem 仅选择后端并执行加载前检查。
+直接执行脚本时，使用 --package 指定包目录以包含包级别检查。
 EOF
 }
 
@@ -970,6 +876,10 @@ parse_args() {
         case "$1" in
             --package)
                 PKG_DIR="$2"
+                shift 2
+                ;;
+            --backend-dir)
+                BACKEND_DIR="$2"
                 shift 2
                 ;;
             --package=*)
@@ -996,7 +906,7 @@ main() {
     parse_args "$@"
 
     echo "======================================================================"
-    echo "  SHMEM 包导入前环境检测"
+    echo "  SHMEM 环境检测"
     echo "  开始时间：$(date '+%Y-%m-%d %H:%M:%S')"
     echo "======================================================================"
 
@@ -1005,6 +915,10 @@ main() {
     step2_check_version_baseline || true
     step3_check_topology        || true
     step4_check_sdma            || true
+    if [ -n "$PKG_DIR" ] && [ -d "$PKG_DIR" ] && _read_package_metadata; then
+        PKG_METADATA_FOUND=true
+    fi
+    _select_package_library
     step5_check_udma            || true
     step6_check_rdma            || true
     step7_check_package         || true

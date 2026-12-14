@@ -333,7 +333,7 @@ shmem-config --diagnose
 bash tests/package_smoke/run_install_smoke.sh dist/cann_shmem-*.whl
 ```
 
-首次 `import shmem` 自动检查、`--check`、`--diagnose` 及其他参数详见 [shmem-config 命令参考](zh/tools/shmem_config_guide.md)。
+`import shmem` 会选择后端目录，并检查该目录及 `libshmem.so` 是否存在。需要完整的硬件、网络和包环境预检时，请显式运行 `shmem-config --check`。其他参数详见 [shmem-config 命令参考](zh/tools/shmem_config_guide.md)。
 
 #### 5.1.4 通用配置（可选）
 

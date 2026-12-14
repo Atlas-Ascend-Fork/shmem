@@ -17,7 +17,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ._soc import detect_soc, select_backend, _read_proc_maps
+from ._soc import (
+    _get_backend_selection,
+    _read_proc_maps,
+    select_backend,
+    select_backend_dir,
+)
 
 _PKG_ROOT = Path(__file__).resolve().parent
 
@@ -37,7 +42,7 @@ def _get_include_dir():
 
 
 def _get_lib_dir():
-    backend = select_backend()
+    backend = select_backend_dir(_PKG_ROOT)
     backend_dir = _PKG_ROOT / "backends" / backend
     if backend_dir.exists():
         return str(backend_dir)
@@ -110,7 +115,7 @@ _BACKEND_REQUIRED_SO = [
 
 
 def _check_backend_artifacts():
-    backend = select_backend()
+    backend = select_backend_dir(_PKG_ROOT)
     backend_dir = _PKG_ROOT / "backends" / backend
     missing = []
 
@@ -177,12 +182,10 @@ def cmd_diagnose():
     result = {}
     result["version"] = _read_version()
 
-    backend = select_backend()
-    detected_soc = detect_soc()
-    result["backend"] = {
-        "selected": backend,
-        "auto_detected_soc": detected_soc or "unknown",
-    }
+    selection = _get_backend_selection(_PKG_ROOT)
+    result["backend"] = selection.copy()
+    # Keep the legacy field as a SoC identifier.
+    result["backend"]["selected"] = selection["soc"]
 
     result["release_build"] = _is_release_build()
 
@@ -222,11 +225,9 @@ def cmd_diagnose():
     }
 
     has_errors = conflict or not backend_ok or not native_ok
-    if detected_soc is None:
-        result["degraded"] = True
+    result["degraded"] = selection["auto_detected_soc"] == "unknown"
+    if result["degraded"]:
         result["degraded_reason"] = "Auto SoC detection failed, fallback to default 910 backend"
-    else:
-        result["degraded"] = False
 
     next_steps = []
     if not native_ok:
@@ -241,7 +242,7 @@ def cmd_diagnose():
             f"Artifacts missing for {backend_name}: {backend_missing}. "
             "Rebuild wheel with correct SOC_TYPE and verify all .so files are included."
         )
-    if result["degraded"] and detected_soc is None:
+    if result["degraded"]:
         next_steps.append(
             "Auto SoC detection failed. Ensure Ascend driver is loaded and devices are visible."
         )
@@ -260,25 +261,14 @@ def cmd_check(package=None):
         print(f"错误：未找到环境检测脚本：{check_script}", file=sys.stderr)
         sys.exit(1)
 
-    shell_args = [str(check_script)]
-    if package:
-        shell_args += ["--package", package]
-    else:
-        shell_args += ["--package", str(_PKG_ROOT)]
-    ret = subprocess.run(shell_args).returncode
-
-    # 写入 sentinel（与 __init__.py 中 _run_pre_import_env_check 逻辑一致），
-    # 当通过 shmem-config --check 首次运行时，__init__.py 的自动检测被跳过，
-    # 此处补写 sentinel 保证后续 import shmem 不再重复检测。
-    if ret == 0:
-        try:
-            sentinel = Path.home() / ".cache" / "shmem" / ".env_checked"
-            sentinel.parent.mkdir(parents=True, exist_ok=True)
-            sentinel.write_text(_read_version() or "unknown", encoding="utf-8")
-        except OSError:
-            pass
-
-    sys.exit(ret)
+    package_root = Path(package) if package else _PKG_ROOT
+    shell_args = [str(check_script), "--package", str(package_root)]
+    if (package_root / "backends").is_dir():
+        selection = _get_backend_selection(package_root)
+        # Leave chip-based lookup to the shell check if Python could only fall back.
+        if selection["auto_detected_soc"] != "unknown":
+            shell_args += ["--backend-dir", str(package_root / selection["backend_dir"])]
+    sys.exit(subprocess.run(shell_args).returncode)
 
 
 def main():
@@ -291,7 +281,7 @@ def main():
     parser.add_argument("--package", help="指定 SHMEM 包根目录（配合 --check 使用）")
     parser.add_argument("--include", action="store_true", help="Output C/C++ header include path")
     parser.add_argument("--lib", action="store_true", help="Output current backend library path")
-    parser.add_argument("--backend", action="store_true", help="Output backend selection result")
+    parser.add_argument("--backend", action="store_true", help="Output SoC backend identifier (910 or 950)")
     parser.add_argument("--root", action="store_true", help="Output package root path")
     parser.add_argument("--version", action="store_true", help="Output wheel VERSION")
     parser.add_argument("--runtime-root", action="store_true", help="Output runtime libshmem.so root path")
