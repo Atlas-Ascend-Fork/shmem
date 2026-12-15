@@ -15,7 +15,7 @@
 
 ### 测试用例实现
 
-（1）初始化 [ACL](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/83RC1alpha003/API/appdevgapi/aclcppdevg_03_1945.html) 和 [SHMEM](../../README.md)，分配 input 和 output 数据内存大小并初始化数据，input 初始化数据为 0，output 数据为当前 my_pe，后续 put 接口会把本 PE 的 PE 编号发送给下一个 PE 的 input，get 接口会获取下一个 PE 的 output。
+（1）初始化 [ACL](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0022.html) 和 [SHMEM](../../README.md)，分配 input 和 output 数据内存大小并初始化数据，input 初始化数据为 0，output 数据为当前 my_pe，后续 put 接口会把本 PE 的 PE 编号发送给下一个 PE 的 input，get 接口会获取下一个 PE 的 output。
 
 （2）调用 run_demo_scalar 启动内核，执行对应 kernel 实现，前后调用 aclshmem_barrier 插入同步确保内核执行不受影响。
 
@@ -33,7 +33,7 @@
 
 ## 编译执行
 
-环境配置请参考[快速上手](../../docs/quickstart.md)。完成环境配置后，执行如下命令可进行功能验证。
+环境配置请参考[快速上手](../../docs/zh/quick_start.md)。完成环境配置后，执行如下命令可进行功能验证。
 
 ```bash
 # Atlas A3系列产品平台：执行编译

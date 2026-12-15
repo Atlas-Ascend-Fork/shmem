@@ -33,7 +33,7 @@ The environment requirements are the same as those in [rdma_demo](../../rdma_dem
 
 ## Build Instructions
 
-The RDMA function requires the `-enable_rdma` parameter to be enabled at compilation time, and the backend must be configured according to the SoC type. For details, refer to [Compilation and Build - RDMA Parameters](../../../docs/compilation_build_guide_en.md#rdma-parameters).
+The RDMA function requires the `-enable_rdma` parameter to be enabled at compilation time, and the backend must be configured according to the SoC type. For details, refer to [Compilation and Build - RDMA Parameters](../../../docs/en/installation/build.md#rdma-parameters).
 
 ### RDMA Backend Capabilities
 

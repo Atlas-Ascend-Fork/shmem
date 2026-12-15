@@ -21,12 +21,12 @@ description: "编译、运行和调试基于 SHMEM 的算子。关键词：基�
 | [references/internal-api-boundary.md](../shmem-ops-code-gen/references/internal-api-boundary.md) | 禁止 `aclshmemi_*`、deprecated API、quiet 误用 | 生成 kernel / 走读前 |
 | [references/env-setup.snippet.md](references/env-setup.snippet.md) | 生成/运行 `scripts/run.sh` 时 | `setup_shmem_runtime_env` 统一环境参考；**MUST** 将 snippet 内函数内联进 `run.sh`，**禁止** `source` skill md 或假设 `custom-ops/scripts/env-setup.snippet.md` 文件存在 |
 | [references/debug.md](references/debug.md) | 失败定位时 | 失败分类、调试开关、通信同步问题排查 |
-| [references/log-debug.md](references/log-debug.md) | 初始化/运行时失败时 | SHMEM 日志（摘要）；真源 `${SHMEM_REPO}/docs/debug/log_debug.md` |
+| [references/log-debug.md](references/log-debug.md) | 初始化/运行时失败时 | SHMEM 日志（摘要）；真源 `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md` |
 | [references/shmem-repo-docs-index.md](references/shmem-repo-docs-index.md) | 生成/调试/优化时 | 仓内 `docs/`、`install/shmem/include/`、examples 参考索引 |
 | [../shmem-ops-dev/references/shmem-repo-resolution.md](../shmem-ops-dev/references/shmem-repo-resolution.md) | **读仓内文件前** | 定位 `SHMEM_REPO`；禁止 skill 相对路径链到仓 |
 | [references/dump-debug.md](references/dump-debug.md) | Device 数据/同步异常时 | AscendC DumpTensor/printf 调测 API 使用方法 |
 
-必要时在定位 `SHMEM_REPO` 后 Read：`${SHMEM_REPO}/README.md`、`bash scripts/build.sh -examples`、`docs/compilation_build_guide.md`、`examples/CMakeLists.txt` 及相近 example 的 `CMakeLists.txt`/`scripts/run.sh`（索引见 shmem-repo-docs-index）。真实代码优先于记忆。
+必要时在定位 `SHMEM_REPO` 后 Read：`${SHMEM_REPO}/README.md`、`bash scripts/build.sh -examples`、`docs/zh/installation/build.md`、`examples/CMakeLists.txt` 及相近 example 的 `CMakeLists.txt`/`scripts/run.sh`（索引见 shmem-repo-docs-index）。真实代码优先于记忆。
 
 ## 输入契约
 

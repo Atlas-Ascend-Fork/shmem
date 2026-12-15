@@ -13,7 +13,7 @@ This example demonstrates the workflow of the SHMEM scalar put and get data tran
 
 ### Test Case Implementation
 
-(1) Initialize [ACL](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/83RC1alpha003/API/appdevgapi/aclcppdevg_03_1945.html) and [SHMEM](../../README_en.md), allocate memory for input and output data, and initialize the data. The input data is initialized to 0, and the output data is the current my_pe. Subsequently, the put API sends the current PE's ID to the input of the next PE, and the get API obtains the output of the next PE.
+(1) Initialize [ACL](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0022.html) and [SHMEM](../../README_en.md), allocate memory for input and output data, and initialize the data. The input data is initialized to 0, and the output data is the current my_pe. Subsequently, the put API sends the current PE's ID to the input of the next PE, and the get API obtains the output of the next PE.
 
 (2) Call run_demo_scalar to start the kernel and execute the corresponding kernel implementation. Insert synchronization barriers by calling aclshmem_barrier before and after the execution to ensure that the kernel runs without interference.
 
@@ -31,7 +31,7 @@ This example demonstrates the workflow of the SHMEM scalar put and get data tran
 
 ## Build and Execution
 
-For details about environment configuration, see [Quick Start](../../docs/quickstart_en.md). After the environment is configured, run the following commands to verify the function:
+For details about environment configuration, see [Quick Start](../../docs/en/quick_start.md). After the environment is configured, run the following commands to verify the function:
 
 ```bash
 # Build on Atlas A3 products.

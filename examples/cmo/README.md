@@ -112,7 +112,7 @@ aclshmemx_sdma_quiet(tmp_buff, ub_size, EVENT_ID0);
 
 ### 软件依赖
 
-参考仓内[CANN版本说明](../../docs/quickstart.md#43-cann)和[编译与构建](../../docs/compilation_build_guide.md)，配置支持CMO功能的CANN版本。
+参考仓内[CANN版本说明](../../docs/zh/quick_start.md#43-cann)和[编译与构建](../../docs/zh/installation/build.md)，配置支持CMO功能的CANN版本。
 
 | 平台 | CMO功能CANN版本要求 | toolkit包 | ops包 |
 | --- | --- | --- | --- |
@@ -145,7 +145,7 @@ Ascend 950PR&950DT系列产品仅支持CMO功能。
 
 ### 1. 编译示例程序
 
-编译环境配置、源码编译、二进制包安装等通用流程请参考[编译与构建](../../docs/compilation_build_guide.md)。
+编译环境配置、源码编译、二进制包安装等通用流程请参考[编译与构建](../../docs/zh/installation/build.md)。
 
 ```bash
 cd shmem/

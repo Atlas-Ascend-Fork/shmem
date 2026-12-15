@@ -7,37 +7,37 @@
 >
 > **路径规范**：Skill 不一定在 SHMEM 仓内。读下表任何文档前 **MUST** 先按 [shmem-repo-resolution.md](../../shmem-ops-dev/references/shmem-repo-resolution.md) 定位 `SHMEM_REPO`，再 `Read \`${SHMEM_REPO}/<下表路径>\``。**禁止**用 skill 文件相对路径（如 `../../../../docs/...`）链接仓内文档。
 
-表中「仓内路径」均相对于 `SHMEM_REPO`（如 `/path/to/shmem`）。Read 时使用完整路径：`${SHMEM_REPO}/docs/debug/log_debug.md`。
+表中「仓内路径」均相对于 `SHMEM_REPO`（如 `/path/to/shmem`）。Read 时使用完整路径：`${SHMEM_REPO}/docs/zh/troubleshooting/logging.md`。
 
 ---
 
-## 1. 调试文档（`docs/debug/`）
+## 1. 调试文档（`docs/zh/troubleshooting/`）
 
 | 仓内路径 | 用途 | 可参考时机 |
 | --- | --- | --- |
-| `docs/debug/log_debug.md` | SHMEM 日志环境变量、格式、bootstrap/init 阶段日志解读 | **`aclshmemx_init_attr` 失败**、输出全 0、端口/bootstrap 问题 |
-| `docs/debug/Troubleshooting_FAQs.md` | 对称内存分配、local_mem_size、使用限制 | malloc 异常、精度错、init 参数不一致 |
-| `docs/debug/dump_debug.md` | Device DumpTensor/printf | Kernel 侧数据/同步异常 |
-| `docs/debug/profiling.md` | 性能 profiling | Phase 6/6.5 |
-| `docs/debug/tools_debug.md` | 调试工具 | 需配合 CANN 工具链时 |
+| `docs/zh/troubleshooting/logging.md` | SHMEM 日志环境变量、格式、bootstrap/init 阶段日志解读 | **`aclshmemx_init_attr` 失败**、输出全 0、端口/bootstrap 问题 |
+| `docs/zh/troubleshooting/common_issues.md` | 对称内存分配、local_mem_size、使用限制 | malloc 异常、精度错、init 参数不一致 |
+| `docs/zh/troubleshooting/kernel_debugging.md` | Device DumpTensor/printf | Kernel 侧数据/同步异常 |
+| `docs/zh/developer_guide/cycle_profiling.md` | 性能 profiling | Phase 6/6.5 |
+| `docs/zh/troubleshooting/debugging_tools.md` | 调试工具 | 需配合 CANN 工具链时 |
 
 技能内摘要：[log-debug.md](log-debug.md)、[dump-debug.md](dump-debug.md)、[debug.md](debug.md)。
 
 ---
 
-## 2. API 与原理（`docs/api/`、`docs/`）
+## 2. API 与原理（`docs/zh/user_guide/`、`docs/`）
 
 | 仓内路径 | 用途 |
 | --- | --- |
-| `docs/api/env_vars_intro.md` | `SHMEM_UID_SESSION_ID`、`SHMEM_INSTANCE_PORT_RANGE` 等 |
-| `docs/api/stream_api_usage.md` | Stream + init_attr 用法 |
-| `docs/api/atomic_api_sync_async_comparison.md` | 原子/sync/async API 选型 |
-| `docs/principles.md` | `aclshmemx_init_attr` 初始化流程与 state |
-| `docs/glossary.md` | 术语表 |
-| `docs/compilation_build_guide.md` | 编译构建 |
-| `docs/deployment/shmem_so_library_dependencies.md` | bootstrap 插件部署 |
-| `docs/example/example.md` | 各 bootstrap 模式示例 |
-| `docs/quickstart.md` | 快速上手 |
+| `docs/zh/user_guide/environment_variables.md` | `SHMEM_UID_SESSION_ID`、`SHMEM_INSTANCE_PORT_RANGE` 等 |
+| `docs/zh/user_guide/stream_operations.md` | Stream + init_attr 用法 |
+| `docs/zh/user_guide/atomic_operations.md` | 原子/sync/async API 选型 |
+| `docs/zh/developer_guide/architecture/init_finalize.md` | `aclshmemx_init_attr` 初始化流程与 state |
+| `docs/zh/user_guide/glossary.md` | 术语表 |
+| `docs/zh/installation/build.md` | 编译构建 |
+| `docs/zh/installation/library_deployment.md` | bootstrap 插件部署 |
+| `docs/zh/examples/init_and_allgather.md` | 各 bootstrap 模式示例 |
+| `docs/zh/quick_start.md` | 快速上手 |
 
 ---
 
@@ -75,7 +75,7 @@ custom-ops 默认 **独立工程**；仅在 design 明确要求 in-tree 时对�
 ## 5. `aclshmemx_init_attr` 失败 — 参考排障
 
 1. 定位 `SHMEM_REPO`（见 [shmem-repo-resolution.md](../../shmem-ops-dev/references/shmem-repo-resolution.md)）
-2. Read `${SHMEM_REPO}/docs/debug/log_debug.md` 对照 bootstrap/init 日志阶段
+2. Read `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md` 对照 bootstrap/init 日志阶段
 3. 执行下方日志采集
 
 ### 5.1 开启日志并重跑
@@ -99,7 +99,7 @@ grep -iE 'fail|error|address in use|bootstrap|AccStore|Memory Heap' "${LOG_DIR}"
 | 日志/现象 | 动作 |
 | --- | --- |
 | `address in use` | `pkill -f 'build/bin/<op>\|torch_test_'`；`scripts/run.sh` 动态 `IPPORT`/`SHMEM_UID_SESSION_ID` |
-| `local size diffs` | 各 PE `local_mem_size` 一致（见 `docs/debug/Troubleshooting_FAQs.md`） |
+| `local size diffs` | 各 PE `local_mem_size` 一致（见 `docs/zh/troubleshooting/common_issues.md`） |
 | `Memory Heap Not Initialized` | init 失败；优先查 bootstrap 与环境 |
 | 无日志 | 确认 `source `${SHMEM_REPO}/install/set_env.sh`；bootstrap 插件与 `libshmem.so` 同目录 |
 

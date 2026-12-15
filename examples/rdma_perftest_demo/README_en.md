@@ -8,7 +8,7 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 
 1. Compile in the shmem/ directory.
     For the RDMA compilation parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of
-    Ascend 950PR products), refer to [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
+    Ascend 950PR products), refer to [Compilation and Build - RDMA Parameters](../../docs/en/installation/build.md#rdma-parameters).
 
 2. Run `bash run.sh` directly in the `examples/rdma_perftest_demo` directory, or run in the shmem/ directory.
     > Note: The Ascend 950PR products platform requires setting the `IBV_EXTEND_DRIVERS` environment variable. For details, see [Environment Variable Description](../rdma_demo/README_en.md#ibv_extend_drivers-environment-variable).

@@ -59,7 +59,7 @@ bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend X
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend HNS_1825
 ```
 
-The build generates `build/bin/rdma_atomic_perftest`. The backend is selected at compilation time through `-rdma_backend`. After the backend configuration is changed, you must recompile. For other build options, refer to [Compilation and Build](../../../docs/compilation_build_guide_en.md#rdma-parameters).
+The build generates `build/bin/rdma_atomic_perftest`. The backend is selected at compilation time through `-rdma_backend`. After the backend configuration is changed, you must recompile. For other build options, refer to [Compilation and Build](../../../docs/en/installation/build.md#rdma-parameters).
 
 ## Usage
 

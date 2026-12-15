@@ -133,7 +133,7 @@
 
 - **`docs/` 只读**：不得修改 `${SHMEM_REPO}/docs/` 原文档；读前先定位 `SHMEM_REPO`（[shmem-repo-resolution.md](shmem-repo-resolution.md)）
 - 用户指定 Docker 后 **禁止**宿主机裸跑编译/运行/perf（见 [docker-exec-contract.md](docker-exec-contract.md)）
-- **`aclshmemx_init_attr` 失败**：先定位 `SHMEM_REPO`（见 [shmem-repo-resolution.md](shmem-repo-resolution.md)），Read `${SHMEM_REPO}/docs/debug/log_debug.md`；索引 [shmem-repo-docs-index.md](../../shmem-ops-compile-debug/references/shmem-repo-docs-index.md)
+- **`aclshmemx_init_attr` 失败**：先定位 `SHMEM_REPO`（见 [shmem-repo-resolution.md](shmem-repo-resolution.md)），Read `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md`；索引 [shmem-repo-docs-index.md](../../shmem-ops-compile-debug/references/shmem-repo-docs-index.md)
 - SHMEM 日志：`SHMEM_LOG_LEVEL=DEBUG SHMEM_LOG_TO_STDOUT=1`
 - 算子 API/行为不确定：先定位 `SHMEM_REPO`，再 Read `${SHMEM_REPO}/install/shmem/include/` 与 `${SHMEM_REPO}/docs/`（见 shmem-repo-docs-index、shmem-repo-resolution）
 - HCCL baseline：主机侧 `uint64_t` count/displ；设备侧指针曾导致 segfault

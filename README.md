@@ -79,11 +79,11 @@ source install/set_env.sh
 
 默认构建会复用仓库根目录 `build/` 中的 CMake 缓存和已编译对象。切换工具链、清除旧配置或全量重编译时，请使用 `bash scripts/build.sh -clean`。
 
-> 完整安装步骤（含 CANN 环境准备、依赖说明、Docker 容器、编译执行和本地验证等）详见 [快速入门文档](docs/quickstart.md)。
+> 完整安装步骤（含 CANN 环境准备、依赖说明、Docker 容器、编译执行和本地验证等）详见 [快速入门文档](docs/zh/quick_start.md)。
 
-安装 Python wheel 后，可通过 [shmem-config 命令参考](docs/zh/tools/shmem_config_guide.md)查询后端和安装路径，执行环境检查及问题诊断。
+安装 Python wheel 后，可通过 [shmem-config 命令参考](docs/zh/user_guide/tools/shmem_config.md)查询后端和安装路径，执行环境检查及问题诊断。
 
-若您需要了解文档和接口中出现的缩写与名词，请参考[术语表](docs/glossary.md)。
+若您需要了解文档和接口中出现的缩写与名词，请参考[术语表](docs/zh/user_guide/glossary.md)。
 
 ## 一、项目简介
 
@@ -96,7 +96,7 @@ SHMEM 是面向昇腾平台的多机多卡内存通信库，通过封装 Host �
 
 ## 二、核心功能
 
-![核心功能](docs/zh/images/readme_features.png)
+![核心功能](docs/figures/zh/readme_features.png)
 
 **1. 双侧接口体系**
 
@@ -125,7 +125,7 @@ SHMEM 是面向昇腾平台的多机多卡内存通信库，通过封装 Host �
 
 下图展示了 SHMEM 支持的全链路通信通路（以910A3为例），覆盖 Host 侧与 Device 侧的不同传输引擎：
 
-<img src="docs/zh/images/dma.png" width="800"/>
+<img src="docs/figures/zh/dma.png" width="800"/>
 
 如图所示，SHMEM 支持多种通信引擎和通路：
 
@@ -207,11 +207,11 @@ shmem/                                  # 项目根目录
 
 **Q1：编译时报「CANN 环境未找到」？**
 
-A：确认已安装 CANN toolkit，并已执行 `source /usr/local/Ascend/ascend-toolkit/set_env.sh`。项目编译默认使用 CANN toolkit 提供的 `bisheng` 编译器，CANN 版本需满足 [CANN 版本说明](docs/quickstart.md#43-cann)。
+A：确认已安装 CANN toolkit，并已执行 `source /usr/local/Ascend/ascend-toolkit/set_env.sh`。项目编译默认使用 CANN toolkit 提供的 `bisheng` 编译器，CANN 版本需满足 [CANN 版本说明](docs/zh/quick_start.md#43-cann)。
 
 **Q2：运行示例时报「卡间通信超时」？**
 
-A：检查 RDMA 网卡是否可用、节点间网络是否连通、防火墙是否放行初始化通信端口（默认 8666）、交换机无损网络配置是否正确，以及各节点时钟是否同步。RDMA 建链监听端口由系统自动分配，无需手工配置，RDMA 端口使用规则见 [Troubleshooting - RDMA 端口管理规则](docs/zh/debug/Troubleshooting_FAQs.md#rdma-端口管理规则)。
+A：检查 RDMA 网卡是否可用、节点间网络是否连通、防火墙是否放行初始化通信端口（默认 8666）、交换机无损网络配置是否正确，以及各节点时钟是否同步。RDMA 建链监听端口由系统自动分配，无需手工配置，RDMA 端口使用规则见 [Troubleshooting - RDMA 端口管理规则](docs/zh/troubleshooting/common_issues.md#rdma-端口管理规则)。
 
 **Q3：Python 导入 shmem 时报「找不到模块」？**
 
@@ -223,7 +223,7 @@ A：需在 `aclshmemx_init_attr` 前调用 `aclshmemx_set_conf_store_tls`，初�
 
 **Q5：googletest、nlohmann/json 这些依赖执行 `build.sh` 时提示 git 失败？**
 
-A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend 950PR&950DT系列产品平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/quickstart.md#47-第三方源码依赖).
+A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend 950PR&950DT系列产品平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/zh/quick_start.md#47-第三方源码依赖).
 
 **Q6：CANN 包安装失败怎么办？**
 
@@ -231,7 +231,7 @@ A：前往[昇腾社区](https://www.hiascend.com/search/result?keyword=&tab=1)�
 
 **Q7：仓库根目录没有 Dockerfile，如何准备容器环境？**
 
-A：本仓当前不维护独立 Dockerfile。建议根据芯片、系统架构和 CANN 版本从[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub)选择 CANN 容器镜像，再按 [Docker 容器环境](docs/quickstart.md#49-docker-容器环境) 和快速开始步骤完成源码构建。
+A：本仓当前不维护独立 Dockerfile。建议根据芯片、系统架构和 CANN 版本从[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub)选择 CANN 容器镜像，再按 [Docker 容器环境](docs/zh/quick_start.md#49-docker-容器环境) 和快速开始步骤完成源码构建。
 
 **Q8：无 NPU 环境能否运行 UT 和 examples？**
 
@@ -239,9 +239,9 @@ A：可以做依赖检查和编译验证，但 `scripts/run.sh`、`scripts/run_e
 
 **Q9：RDMA 场景还需要准备 /etc/hccl_rootinfo.json 吗？**
 
-A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关系和 sysfs 发现选取 RoCE 地址，选址不可用时尝试 topologyd XML。XSCALE card 使用 `host_rdma` 进行 PCIe 匹配。两条运行时路径都可以在取得可用拓扑和所需 RoCE 地址时省略 `/etc/hccl_rootinfo.json`。生成结果不可用时，运行时尝试该文件，文件需可解析并包含当前设备和所需地址族的可用地址。命令行工具 `root_info_generate` 只生成并输出拓扑信息。详见 [RoCE 网卡匹配机制](docs/zh/tools/root_info_generate_user_guide.md#roce-网卡匹配机制)。
+A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关系和 sysfs 发现选取 RoCE 地址，选址不可用时尝试 topologyd XML。XSCALE card 使用 `host_rdma` 进行 PCIe 匹配。两条运行时路径都可以在取得可用拓扑和所需 RoCE 地址时省略 `/etc/hccl_rootinfo.json`。生成结果不可用时，运行时尝试该文件，文件需可解析并包含当前设备和所需地址族的可用地址。命令行工具 `root_info_generate` 只生成并输出拓扑信息。详见 [RoCE 网卡匹配机制](docs/zh/user_guide/tools/root_info_generate.md#roce-网卡匹配机制)。
 
-> 更多故障排查见：[Troubleshooting](docs/zh/debug/Troubleshooting_FAQs.md)
+> 更多故障排查见：[Troubleshooting](docs/zh/troubleshooting/common_issues.md)
 
 ## 六、贡献
 

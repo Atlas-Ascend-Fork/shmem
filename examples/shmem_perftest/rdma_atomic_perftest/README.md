@@ -59,7 +59,7 @@ bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend X
 bash scripts/build.sh -examples -enable_rdma -soc_type Ascend950 -rdma_backend HNS_1825
 ```
 
-构建生成 `build/bin/rdma_atomic_perftest`。后端在编译时通过 `-rdma_backend` 选择；更改后端配置后需要重新编译。其他构建选项参见 [编译与构建](../../../docs/compilation_build_guide.md#rdma参数使用说明)。
+构建生成 `build/bin/rdma_atomic_perftest`。后端在编译时通过 `-rdma_backend` 选择；更改后端配置后需要重新编译。其他构建选项参见 [编译与构建](../../../docs/zh/installation/build.md#rdma参数使用说明)。
 
 ## 使用方法
 

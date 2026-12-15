@@ -30,7 +30,7 @@ SHMEM 是面向昇腾平台的多机多卡内存访问与通信库，核心目�
 | Team 通信域 | `host/team`、`device/team`、`src/host/team` | World team、按步长/二维拆分子 Team、PE 映射和 Team 元数据同步到 Device |
 | 原子能力 | `device/gm2gm/shmem_device_amo.h` | Device 侧远端原子加 |
 | Python/PyTorch 集成 | `src/python/shmem`、`pyshmem.cpp` | torchrun/UID 初始化、Buffer/Tensor 构造、Python 侧 RMA/signal/Team 封装 |
-| 安全与 DFX | `host/init`、`host/utils`、`docs/debug` | TLS 配置、外部日志回调、日志级别、cycle profiling、调测辅助 |
+| 安全与 DFX | `host/init`、`host/utils`、`docs/zh/troubleshooting`、`docs/zh/developer_guide/cycle_profiling.md` | TLS 配置、外部日志回调、日志级别、cycle profiling、调测辅助 |
 | 场景样例 | `examples/*` | Allgather、Allreduce、ReduceScatter、Matmul 融合、KV shuffle、RDMA/SDMA、跨机 barrier 等参考实现 |
 
 ## 3. 初始化与 Bootstrap

@@ -29,7 +29,7 @@ Ascend 950PR&950DT系列产品不支持 SDMA remote WRITE，因此 `put` 和 `bi
 
 ## 环境要求
 
-CANN 版本和 ops 包要求详见[CANN 版本说明](../../../docs/quickstart.md#431-cann-版本说明)。在仓库根目录完成编译：
+CANN 版本和 ops 包要求详见[CANN 版本说明](../../../docs/zh/quick_start.md#431-cann-版本说明)。在仓库根目录完成编译：
 
 ```bash
 # Atlas A2系列产品/Atlas A3系列产品平台

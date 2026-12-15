@@ -208,7 +208,7 @@ examples/shmem_mega_moe/
 
 - `shmem_mega_moe` supports only Ascend 950PR&950DT products. Other platforms do not generate a usable target for this sample.
 - Before compilation, load the CANN Toolkit environment: `source /usr/local/Ascend/ascend-toolkit/set_env.sh`. If the Toolkit is installed in another directory, replace the path with the actual path.
-- `-examples` reuses the existing `3rdparty/catlass` source directory and downloads CATLASS `v2.3.0` if the directory is missing. For offline setup, see [CATLASS Build Dependency](../../docs/compilation_build_guide_en.md#catlass-build-dependency).
+- `-examples` reuses the existing `3rdparty/catlass` source directory and downloads CATLASS `v2.3.0` if the directory is missing. For offline setup, see [CATLASS Build Dependency](../../docs/en/installation/build.md#catlass-build-dependency).
 
 ### Building
 

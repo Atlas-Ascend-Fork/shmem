@@ -21,7 +21,7 @@ Same as the environment requirements in [rdma_demo](../rdma_demo/README_en.md).
 
 ### Build
 
-Build in the shmem/ directory. For details about the RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters).
+Build in the shmem/ directory. For details about the RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../docs/en/installation/build.md#rdma-parameters).
 
 ### Run
 

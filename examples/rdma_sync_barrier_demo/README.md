@@ -21,7 +21,7 @@
 
 ### 编译
 
-在shmem/目录编译。RDMA 编译参数（Atlas A2系列产品/Atlas A3系列产品，以及 Ascend 950PR系列产品的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)。
+在shmem/目录编译。RDMA 编译参数（Atlas A2系列产品/Atlas A3系列产品，以及 Ascend 950PR系列产品的 `XSCALE` / `HNS_1825` 后端）详见 [编译与构建 - RDMA 参数使用说明](../../docs/zh/installation/build.md#rdma参数使用说明)。
 
 ### 运行
 

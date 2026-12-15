@@ -33,7 +33,7 @@
 
 ## 编译说明
 
-RDMA 功能需在编译时启用 `-enable_rdma` 参数，并根据 SOC 类型配置后端。详见 [编译与构建 - RDMA 参数使用说明](../../../docs/compilation_build_guide.md#rdma参数使用说明)。
+RDMA 功能需在编译时启用 `-enable_rdma` 参数，并根据 SOC 类型配置后端。详见 [编译与构建 - RDMA 参数使用说明](../../../docs/zh/installation/build.md#rdma参数使用说明)。
 
 ### RDMA 后端能力
 

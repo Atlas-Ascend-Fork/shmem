@@ -80,11 +80,11 @@ source install/set_env.sh
 
 By default, the build reuses the CMake cache and compiled objects in the repository-root `build/` directory. When switching toolchains, clearing stale configuration, or performing a full rebuild, use `bash scripts/build.sh -clean`.
 
-> For complete installation steps (including CANN environment preparation, dependency descriptions, Docker containers, build execution, and local verification), see the [Quick Start document](docs/quickstart_en.md).
+> For complete installation steps (including CANN environment preparation, dependency descriptions, Docker containers, build execution, and local verification), see the [Quick Start document](docs/en/quick_start.md).
 
-After installing the Python wheel, you can use the [shmem-config command reference](docs/zh/tools/shmem_config_guide.md) to query backends and installation paths, and run environment checks and diagnostics.
+After installing the Python wheel, you can use the [shmem-config command reference](docs/en/user_guide/tools/shmem_config.md) to query backends and installation paths, and run environment checks and diagnostics.
 
-For abbreviations and terms used in the documentation and APIs, see the [Glossary](docs/glossary.md).
+For abbreviations and terms used in the documentation and APIs, see the [Glossary](docs/en/user_guide/glossary.md).
 
 ## 1. Project Introduction
 SHMEM is a multi-server, multi-device memory communication library designed for the Ascend platform. By abstracting host-side and device-side APIs, SHMEM enables fast cross-device memory access and data synchronization. Its core benefits include:
@@ -94,7 +94,7 @@ SHMEM is a multi-server, multi-device memory communication library designed for 
 - For more information, see [SHMEM](https://shmem-doc.pages.dev/).
 
 ## 2. Core Functions
-![Core Functions](docs/en/images/readme_features.png)
+![Core Functions](docs/figures/en/readme_features.png)
 
 **1. Dual-side API system**
 
@@ -123,7 +123,7 @@ The API design follows the Ascend operator development paradigm and supports hos
 
 The following figure shows the full-link communication paths supported by SHMEM (using Ascend 910A3 as an example), covering different transmission engines on the host and device sides:
 
-<img src="docs/en/images/dma.png" width="800"/>
+<img src="docs/figures/en/dma.png" width="800"/>
 
 As shown in the figure, SHMEM supports diverse communication engines and paths:
 
@@ -205,11 +205,11 @@ shmem/                                  # Project root directory
 
 **Q1: What do I do if "CANN environment not found" is reported during a build?**
 
-A: Ensure that the CANN toolkit has been installed and `source /usr/local/Ascend/ascend-toolkit/set_env.sh` has been executed. By default, the project is built with the `bisheng` compiler provided by the CANN toolkit. The CANN version must meet the requirements in [CANN Version Description](docs/quickstart_en.md#software-and-hardware-versions).
+A: Ensure that the CANN toolkit has been installed and `source /usr/local/Ascend/ascend-toolkit/set_env.sh` has been executed. By default, the project is built with the `bisheng` compiler provided by the CANN toolkit. The CANN version must meet the requirements in [CANN Version Description](docs/en/quick_start.md#431-cann-version-description).
 
 **Q2: What do I do if "inter-device communication timeout" is reported when running an example?**
 
-A: Check whether the RDMA NIC is available, whether the network between nodes is connected, whether the firewall allows the initialization communication port (8666 by default), whether the lossless network configuration on the switch is correct, and whether the clocks of all nodes are synchronized. The RDMA link setup listening port is automatically assigned by the system and does not need to be configured manually. For RDMA port usage rules, see [Troubleshooting](docs/en/debug/Troubleshooting_FAQs.md).
+A: Check whether the RDMA NIC is available, whether the network between nodes is connected, whether the firewall allows the initialization communication port (8666 by default), whether the lossless network configuration on the switch is correct, and whether the clocks of all nodes are synchronized. The RDMA link setup listening port is automatically assigned by the system and does not need to be configured manually. For RDMA port usage rules, see [Troubleshooting](docs/en/troubleshooting/common_issues.md).
 
 **Q3: What do I do if "module not found" is reported when importing shmem in Python?**
 
@@ -221,7 +221,7 @@ A: Call `aclshmemx_set_conf_store_tls` before `aclshmemx_init_attr`. The TLS con
 
 **Q5: What do I do if a Git failure is reported for dependencies such as googletest and nlohmann/json when `build.sh` is executed?**
 
-A: Check whether the Git configuration can access GitCode. `googletest v1.14.x` is used for UT builds and `nlohmann/json v3.11.3` is used for Ascend 950PR&950DT products platform builds. They are automatically downloaded by `scripts/build.sh` by default. In an offline environment, prepare them in `3rdparty/googletest` and `3rdparty/json` in advance. For details, see [Third-party Source Code Dependencies](docs/quickstart_en.md).
+A: Check whether the Git configuration can access GitCode. `googletest v1.14.x` is used for UT builds and `nlohmann/json v3.11.3` is used for Ascend 950PR&950DT products platform builds. They are automatically downloaded by `scripts/build.sh` by default. In an offline environment, prepare them in `3rdparty/googletest` and `3rdparty/json` in advance. For details, see [Third-party Source Code Dependencies](docs/en/quick_start.md).
 
 **Q6: What do I do if the CANN package fails to be installed?**
 
@@ -229,7 +229,7 @@ A: Go to the [Ascend Community](https://www.hiascend.com/search/result?keyword=&
 
 **Q7: There is no Dockerfile in the repository root directory. How do I prepare a container environment?**
 
-A: This repository currently does not maintain a standalone Dockerfile. You are advised to select a CANN container image from the [Ascend image repository](https://www.hiascend.com/developer/ascendhub) based on the chip, system architecture, and CANN version, and then complete the source build by following the steps in [Docker Container Environment](docs/quickstart_en.md) and the Quick Start document.
+A: This repository currently does not maintain a standalone Dockerfile. You are advised to select a CANN container image from the [Ascend image repository](https://www.hiascend.com/developer/ascendhub) based on the chip, system architecture, and CANN version, and then complete the source build by following the steps in [Docker Container Environment](docs/en/quick_start.md) and the Quick Start document.
 
 **Q8: Can UTs and examples be run without an NPU environment?**
 
@@ -237,9 +237,9 @@ A: Dependency checks and build verification can be performed, but `scripts/run.s
 
 **Q9: Do I still need to prepare /etc/hccl_rootinfo.json for RDMA scenarios?**
 
-A: On Ascend 950PR&950DT products, HNS_1825 first uses driver affinity and sysfs discovery to select a RoCE address, then tries the topologyd XML if discovery cannot supply one. XSCALE cards use PCIe matching through `host_rdma`. Both runtime paths can omit `/etc/hccl_rootinfo.json` when they obtain usable topology and the required RoCE address. Otherwise, the runtime tries the file, which must be parseable and contain a usable address for the current device and required address family. The `root_info_generate` command generates and prints topology information. For details, see [RoCE NIC Matching Mechanism](docs/en/tools/root_info_generate_user_guide.md#roce-nic-matching-mechanism).
+A: On Ascend 950PR&950DT products, HNS_1825 first uses driver affinity and sysfs discovery to select a RoCE address, then tries the topologyd XML if discovery cannot supply one. XSCALE cards use PCIe matching through `host_rdma`. Both runtime paths can omit `/etc/hccl_rootinfo.json` when they obtain usable topology and the required RoCE address. Otherwise, the runtime tries the file, which must be parseable and contain a usable address for the current device and required address family. The `root_info_generate` command generates and prints topology information. For details, see [RoCE NIC Matching Mechanism](docs/en/user_guide/tools/root_info_generate.md#roce-nic-matching-mechanism).
 
-> For more troubleshooting information, see [Troubleshooting](docs/en/debug/Troubleshooting_FAQs.md).
+> For more troubleshooting information, see [Troubleshooting](docs/en/troubleshooting/common_issues.md).
 
 ## 6. Contributions
 ### Contributors

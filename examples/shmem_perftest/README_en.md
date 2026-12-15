@@ -39,7 +39,7 @@ bash scripts/build.sh -soc_type Ascend950 -examples
 # To run simt_rma_perftest / simt_rma_ub2gm_perftest, enable SIMT support and specify Ascend 950PR&950DT products
 bash scripts/build.sh -examples -enable_simt -soc_type Ascend950
 
-# To run rdma_perftest, enable RDMA support (for RDMA parameters, see docs/compilation_build_guide.md)
+# To run rdma_perftest, enable RDMA support (for RDMA parameters, see docs/en/installation/build.md)
 # Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples -enable_rdma
 # Ascend 950PR&950DT products platform (specify the RDMA backend: XSCALE or HNS_1825)

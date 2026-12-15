@@ -65,7 +65,7 @@ test -d "${SHMEM_REPO}/include" && test -d "${SHMEM_REPO}/src"
 
 | 类型 | 写法 | 示例 |
 | --- | --- | --- |
-| SHMEM 仓内文档 | `` `${SHMEM_REPO}/docs/...` `` | `${SHMEM_REPO}/docs/debug/log_debug.md` |
+| SHMEM 仓内文档 | `` `${SHMEM_REPO}/docs/...` `` | `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md` |
 | SHMEM 头文件 | `` `${SHMEM_REPO}/install/shmem/include/...` `` | 安装后 API 真源 |
 | SHMEM 示例 | `` `${SHMEM_REPO}/examples/...` `` | `${SHMEM_REPO}/examples/allgather/` |
 | **custom-ops 交付物**（skill 生成） | `` `${SHMEM_REPO}/custom-ops/<op>/` `` | **非 upstream**；规范见 skill md |
@@ -73,7 +73,7 @@ test -d "${SHMEM_REPO}/include" && test -d "${SHMEM_REPO}/src"
 
 **禁止**在 skill Markdown 中写：
 
-- ❌ skill 相对路径链到仓，如 `` `../../../../docs/debug/log_debug.md` ``
+- ❌ skill 相对路径链到仓，如 `` `../../../../docs/zh/troubleshooting/logging.md` ``
 - ❌ skill 相对路径链到 examples，如 `` `../../../examples/torch_binding/...` ``
 - ❌ 假定 `OP_DIR/../..` 一定能找到 `.agents/skills/`
 
@@ -81,7 +81,7 @@ test -d "${SHMEM_REPO}/include" && test -d "${SHMEM_REPO}/src"
 
 ```text
 1. 按 §2 解析 SHMEM_REPO
-2. Read `${SHMEM_REPO}/docs/debug/log_debug.md`
+2. Read `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md`
 ```
 
 文档索引表见 [shmem-repo-docs-index.md](../../shmem-ops-compile-debug/references/shmem-repo-docs-index.md)（表中路径均为 `${SHMEM_REPO}/` 前缀）。

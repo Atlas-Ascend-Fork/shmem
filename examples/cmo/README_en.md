@@ -110,7 +110,7 @@ The example does not scale a symmetric data region with the PE count; each proce
 - Architecture compatibility: AArch64 and x86
 
 ### Software Dependencies
-Refer to [CANN Version Description](../../docs/quickstart_en.md#43-cann) and [Compilation and Build Guide](../../docs/compilation_build_guide_en.md) to configure a CANN version that supports CMO.
+Refer to [CANN Version Description](../../docs/en/quick_start.md#43-cann) and [Compilation and Build Guide](../../docs/en/installation/build.md) to configure a CANN version that supports CMO.
 
 | Platform | CANN Version Required for CMO | Toolkit Package | Ops Package |
 | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ Read/write data transfers through the SDMA put/get interfaces are not currently 
 
 ### 1. Build the example program
 
-For general processes such as build environment configuration, source code compilation, and binary package installation, see [Compilation and Build](../../docs/compilation_build_guide_en.md).
+For general processes such as build environment configuration, source code compilation, and binary package installation, see [Compilation and Build](../../docs/en/installation/build.md).
 
 ```bash
 cd shmem/

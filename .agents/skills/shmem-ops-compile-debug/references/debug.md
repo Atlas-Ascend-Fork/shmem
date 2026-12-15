@@ -9,7 +9,7 @@
 | 资料 | 用途 |
 | --- | --- |
 | [dump-debug.md](dump-debug.md) | AscendC DumpTensor/printf 调测 API 使用方法 |
-| [log-debug.md](log-debug.md) | SHMEM 日志（摘要）；真源 `${SHMEM_REPO}/docs/debug/log_debug.md` |
+| [log-debug.md](log-debug.md) | SHMEM 日志（摘要）；真源 `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md` |
 | [shmem-repo-docs-index.md](shmem-repo-docs-index.md) | 仓内 `docs/`、`include/` API、examples 索引 |
 
 ---
@@ -74,7 +74,7 @@ ldd <bin_or_so> | grep -E "shmem|not found"
 `aclshmemx_init_attr` 返回非 0 时，**可参考**：
 
 1. `export SHMEM_LOG_LEVEL=DEBUG SHMEM_LOG_TO_STDOUT=1` 或读 `${HOME}/shmem/log/aclshmem_*.log`
-2. 定位 `SHMEM_REPO` 后 Read `${SHMEM_REPO}/docs/debug/log_debug.md` 对照 bootstrap/init 日志阶段
+2. 定位 `SHMEM_REPO` 后 Read `${SHMEM_REPO}/docs/zh/troubleshooting/logging.md` 对照 bootstrap/init 日志阶段
 3. [shmem-repo-docs-index.md §5](shmem-repo-docs-index.md) 常见根因表
 
 重点检查：
@@ -187,7 +187,7 @@ bash scripts/run.sh 0,1
 
 - dump/printf 必须用 `#if defined(ENABLE_ASCENDC_DUMP)` 宏保护
 - 性能采集前必须关闭 dump（不加 `-enable_ascendc_dump` 重新编译）
-- 完整的代码插入示例见 `${SHMEM_REPO}/docs/debug/dump_debug.md`（先定位 `SHMEM_REPO`，见 [shmem-repo-resolution.md](../../shmem-ops-dev/references/shmem-repo-resolution.md)）
+- 完整的代码插入示例见 `${SHMEM_REPO}/docs/zh/troubleshooting/kernel_debugging.md`（先定位 `SHMEM_REPO`，见 [shmem-repo-resolution.md](../../shmem-ops-dev/references/shmem-repo-resolution.md)）
 
 ---
 

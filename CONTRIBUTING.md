@@ -130,11 +130,11 @@
 
   1. 准备CANN开发环境
 
-     如果您想参与编码贡献，需要准备CANN开发环境，请参考[环境准备](./docs/quickstart.md#4-环境准备)。
+     如果您想参与编码贡献，需要准备CANN开发环境，请参考[环境准备](docs/zh/quick_start.md#4-环境准备)。
 
   2. 了解SHMEM的开发注意事项
 
-     1）请参考[快速开始](./docs/quickstart.md#快速开始)，了解编码贡献的一些环境和工具要求。
+     1）请参考[快速开始](docs/zh/quick_start.md#快速开始)，了解编码贡献的一些环境和工具要求。
 
      2）SHMEM软件编码遵循许可协议：CANN Open Software License Agreement Version 2.0，详细的协议说明请参见[LICENSE](./LICENSE)文件，如果您贡献代码到SHMEM源码仓，请遵循此协议。
 
@@ -173,7 +173,7 @@
       - 第一行中`2025`为您创建或修改该文件的年份，请根据实际时间修改。
 
   3. 代码下载与贡献流程
-  ![代码贡献流程](docs/zh/images/contri_flow.png)
+  ![代码贡献流程](docs/figures/zh/contributing_flow.png)
      (1) 进行代码开发前，请先将SHMEM仓库fork到个人仓，然后将个人仓下载到本地。并在本地分支进行代码修改。
      (2) 代码验证满足贡献要求后，提交Pull-Request，将代码贡献到SHMEM，在[Pull-Request列表](https://gitcode.com/cann/shmem/pulls)，可以找到提交的Pull-Request。
      (3) 在提交的Pull-Request的评论区，评论`compile`触发编译。

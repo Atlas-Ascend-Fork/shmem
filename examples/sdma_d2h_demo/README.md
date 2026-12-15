@@ -18,7 +18,7 @@
 
 ### 测试用例实现
 
-（1）初始化 [ACL](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/83RC1alpha003/API/appdevgapi/aclcppdevg_03_1945.html) 和 [SHMEM](../../README.md)。初始化 SHMEM 时将数据通路配置为 `ACLSHMEM_DATA_OP_SDMA`，使 device kernel 可以调用 SDMA 接口。
+（1）初始化 [ACL](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0022.html) 和 [SHMEM](../../README.md)。初始化 SHMEM 时将数据通路配置为 `ACLSHMEM_DATA_OP_SDMA`，使 device kernel 可以调用 SDMA 接口。
 
 （2）根据运行参数分配测试数据内存。每个 PE 都按 `[PE0 segment][PE1 segment]...[PEn segment]` 的方式准备结果区，每段保存一个 PE 的数据。
 
@@ -46,7 +46,7 @@
 
 ## 编译执行
 
-环境配置请参考[快速上手](../../docs/quickstart.md#431-cann-版本说明)。完成环境配置后，执行如下命令可进行功能验证。
+环境配置请参考[快速上手](../../docs/zh/quick_start.md#431-cann-版本说明)。完成环境配置后，执行如下命令可进行功能验证。
 
 ```bash
 # 执行编译

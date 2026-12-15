@@ -51,7 +51,7 @@ The sample demonstrates the basic flow for concurrent SIMT UDMA Put/Get operatio
 
 ## Build and Run
 
-For environment setup, see [Quick Start](../../docs/quickstart_en.md). After completing the environment configuration, run the following from the repository root:
+For environment setup, see [Quick Start](../../docs/en/quick_start.md). After completing the environment configuration, run the following from the repository root:
 
 ```bash
 # Build the SIMT UDMA sample (SIMT support must be enabled)

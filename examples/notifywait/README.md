@@ -4,7 +4,7 @@
 
 ## 环境要求和准备
 
-SDMA功能需要CANN 9.0.0-beta.2及以上版本支持。请参考[CANN版本说明](../../docs/quickstart.md#431-cann-版本说明)下载并安装对应版本的toolkit包；使能SDMA时，还需要安装与toolkit版本和设备类型匹配的ops包。
+SDMA功能需要CANN 9.0.0-beta.2及以上版本支持。请参考[CANN版本说明](../../docs/zh/quick_start.md#431-cann-版本说明)下载并安装对应版本的toolkit包；使能SDMA时，还需要安装与toolkit版本和设备类型匹配的ops包。
 
 ## example执行说明
 
@@ -41,7 +41,7 @@ SDMA功能需要CANN 9.0.0-beta.2及以上版本支持。请参考[CANN版本说
 
 ### 用法示例
 
-![notifywait](../../docs/zh/images/notifywait.png)
+![notifywait](../../docs/figures/examples/notifywait/zh/notifywait.png)
 
 ```c++
 // 步骤1：

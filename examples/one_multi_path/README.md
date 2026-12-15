@@ -75,7 +75,7 @@ build/bin/one_multi_path
 样例在启用 examples 且 `SOC_TYPE=Ascend950` 时参与构建。
 
 `-cann` 用于启用 CANN 开放接口构建，`-examples` 用于构建样例，`-soc_type Ascend950` 用于选择
-Ascend950 后端。完整编译参数见[编译与构建说明](../../docs/compilation_build_guide.md)。
+Ascend950 后端。完整编译参数见[编译与构建说明](../../docs/zh/installation/build.md)。
 
 ## 运行
 

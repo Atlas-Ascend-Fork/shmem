@@ -83,8 +83,9 @@ The following table lists the public network addresses contained in the code of 
 | Type |        Open-Source Code Address       | File Name                 | Public IP/Public URL/Domain Name/Email/Archive File Address                                          | Description                                     |
 | :---: | :------------------------: | :---------------------- | :------------------------------------------------------------------------------------------ | :-------------------------------------------- |
 | Dependency |           N/A          | build.sh                | https://gitcode.com/cann/catlass.git                                                            | Reuse existing CATLASS sources or download `v2.3.0` when the directory is missing. |
-| Dependency | https://github.com/doxygen | build.sh                | https://github.com/doxygen/doxygen/releases/download/Release_1_9_6/doxygen-1.9.6.src.tar.gz | Download the Doxygen-1.9.6 source code from GitHub as a build dependency.  |
+| Dependency | <https://gitcode.com/gh_mirrors/do/doxygen> | build.sh                | <https://gitcode.com/gh_mirrors/do/doxygen/releases/download/Release_1_9_6/doxygen-1.9.6.src.tar.gz> | Download the Doxygen 1.9.6 source code from the GitCode mirror to build the documentation. |
 | Dependency |           N/A          | build.sh                | https://gitcode.com/GitHub_Trending/go/googletest                                                    | Download the GoogleTest source code from GitCode as a dependency of the unit test framework.  |
+| Dependency |           N/A          | build.sh                | <https://gitcode.com/GitHub_Trending/js/json.git> | Download nlohmann/json `v3.11.3` from GitCode for Ascend950 builds. |
 | Document |           N/A          | shmemi_device_barrier.h | https://www.inf.ed.ac.uk/teaching/courses/ppls/BarrierPaper.pdf                             | Parallel programming language and system                           |
 ## Vulnerability Handling Mechanism
 [Vulnerability Management](https://gitcode.com/cann/community/blob/master/security/security.md)

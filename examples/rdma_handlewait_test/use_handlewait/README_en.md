@@ -2,7 +2,7 @@
 See the environment requirements in [rdma_demo](../../rdma_demo/README_en.md).
 
 ## Instructions
-1. Build in the `shmem/` directory. For RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../../docs/compilation_build_guide_en.md#rdma-parameters).
+1. Build in the `shmem/` directory. For RDMA build parameters (Atlas A2 products/Atlas A3 products, and the `XSCALE` / `HNS_1825` backends of Ascend 950PR products), see [Compilation and Build - RDMA Parameters](../../../docs/en/installation/build.md#rdma-parameters).
 
 2. Run `bash run.sh` in the `examples/rdma_handlewait_test/use_handlewait` directory, or run the following commands in the `shmem/` directory:
 

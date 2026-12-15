@@ -20,7 +20,7 @@ for i in {0..7}; do hccn_tool -i $i -net_health -g; done
 Note: Change 7 based on the actual number of devices to be checked.
 
 If the following command output is displayed, the environment is available:
-![rdma_env](../../docs/en/images/rdma_env.png)
+![rdma_env](../../docs/figures/examples/rdma_demo/rdma_env.png)
 
 #### Ascend 950PR products Platform
 
@@ -32,7 +32,7 @@ XSCALE NIC:
 ibv_devinfo | grep xscale
 ```
 
-![nda_check](../../docs/en/images/nda_check.png)
+![nda_check](../../docs/figures/examples/rdma_demo/nda_check.png)
 
 HNS 1825 NIC:
 
@@ -40,9 +40,9 @@ HNS 1825 NIC:
 ibv_devinfo | grep hrn
 ```
 
-![hns1825_check](../../docs/en/images/hns1825_check.png)
+![hns1825_check](../../docs/figures/examples/rdma_demo/hns1825_check.png)
 
-> Note: When the HNS 1825 NIC communicates over the same port, if port bridge is not enabled on the switch, RDMA may fail to send and receive data. For the port bridge configuration, see [FAQs - Port Bridge Configuration](../../docs/en/debug/Troubleshooting_FAQs.md).
+> Note: When the HNS 1825 NIC communicates over the same port, if port bridge is not enabled on the switch, RDMA may fail to send and receive data. For the port bridge configuration, see [FAQs - Port Bridge Configuration](../../docs/en/troubleshooting/common_issues.md).
 
 ### IBV_EXTEND_DRIVERS Environment Variable
 
@@ -66,7 +66,7 @@ Before running on the Ascend 950PR products platform, set the `IBV_EXTEND_DRIVER
 
 ### Build
 
-Run the following commands in the `shmem/` directory to build the example (for the complete RDMA backend parameter description, see [Compilation and Build - RDMA Parameters](../../docs/compilation_build_guide_en.md#rdma-parameters)):
+Run the following commands in the `shmem/` directory to build the example (for the complete RDMA backend parameter description, see [Compilation and Build - RDMA Parameters](../../docs/en/installation/build.md#rdma-parameters)):
 
 - Atlas A2 products/Atlas A3 products platforms:
 

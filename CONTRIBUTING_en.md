@@ -13,20 +13,20 @@ Developer contribution scenarios include:
 
   If you find some function bugs in this project and want to fix them, feel free to create an issue for feedback and tracking.
 
-  You can create a `Bug-Report` issue to describe the bug according to [Submitting and Handling Issues](https://gitcode.com/cann/community#submitting-and-handling-issues). Then enter `/assign` or `/assign @yourself` in the comment box to assign the issue to yourself for handling.
+  You can create a `Bug-Report` issue to describe the bug according to [Submitting and Handling Issues](#submitting-and-handling-issues). Then enter `/assign` or `/assign @yourself` in the comment box to assign the issue to yourself for handling.
 
 - Optimizing functions
 
   If you have ideas for improving the performance of certain function or API implementations in this project and want to implement these optimizations, you are welcome to contribute.
 
-  You can create a `Requirement` issue to describe the optimization points and provide your design solution according to [Submitting and Handling Issues](https://gitcode.com/cann/community#submitting-an-issue/handling-an-issue-task).
+  You can create a `Requirement` issue to describe the optimization points and provide your design solution according to [Submitting and Handling Issues](#submitting-and-handling-issues).
   Then enter `/assign` or `/assign @yourself` in the comment box to assign the issue to yourself for handling.
 
 - Contribute new APIs
 
   If you find an unsupported API and want to develop and implement it, you are welcome to propose new ideas and designs in an issue.
 
-  You can create a `Requirement` issue to describe a new API and design solution according to [Submitting and Handling Issues](https://gitcode.com/cann/community#submitting-and-handling-issues). Project members will communicate with you and provide a proper `contrib` directory category for the API. You can contribute your new API to the corresponding directory.
+  You can create a `Requirement` issue to describe a new API and design solution according to [Submitting and Handling Issues](#submitting-and-handling-issues). Project members will communicate with you and provide a proper `contrib` directory category for the API. You can contribute your new API to the corresponding directory.
 
   In addition, you need to comment `/assign` or `/assign @yourself` in the submitted issue to claim the issue and complete the new API submission.
 
@@ -34,7 +34,7 @@ Developer contribution scenarios include:
 
   If you find any errors in API documents of this project, feel free to create an issue for feedback and correction.
 
-  You can create a `Documentation` issue to point out the problem in the document according to [Submitting and Handling Issues](https://gitcode.com/cann/community#submitting-and-handling-issues). Then enter `/assign` or `/assign @yourself` in the comment box to assign the issue to yourself for handling.
+  You can create a `Documentation` issue to point out the problem in the document according to [Submitting and Handling Issues](#submitting-and-handling-issues). Then enter `/assign` or `/assign @yourself` in the comment box to assign the issue to yourself for handling.
 
 - Helping with others' issues
 
@@ -130,11 +130,11 @@ Developer contribution scenarios include:
 
   1. CANN development environment setup
 
-     If you want to contribute code, you need to set up the CANN development environment. For details, see [Environment Setup](./docs/quickstart_en.md#4-environment-preparation).
+     If you want to contribute code, you need to set up the CANN development environment. For details, see [Environment Setup](docs/en/quick_start.md#4-environment-preparation).
 
   2. SHMEM Development Precautions
 
-     (1) For details about the environment and tool requirements for code contribution, see [Quick Start](./docs/quickstart_en.md#quick-start).
+     (1) For details about the environment and tool requirements for code contribution, see [Quick Start](docs/en/quick_start.md#quick-start).
 
      (2) The SHMEM software code complies with the CANN Open Software License Agreement Version 2.0. For details about the agreement, see [LICENSE](./LICENSE). If you contribute code to the SHMEM source code repository, comply with this agreement.
 
@@ -173,7 +173,7 @@ Developer contribution scenarios include:
       - The year `2025` in the first line is the year you created or modified the file. Modify it according to the actual year.
 
   3. Code download and contribution process
-  ![Code Contribution Process](docs/en/images/contri_flow.png)
+  ![Code Contribution Process](docs/figures/en/contributing_flow.png)
      (1) Before developing code, fork the SHMEM repository to your own repository and then download the repository to your local machine. Then, modify the code in the local branch.
      (2) After the code meets the contribution requirements, submit a pull request to contribute the code to the SHMEM. You can find the submitted pull request in the [PR List](https://gitcode.com/cann/shmem/pulls).
      (3) In the comment area of a submitted pull request, comment `compile` to trigger the build.

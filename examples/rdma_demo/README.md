@@ -20,7 +20,7 @@ for i in {0..7}; do hccn_tool -i $i -net_health -g; done
 注意：7需要根据实际要查看的卡数修改。
 
 可用环境命令输出如下：
-![rdma_env](../../docs/zh/images/rdma_env.png)
+![rdma_env](../../docs/figures/examples/rdma_demo/rdma_env.png)
 
 #### Ascend 950PR系列产品平台
 
@@ -32,7 +32,7 @@ for i in {0..7}; do hccn_tool -i $i -net_health -g; done
 ibv_devinfo | grep xscale
 ```
 
-![nda_check](../../docs/zh/images/nda_check.png)
+![nda_check](../../docs/figures/examples/rdma_demo/nda_check.png)
 
 1825网卡：
 
@@ -40,9 +40,9 @@ ibv_devinfo | grep xscale
 ibv_devinfo | grep hrn
 ```
 
-![hns1825_check](../../docs/zh/images/hns1825_check.png)
+![hns1825_check](../../docs/figures/examples/rdma_demo/hns1825_check.png)
 
-> 注：1825 网卡同端口通信时，若未开启交换机端口桥，RDMA 可能无法正常收发数据。端口桥配置详见[常见问题 - 端口桥配置](../../docs/zh/debug/Troubleshooting_FAQs.md#同端口通信需开启端口桥)。
+> 注：1825 网卡同端口通信时，若未开启交换机端口桥，RDMA 可能无法正常收发数据。端口桥配置详见[常见问题 - 端口桥配置](../../docs/zh/troubleshooting/common_issues.md#同端口通信需开启端口桥)。
 
 ### IBV_EXTEND_DRIVERS 环境变量
 
@@ -66,7 +66,7 @@ Ascend 950PR系列产品平台运行前需设置 `IBV_EXTEND_DRIVERS` 环境变�
 
 ### 编译
 
-在shmem/目录执行以下命令进行编译（RDMA 后端完整参数说明见 [编译与构建 - RDMA 参数使用说明](../../docs/compilation_build_guide.md#rdma参数使用说明)）：
+在shmem/目录执行以下命令进行编译（RDMA 后端完整参数说明见 [编译与构建 - RDMA 参数使用说明](../../docs/zh/installation/build.md#rdma参数使用说明)）：
 
 - Atlas A2系列产品/Atlas A3系列产品平台:
 

@@ -89,7 +89,7 @@ The sample is included in the build when examples is enabled and `SOC_TYPE=Ascen
 
 `-cann` enables the build with CANN public interfaces, `-examples` builds samples, and
 `-soc_type Ascend950` selects the Ascend950 backend. For the complete compilation parameters,
-refer to [Compilation and Build](../../docs/compilation_build_guide_en.md).
+refer to [Compilation and Build](../../docs/en/installation/build.md).
 
 ## Running
 

@@ -18,7 +18,7 @@ This example demonstrates how to use the SHMEM SDMA batch put/get APIs to transf
 
 ### Test Case Implementation
 
-(1) Initialize [ACL](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/83RC1alpha003/API/appdevgapi/aclcppdevg_03_1945.html) and [SHMEM](../../README_en.md). Set the data path to `ACLSHMEM_DATA_OP_SDMA` during SHMEM initialization so that the device kernel can call the SDMA APIs.
+(1) Initialize [ACL](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/850/API/appdevgapi/aclcppdevg_03_0022.html) and [SHMEM](../../README_en.md). Set the data path to `ACLSHMEM_DATA_OP_SDMA` during SHMEM initialization so that the device kernel can call the SDMA APIs.
 
 (2) Allocate memory for the test data based on the runtime parameters. Each PE prepares a result area in the format `[PE0 segment][PE1 segment]...[PEn segment]`, with each segment storing data from one PE.
 
@@ -46,7 +46,7 @@ This example demonstrates how to use the SHMEM SDMA batch put/get APIs to transf
 
 ## Build and Execution
 
-For details about environment configuration, see [Quick Start](../../docs/quickstart_en.md). After the environment is configured, run the following commands to verify the function:
+For details about environment configuration, see [Quick Start](../../docs/en/quick_start.md). After the environment is configured, run the following commands to verify the function:
 
 ```bash
 # Build the examples.
