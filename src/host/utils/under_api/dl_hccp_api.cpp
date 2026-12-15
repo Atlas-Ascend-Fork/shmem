@@ -123,18 +123,6 @@ Result DlHccpApi::LoadLibrary()
         return ACLSHMEM_DL_FUNC_FAILED;
     }
 
-    tsdHandle = dlopen(gTsdLibName, RTLD_NOW);
-    if (tsdHandle == nullptr) {
-        SHM_LOG_ERROR(
-            "Failed to open library ["
-            << gTsdLibName
-            << "], please source ascend-toolkit set_env.sh, or add ascend driver lib path into LD_LIBRARY_PATH,"
-            << " error: " << dlerror());
-        dlclose(raHandle);
-        raHandle = nullptr;
-        return ACLSHMEM_DL_FUNC_FAILED;
-    }
-
     /* load sym */
     DL_LOAD_SYM_ALT(gRaSocketInit, raSocketInitFunc, raHandle, "ra_socket_init", "RaSocketInit");
     DL_LOAD_SYM_ALT(gRaInit, raInitFunc, raHandle, "ra_init", "RaInit");
@@ -167,7 +155,27 @@ Result DlHccpApi::LoadLibrary()
     DL_LOAD_SYM_ALT(gRaMrReg, raMrRegFunc, raHandle, "ra_mr_reg", "RaMrReg");
     DL_LOAD_SYM_ALT(gRaSetQpAttrQos, raSetQpAttrQosFunc, raHandle, "ra_set_qp_attr_qos", "RaSetQpAttrQos");
 
-    DL_LOAD_SYM(gTsdOpen, tsdOpenFunc, tsdHandle, "TsdOpen");
+    tsdHandle = dlopen(gTsdLibName, RTLD_NOW);
+    if (tsdHandle == nullptr) {
+        SHM_LOG_ERROR(
+            "Failed to open library ["
+            << gTsdLibName
+            << "], please source ascend-toolkit set_env.sh, or add ascend driver lib path into LD_LIBRARY_PATH,"
+            << " error: " << dlerror());
+        dlclose(raHandle);
+        raHandle = nullptr;
+        return ACLSHMEM_DL_FUNC_FAILED;
+    }
+
+    gTsdOpen = (tsdOpenFunc)dlsym(tsdHandle, "TsdOpen");
+    if (gTsdOpen == nullptr) {
+        SHM_LOG_ERROR("Failed to call dlsym to load TsdOpen, error" << dlerror());
+        dlclose(tsdHandle);
+        tsdHandle = nullptr;
+        dlclose(raHandle);
+        raHandle = nullptr;
+        return ACLSHMEM_DL_FUNC_FAILED;
+    }
 
     const std::string hcommVersion = GetHcommVersion();
     const std::string cannVersion = GetCannVersion();
