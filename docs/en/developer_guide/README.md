@@ -1,6 +1,6 @@
 # Developer Guide
 
-- [简体中文](../../zh/developer_guide/index.md)
+- [简体中文](../../zh/developer_guide/README.md)
 - [SHMEM Coding Style Guide](coding_style.md)
 - [Code Organization](code_organization.md)
 - [Run Pre-commit Checks](pre_commit.md)

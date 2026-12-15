@@ -1,6 +1,6 @@
 # User Guide
 
-- [简体中文](../../zh/user_guide/index.md)
+- [简体中文](../../zh/user_guide/README.md)
 - [Atomic Operations](atomic_operations.md)
 - [Use Stream APIs](stream_operations.md)
 - [Synchronization and Barriers](synchronization.md)

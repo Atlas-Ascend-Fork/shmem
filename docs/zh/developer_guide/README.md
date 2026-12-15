@@ -1,6 +1,6 @@
 # 开发指南
 
-- [English](../../en/developer_guide/index.md)
+- [English](../../en/developer_guide/README.md)
 - [SHMEM编码规范](coding_style.md)
 - [代码组织](code_organization.md)
 - [运行提交检查](pre_commit.md)

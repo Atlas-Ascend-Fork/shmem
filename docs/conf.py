@@ -58,7 +58,7 @@ myst_enable_extensions = [
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = []
+exclude_patterns = ["README.md", "README_en.md", "**/README.md"]
 
 source_suffix = {
     '.rst': 'restructuredtext',
@@ -68,6 +68,7 @@ source_suffix = {
 html_theme = 'sphinx_rtd_theme'
 html_theme_options = {
     'sticky_navigation': True,
+    'includehidden': False,
     'logo_only': False,
 }
 
@@ -220,6 +221,14 @@ location.replace("{target}" + location.search + hash);
 """, encoding="utf-8")
 
 
+def keep_navigation_in_language(app, pagename, templatename, context, doctree):
+    # Sphinx includes hidden toctrees in Previous/Next links, even when the sidebar omits them.
+    for direction, target in zip(("prev", "next"), app.builder.relations.get(pagename, [])[1:]):
+        if target and pagename.startswith("en/") != target.startswith("en/"):
+            context[direction] = None
+
+
 def setup(app):
+    app.connect("html-page-context", keep_navigation_in_language)
     app.connect("doctree-read", resolve_manual_links)
     app.connect("build-finished", write_manual_redirects)

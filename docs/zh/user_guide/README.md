@@ -1,6 +1,6 @@
 # 使用指南
 
-- [English](../../en/user_guide/index.md)
+- [English](../../en/user_guide/README.md)
 - [原子操作](atomic_operations.md)
 - [使用Stream接口](stream_operations.md)
 - [同步与屏障](synchronization.md)
