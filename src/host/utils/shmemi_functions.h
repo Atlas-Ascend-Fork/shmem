@@ -22,7 +22,7 @@ public:
      * @param path         [in/out] input path, converted realpath
      * @return true if successful
      */
-    static bool get_real_path(std::string &path);
+    static bool get_real_path(std::string& path);
 
     /**
      * @brief Get real path of a library and check if exists
@@ -32,11 +32,11 @@ public:
      * @param real_path     [out] realpath of the library
      * @return true if successful
      */
-    static bool get_library_real_path(const std::string &lib_dir_path, const std::string &lib_name,
-                                      std::string &real_path);
+    static bool get_library_real_path(
+        const std::string& lib_dir_path, const std::string& lib_name, std::string& real_path);
 };
 
-inline bool funci::get_real_path(std::string &path)
+inline bool funci::get_real_path(std::string& path)
 {
     if (path.empty() || path.size() > PATH_MAX) {
         SHM_LOG_ERROR("Failed to get realpath, path is invalid");
@@ -44,7 +44,7 @@ inline bool funci::get_real_path(std::string &path)
     }
 
     /* It will allocate memory to store path */
-    char *real_path = realpath(path.c_str(), nullptr);
+    char* real_path = realpath(path.c_str(), nullptr);
     if (real_path == nullptr) {
         SHM_LOG_ERROR("Failed to get realpath, error " << errno);
         return false;
@@ -56,8 +56,8 @@ inline bool funci::get_real_path(std::string &path)
     return true;
 }
 
-inline bool funci::get_library_real_path(const std::string &lib_dir_path, const std::string &lib_name,
-                                         std::string &real_path)
+inline bool funci::get_library_real_path(
+    const std::string& lib_dir_path, const std::string& lib_name, std::string& real_path)
 {
     std::string tmp_full_path = lib_dir_path;
     if (!get_real_path(tmp_full_path)) {
@@ -81,23 +81,24 @@ inline bool funci::get_library_real_path(const std::string &lib_dir_path, const 
 
 #define HYBM_API __attribute__((visibility("default")))
 
-#define DL_LOAD_SYM(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)                      \
-    do {                                                                                              \
-        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                          \
-        if ((TARGET_FUNC_VAR) == nullptr) {                                                           \
+#define DL_LOAD_SYM(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)                       \
+    do {                                                                                               \
+        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                           \
+        if ((TARGET_FUNC_VAR) == nullptr) {                                                            \
             SHM_LOG_ERROR("Failed to call dlsym to load " << (SYMBOL_NAME) << ", error" << dlerror()); \
-            dlclose(FILE_HANDLE);                                                                     \
-            return ACLSHMEM_DL_FUNC_FAILED;                                                             \
-        }                                                                                             \
+            dlclose(FILE_HANDLE);                                                                      \
+            FILE_HANDLE = nullptr;                                                                     \
+            return ACLSHMEM_DL_FUNC_FAILED;                                                            \
+        }                                                                                              \
     } while (0)
 
-#define DL_LOAD_SYM_NON_TERMINATE(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)        \
-    do {                                                                                              \
-        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                          \
-        if ((TARGET_FUNC_VAR) == nullptr) {                                                           \
+#define DL_LOAD_SYM_NON_TERMINATE(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)         \
+    do {                                                                                               \
+        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                           \
+        if ((TARGET_FUNC_VAR) == nullptr) {                                                            \
             SHM_LOG_ERROR("Failed to call dlsym to load " << (SYMBOL_NAME) << ", error" << dlerror()); \
-            return ACLSHMEM_DL_FUNC_FAILED;                                                             \
-        }                                                                                             \
+            return ACLSHMEM_DL_FUNC_FAILED;                                                            \
+        }                                                                                              \
     } while (0)
 
 #define DL_COLLECT_RESULT(ret, func)       \
@@ -108,25 +109,26 @@ inline bool funci::get_library_real_path(const std::string &lib_dir_path, const 
         }                                  \
     } while (0)
 
-#define DL_LOAD_SYM_ALT(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME, SYMBOL_NAME_ALT) \
-    do {                                                                                              \
-        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                          \
-        if ((TARGET_FUNC_VAR) != nullptr) {                                                           \
-            SHM_LOG_DEBUG("Loaded symbol " << (SYMBOL_NAME) << " successfully");                       \
-            break;                                                                                    \
-        }                                                                                             \
-        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME_ALT);                      \
-        if ((TARGET_FUNC_VAR) != nullptr) {                                                           \
-            SHM_LOG_DEBUG("Loaded symbol " << (SYMBOL_NAME_ALT) << " successfully");                   \
-            break;                                                                                    \
-        }                                                                                             \
-        SHM_LOG_ERROR("Failed to call dlsym to load " << (SYMBOL_NAME) << " or " << (SYMBOL_NAME_ALT)  \
-                                                     << ", error" << dlerror());                      \
-        dlclose(FILE_HANDLE);                                                                         \
-        FILE_HANDLE = nullptr;                                                                        \
-        return ACLSHMEM_DL_FUNC_FAILED;                                                                 \
+#define DL_LOAD_SYM_ALT(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME, SYMBOL_NAME_ALT)    \
+    do {                                                                                                 \
+        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);                             \
+        if ((TARGET_FUNC_VAR) != nullptr) {                                                              \
+            SHM_LOG_DEBUG("Loaded symbol " << (SYMBOL_NAME) << " successfully");                         \
+            break;                                                                                       \
+        }                                                                                                \
+        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME_ALT);                         \
+        if ((TARGET_FUNC_VAR) != nullptr) {                                                              \
+            SHM_LOG_DEBUG("Loaded symbol " << (SYMBOL_NAME_ALT) << " successfully");                     \
+            break;                                                                                       \
+        }                                                                                                \
+        SHM_LOG_ERROR(                                                                                   \
+            "Failed to call dlsym to load " << (SYMBOL_NAME) << " or " << (SYMBOL_NAME_ALT) << ", error" \
+                                            << dlerror());                                               \
+        dlclose(FILE_HANDLE);                                                                            \
+        FILE_HANDLE = nullptr;                                                                           \
+        return ACLSHMEM_DL_FUNC_FAILED;                                                                  \
     } while (0)
 
 } // namespace shm
 
-#endif  // ACLSHMEM_SHM_FUNCTION_H
+#endif // ACLSHMEM_SHM_FUNCTION_H
