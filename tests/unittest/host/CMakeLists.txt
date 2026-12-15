@@ -92,7 +92,9 @@ if(SOC_TYPE STREQUAL "Ascend950")
         ${UNDER_API_FILES}
         ${CMAKE_CURRENT_SOURCE_DIR}/topo/mock_hal.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/topo/topo_test_main.cpp)
-    target_compile_options(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS} -g -fprofile-arcs -ftest-coverage)
+    # Atomic counter updates: UT ranks fork and run multi-threaded servers, and non-atomic
+    # gcov updates lose increments, which shows up as lcov "Unexpected negative count".
+    target_compile_options(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS} -g -fprofile-arcs -ftest-coverage -fprofile-update=atomic)
     target_include_directories(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE
         ${PROJECT_SOURCE_DIR}/include/
         ${PROJECT_SOURCE_DIR}/src/
@@ -146,7 +148,9 @@ else()
 endif()
 
 target_compile_options(aclshmem_unittest_host PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS})
-target_compile_options(aclshmem_unittest_host PRIVATE -g -fprofile-arcs -ftest-coverage)
+# Atomic counter updates: UT ranks fork and run multi-threaded servers, and non-atomic
+# gcov updates lose increments, which shows up as lcov "Unexpected negative count".
+target_compile_options(aclshmem_unittest_host PRIVATE -g -fprofile-arcs -ftest-coverage -fprofile-update=atomic)
 target_include_directories(aclshmem_unittest_host PRIVATE
     ${PROJECT_SOURCE_DIR}/include/
     ${PROJECT_SOURCE_DIR}/src/
