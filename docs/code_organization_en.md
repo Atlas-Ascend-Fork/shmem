@@ -100,6 +100,7 @@ include/
     ├── udma_atomic_add                        // UDMA atomic add sample
     ├── udma_demo                              // UDMA implementation sample
     ├── udma_put_value_reduce                  // UDMA inline value write and reduce write sample
+    ├── udma_multi_sge                         // UDMA multi-SGE sample
     └── utils                                  // Common utilities for samples
 ```
 

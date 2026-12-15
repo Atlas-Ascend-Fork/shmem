@@ -639,7 +639,7 @@ template <
     aclshmemx_reduce_op_t REDUCE_OP = ACLSHMEMX_REDUCE_ADD>
 ACLSHMEM_DEVICE void aclshmemi_udma_fill_sqe_base_ctx(
     SQE_PTR sqe_ctx, __gm__ uint8_t* remote_addr, __gm__ aclshmemi_ubmem_info_t* remote_mem_info, uint32_t cur_head,
-    const aclshmemi_udma_addr_ctx_t& addr_ctx, T inline_value = T{})
+    const aclshmemi_udma_addr_ctx_t& addr_ctx, uint32_t sge_num = 1U, T inline_value = T{})
 {
     ACLSHMEM_DEBUG_FUNC(assert_remote_jetty_type_valid, remote_mem_info);
     using SqeQwordPtr = typename AscendC::Std::conditional<
@@ -656,7 +656,7 @@ ACLSHMEM_DEVICE void aclshmemi_udma_fill_sqe_base_ctx(
     if constexpr (INLINE) {
         dw1 |= static_cast<uint32_t>(sizeof(T)) << ACLSHMEM_UDMA_INLINE_MSG_LEN_SHIFT;
     }
-    uint32_t dw2 = (remote_mem_info->tpn & 0xFFFFFFU) | ((INLINE ? 0U : 1U) << 24);
+    uint32_t dw2 = (remote_mem_info->tpn & 0xFFFFFFU) | ((sge_num & 0xFFU) << 24);
     uint32_t dw3 = remote_mem_info->tid & 0xFFFFFU;
     uint32_t dw4 = remote_mem_info->rmt_token_value;
     uint32_t dw5 = aclshmemi_udma_get_reduce_attr<T, OP_CODE, REDUCE_OP>();
@@ -693,10 +693,10 @@ template <
     aclshmemx_reduce_op_t REDUCE_OP = ACLSHMEMX_REDUCE_ADD>
 ACLSHMEM_DEVICE void aclshmemi_udma_fill_sqe_ctx(
     SQE_PTR sqe_ctx, __gm__ uint8_t* remote_addr, __gm__ aclshmemi_ubmem_info_t* remote_mem_info, uint32_t cur_head,
-    const aclshmemi_udma_params_t<T, OP_CODE>& params, const aclshmemi_udma_addr_ctx_t& addr_ctx)
+    const aclshmemi_udma_params_t<T, OP_CODE>& params, const aclshmemi_udma_addr_ctx_t& addr_ctx, uint32_t sge_num = 1U)
 {
     aclshmemi_udma_fill_sqe_base_ctx<T, OP_CODE, SQE_PTR, CONFIG, false, REDUCE_OP>(
-        sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx);
+        sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx, sge_num);
     aclshmemi_fill_notify_data<T, OP_CODE>(sqe_ctx, remote_mem_info, params, addr_ctx);
 }
 
@@ -738,15 +738,23 @@ struct aclshmemi_udma_sq_span_t {
     uint32_t second_wqebb_cnt;
 };
 
-template <uint32_t WQE_BB_CNT>
-ACLSHMEM_DEVICE aclshmemi_udma_sq_span_t aclshmemi_udma_get_sq_span(uint32_t cur_head)
+ACLSHMEM_DEVICE aclshmemi_udma_sq_span_t aclshmemi_udma_get_sq_span(uint32_t cur_head, uint32_t wqe_bb_cnt)
 {
     constexpr uint32_t depth = shm::UDMA_SQ_BASKBLK_CNT;
     uint32_t first_wqebb_cnt = depth - (cur_head % depth);
-    if (first_wqebb_cnt > WQE_BB_CNT) {
-        first_wqebb_cnt = WQE_BB_CNT;
+    if (first_wqebb_cnt > wqe_bb_cnt) {
+        first_wqebb_cnt = wqe_bb_cnt;
     }
-    return {first_wqebb_cnt, WQE_BB_CNT - first_wqebb_cnt};
+    return {first_wqebb_cnt, wqe_bb_cnt - first_wqebb_cnt};
+}
+
+template <uint32_t WQE_BB_CNT>
+ACLSHMEM_DEVICE aclshmemi_udma_sq_span_t aclshmemi_udma_get_sq_span(uint32_t cur_head)
+{
+    if constexpr (WQE_BB_CNT == 1U) {
+        return {1U, 0U}; // A single WQEBB never crosses the ring end.
+    }
+    return aclshmemi_udma_get_sq_span(cur_head, WQE_BB_CNT);
 }
 
 ACLSHMEM_DEVICE bool aclshmemi_udma_sq_span_wraps(uint32_t cur_head, uint32_t wqe_bb_cnt)
@@ -758,6 +766,9 @@ ACLSHMEM_DEVICE bool aclshmemi_udma_sq_span_wraps(uint32_t cur_head, uint32_t wq
 template <uint32_t WQE_BB_CNT>
 ACLSHMEM_DEVICE bool aclshmemi_udma_sq_span_wraps(uint32_t cur_head)
 {
+    if constexpr (WQE_BB_CNT == 1U) {
+        return false;
+    }
     return aclshmemi_udma_sq_span_wraps(cur_head, WQE_BB_CNT);
 }
 
@@ -857,11 +868,12 @@ ACLSHMEM_DEVICE void aclshmemi_udma_flush_sq_wqebbs(
 ACLSHMEM_DEVICE void assert_qp_params_valid(__gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry)
 {
     auto depth = qp_ctx_entry->depth;
-    bool valid = (shm::UDMA_SQ_BASKBLK_CNT == depth);
+    auto wqe_size = qp_ctx_entry->wqe_size;
+    bool valid = (shm::UDMA_SQ_BASKBLK_CNT == depth) && (wqe_size == ACLSHMEM_UDMA_DATA_MOVER_WQE_SIZE);
     if (!valid) {
         ACLSHMEM_DEBUG_FUNC(
-            aclshmemi_kernel_printf, "sq depth [%d] is not equal to baskblkcnt [%d].\n", depth,
-            shm::UDMA_SQ_BASKBLK_CNT);
+            aclshmemi_kernel_printf, "sq depth [%d] / wqe_size [%d] do not match baskblkcnt [%d] / wqebb [%d].\n",
+            depth, wqe_size, shm::UDMA_SQ_BASKBLK_CNT, ACLSHMEM_UDMA_DATA_MOVER_WQE_SIZE);
         trap();
     }
 }
@@ -901,10 +913,10 @@ ACLSHMEM_DEVICE void aclshmemi_udma_fill_contiguous_wqe(
     __gm__ aclshmemi_sqe_ctx_t* sqe_ctx, __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry,
     __gm__ aclshmemi_ubmem_info_t* remote_mem_info, __gm__ uint8_t* remote_addr, __gm__ uint8_t* local_addr,
     uint32_t cur_head, uint64_t message_len, const aclshmemi_udma_params_t<T, OP_CODE>& params,
-    const aclshmemi_udma_addr_ctx_t& addr_ctx)
+    const aclshmemi_udma_addr_ctx_t& addr_ctx, uint32_t sge_num = 1U)
 {
     aclshmemi_udma_fill_sqe_ctx<T, OP_CODE, __gm__ aclshmemi_sqe_ctx_t*, CONFIG, REDUCE_OP>(
-        sqe_ctx, remote_addr, remote_mem_info, cur_head, params, addr_ctx);
+        sqe_ctx, remote_addr, remote_mem_info, cur_head, params, addr_ctx, sge_num);
     __gm__ aclshmemi_sge_ctx_t* sge_ctx =
         (__gm__ aclshmemi_sge_ctx_t*)(aclshmemi_udma_get_sge_ctx<OP_CODE>((__gm__ uint8_t*)sqe_ctx));
     aclshmemi_fill_sge_ctx<T, OP_CODE>(sge_ctx, message_len, local_addr, qp_ctx_entry, params);
@@ -974,10 +986,10 @@ ACLSHMEM_DEVICE void aclshmemi_udma_fill_multi_bb_wrap_wqe(
     __gm__ aclshmemi_sqe_ctx_t* sqe_ctx, __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry,
     __gm__ aclshmemi_ubmem_info_t* remote_mem_info, __gm__ uint8_t* remote_addr, __gm__ uint8_t* local_addr,
     uint32_t cur_head, uint32_t wqe_size, uint64_t message_len, const aclshmemi_udma_params_t<T, OP_CODE>& params,
-    const aclshmemi_udma_addr_ctx_t& addr_ctx)
+    const aclshmemi_udma_addr_ctx_t& addr_ctx, uint32_t sge_num = 1U)
 {
     aclshmemi_udma_fill_sqe_base_ctx<T, OP_CODE, __gm__ aclshmemi_sqe_ctx_t*, CONFIG>(
-        sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx);
+        sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx, sge_num);
     aclshmemi_fill_multi_bb_notify_data<T, OP_CODE>(
         qp_ctx_entry, remote_mem_info, cur_head, wqe_size, params, addr_ctx);
     aclshmemi_fill_multi_bb_sge_ctx<T, OP_CODE>(qp_ctx_entry, local_addr, cur_head, wqe_size, message_len, params);
@@ -1055,7 +1067,7 @@ ACLSHMEM_DEVICE void aclshmemi_udma_post_send(
         // fill_sqe_base_ctx flushes the populated part of the WQE for the GM case.
         __gm__ aclshmemi_sqe_ctx_t* sqe_ctx = aclshmemi_udma_get_sqe_ctx(qp_ctx_entry, cur_head, wqe_size);
         aclshmemi_udma_fill_sqe_base_ctx<T, OP_CODE, __gm__ aclshmemi_sqe_ctx_t*, CONFIG, true, REDUCE_OP>(
-            sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx, inline_value);
+            sqe_ctx, remote_addr, remote_mem_info, cur_head, addr_ctx, 0U, inline_value);
     } else {
         aclshmemi_udma_fill_post_send_wqe<T, OP_CODE, CONFIG, REDUCE_OP>(
             qp_ctx_entry, remote_mem_info, remote_addr, local_addr, cur_head, wqe_size, message_len, params, addr_ctx);
@@ -1113,66 +1125,6 @@ ACLSHMEM_DEVICE void aclshmemi_udma_wait_wqe_copy_from_ub(uint32_t sync_id)
 {
     AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(sync_id);
     AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(sync_id);
-}
-
-template <uint32_t WQE_BB_CNT>
-ACLSHMEM_DEVICE void aclshmemi_udma_copy_wrapped_wqe_from_ub_async(
-    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size,
-    uint32_t sync_id)
-{
-    static_assert(WQE_BB_CNT > 1, "wrapped WQE helper requires a multi-BB WQE");
-    AscendC::LocalTensor<uint8_t> ub_local;
-    ub_local.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
-    aclshmemi_udma_sq_span_t span = aclshmemi_udma_get_sq_span<WQE_BB_CNT>(cur_head);
-    ub_local.address_.bufferAddr = reinterpret_cast<uint64_t>(ub_scratch);
-    aclshmemi_udma_copy_wqe_from_ub_async(
-        aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size), ub_local, span.first_wqebb_cnt * wqe_size,
-        sync_id);
-}
-
-template <uint32_t WQE_BB_CNT>
-ACLSHMEM_DEVICE void aclshmemi_udma_copy_wqe_from_ub_to_sq_async(
-    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size,
-    uint32_t sync_id)
-{
-    if constexpr (WQE_BB_CNT == 1) {
-        AscendC::LocalTensor<uint8_t> ub_local;
-        ub_local.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
-        ub_local.address_.bufferAddr = reinterpret_cast<uint64_t>(ub_scratch);
-        aclshmemi_udma_copy_wqe_from_ub_async(
-            aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size), ub_local, wqe_size, sync_id);
-    } else {
-        aclshmemi_udma_copy_wrapped_wqe_from_ub_async<WQE_BB_CNT>(
-            qp_ctx_entry, cur_head, ub_scratch, wqe_size, sync_id);
-    }
-}
-
-template <uint32_t WQE_BB_CNT>
-ACLSHMEM_DEVICE void aclshmemi_udma_wait_wqe_copy_from_ub_to_sq(
-    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size,
-    uint32_t sync_id)
-{
-    aclshmemi_udma_wait_wqe_copy_from_ub(sync_id);
-    if constexpr (WQE_BB_CNT > 1) {
-        aclshmemi_udma_sq_span_t span = aclshmemi_udma_get_sq_span<WQE_BB_CNT>(cur_head);
-        if (span.second_wqebb_cnt != 0) {
-            AscendC::LocalTensor<uint8_t> ub_local;
-            ub_local.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
-            ub_local.address_.bufferAddr = reinterpret_cast<uint64_t>(ub_scratch) + span.first_wqebb_cnt * wqe_size;
-            aclshmemi_udma_copy_wqe_from_ub_async(
-                (__gm__ uint8_t*)qp_ctx_entry->buf_addr, ub_local, span.second_wqebb_cnt * wqe_size, sync_id);
-            aclshmemi_udma_wait_wqe_copy_from_ub(sync_id);
-        }
-    }
-}
-
-template <uint32_t WQE_BB_CNT>
-ACLSHMEM_DEVICE void aclshmemi_udma_copy_wqe_from_ub_to_sq(
-    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size,
-    uint32_t sync_id)
-{
-    aclshmemi_udma_copy_wqe_from_ub_to_sq_async<WQE_BB_CNT>(qp_ctx_entry, cur_head, ub_scratch, wqe_size, sync_id);
-    aclshmemi_udma_wait_wqe_copy_from_ub_to_sq<WQE_BB_CNT>(qp_ctx_entry, cur_head, ub_scratch, wqe_size, sync_id);
 }
 
 static_assert(
@@ -1295,6 +1247,34 @@ ACLSHMEM_DEVICE void aclshmemi_udma_submit_send_wqes(
 // their SGE side fills GM-resident AMO data which is incompatible with UB staging.
 // Inline writes (put_value) also remain on PIPE_S: the payload is part of the SQE block,
 // so there is no separate SGE to stage.
+// Stage SQE + optional notify + first SGE in UB scratch; multi-SGE appends the rest.
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemi_udma_stage_contiguous_wqe_ub(
+    __ubuf__ uint8_t* ub_scratch, __gm__ uint8_t* remote_addr, __gm__ aclshmemi_ubmem_info_t* remote_mem_info,
+    __gm__ uint8_t* local_addr, uint32_t cur_head, uint64_t message_len,
+    const aclshmemi_udma_params_t<T, OP_CODE>& params, const aclshmemi_udma_addr_ctx_t& addr_ctx, uint32_t sge_num = 1U)
+{
+    __ubuf__ aclshmemi_sqe_ctx_t* sqe_ub = reinterpret_cast<__ubuf__ aclshmemi_sqe_ctx_t*>(ub_scratch);
+    aclshmemi_udma_fill_sqe_ctx<T, OP_CODE, __ubuf__ aclshmemi_sqe_ctx_t*, CONFIG>(
+        sqe_ub, remote_addr, remote_mem_info, cur_head, params, addr_ctx, sge_num);
+    constexpr size_t SGE_OFF = (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ?
+                                   sizeof(aclshmemi_sqe_ctx_t) + sizeof(aclshmemi_notify_ctx_t) :
+                                   sizeof(aclshmemi_sqe_ctx_t);
+    __ubuf__ aclshmemi_sge_ctx_t* sge_ub = reinterpret_cast<__ubuf__ aclshmemi_sge_ctx_t*>(ub_scratch + SGE_OFF);
+    aclshmemi_fill_sge_header_ctx(sge_ub, message_len, reinterpret_cast<uint64_t>(local_addr));
+}
+
+ACLSHMEM_DEVICE void aclshmemi_udma_submit_wqe_from_ub_to_sq(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, __gm__ aclshmemi_udma_queue_state_t* state, uint32_t cur_head,
+    uint32_t new_head, uint32_t cqe_cnt, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size, uint32_t sync_id,
+    uint32_t wqe_bb_cnt);
+template <uint32_t WQE_BB_CNT>
+ACLSHMEM_DEVICE void aclshmemi_udma_submit_wqe_from_ub_to_sq(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, __gm__ aclshmemi_udma_queue_state_t* state, uint32_t cur_head,
+    uint32_t new_head, uint32_t cqe_cnt, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size, uint32_t sync_id);
+
 template <
     typename T, aclshmemi_udma_opcode_t OP_CODE,
     const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
@@ -1332,19 +1312,8 @@ ACLSHMEM_DEVICE void aclshmemi_udma_post_send_mte3(
     auto* device_state = aclshmemi_get_state();
     aclshmemi_udma_addr_ctx_t addr_ctx{reinterpret_cast<uint64_t>(device_state->heap_base), remote_mem_info->addr};
 
-    // Stage WQE (SQE + optional notify + SGE) in caller's UB scratch. Reuse the
-    // address-space-templated fill helper so SQE field assignments are not duplicated.
-    __ubuf__ aclshmemi_sqe_ctx_t* sqeUb = (__ubuf__ aclshmemi_sqe_ctx_t*)ub_scratch;
-    aclshmemi_udma_fill_sqe_ctx<T, OP_CODE, __ubuf__ aclshmemi_sqe_ctx_t*, CONFIG>(
-        sqeUb, remote_addr, remote_mem_info, cur_head, params, addr_ctx);
-
-    constexpr size_t SGE_OFF = (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ?
-                                   sizeof(aclshmemi_sqe_ctx_t) + sizeof(aclshmemi_notify_ctx_t) :
-                                   sizeof(aclshmemi_sqe_ctx_t);
-    __ubuf__ aclshmemi_sge_ctx_t* sge_ub = (__ubuf__ aclshmemi_sge_ctx_t*)((__ubuf__ uint8_t*)ub_scratch + SGE_OFF);
-    // OP_CODE is restricted to non-AMO/non-REDUCE here, so the SGE only needs
-    // len + va. The full FAA/CAS/REDUCE fan-out is intentionally unused in this path.
-    aclshmemi_fill_sge_header_ctx(sge_ub, message_len, reinterpret_cast<uint64_t>(local_addr));
+    aclshmemi_udma_stage_contiguous_wqe_ub<T, OP_CODE, CONFIG>(
+        ub_scratch, remote_addr, remote_mem_info, local_addr, cur_head, message_len, params, addr_ctx);
 
     // DMA UB -> SQ ring entry. The helper keeps the one-BB path as one copy and
     // splits only when a multi-BB WQE reaches the ring end.
@@ -1354,9 +1323,8 @@ ACLSHMEM_DEVICE void aclshmemi_udma_post_send_mte3(
     if constexpr (CONFIG.cqe != 0) {
         cqe_cnt++;
     }
-    aclshmemi_udma_copy_wqe_from_ub_to_sq_async<WQE_BB_CNT>(qp_ctx_entry, posted_head, ub_scratch, wqe_size, sync_id);
-    aclshmemi_udma_publish_queue_state(state, cur_head, cqe_cnt);
-    aclshmemi_udma_wait_wqe_copy_from_ub_to_sq<WQE_BB_CNT>(qp_ctx_entry, posted_head, ub_scratch, wqe_size, sync_id);
+    aclshmemi_udma_submit_wqe_from_ub_to_sq<WQE_BB_CNT>(
+        qp_ctx_entry, state, posted_head, cur_head, cqe_cnt, ub_scratch, wqe_size, sync_id);
     aclshmemi_udma_ring_sq_doorbell(cur_head, qp_ctx_entry);
     ACLSHMEM_DEBUG_FUNC(aclshmemi_dump_sq_wqe, qp_ctx_entry, posted_head, wqe_size, (uint32_t)sizeof(T));
 }
@@ -1423,8 +1391,332 @@ ACLSHMEM_DEVICE void aclshmemi_udma_read(
         qp_idx, message_len, {}, relay_pe);
 }
 
-// Debug-only: a null state means quiet was called on the self PE or an unconnected slot. Release
-// builds trust the caller, as in post_send/poll_cq.
+// ---- Multi-SGE WQE construction ---------------------------------------------------
+// SQE + optional notify + caller SGE list, emitted in caller order.
+
+// Multi-SGE count limits: put 1..13, get 1..6, put_signal 1..11; get 6 is the
+// deliberately tighter limit.
+ACLSHMEM_DEVICE void aclshmemi_udma_debug_validate_sge_header(
+    __gm__ const aclshmemx_sge_t* sges, uint32_t sge_count, uint32_t max_sge_count)
+{
+    if (sges == nullptr || sge_count == 0U || sge_count > max_sge_count) {
+        aclshmemi_kernel_abort(
+            "UDMA multi-SGE: invalid sges=0x%llx sge_count=%u max_sge_count=%u\n",
+            static_cast<unsigned long long>(reinterpret_cast<uint64_t>(sges)), sge_count, max_sge_count);
+    }
+}
+
+ACLSHMEM_DEVICE void aclshmemi_udma_debug_validate_sge_list(__gm__ const aclshmemx_sge_t* sges, uint32_t sge_count)
+{
+    uint64_t total_len = 0U;
+    for (uint32_t i = 0U; i < sge_count; ++i) {
+        if (sges[i].reserved != 0U) {
+            aclshmemi_kernel_abort("UDMA multi-SGE: reserved must be zero (index=%u)\n", i);
+        }
+        if (sges[i].len == 0U) {
+            aclshmemi_kernel_abort("UDMA multi-SGE: zero-length SGE is not supported (index=%u)\n", i);
+        }
+        total_len += static_cast<uint64_t>(sges[i].len);
+    }
+    if (total_len > ACLSHMEM_UDMA_MAX_REQ_BYTES) {
+        aclshmemi_kernel_abort(
+            "UDMA multi-SGE: total_len=%llu exceeds the 256 MB single-request limit\n",
+            static_cast<unsigned long long>(total_len));
+    }
+}
+
+ACLSHMEM_DEVICE uint32_t aclshmemi_udma_get_sge_wqe_bb_cnt(uint32_t sge_count, uint32_t sge_offset)
+{
+    uint64_t wqe_bytes =
+        static_cast<uint64_t>(sge_offset) + static_cast<uint64_t>(sge_count) * sizeof(aclshmemi_sge_ctx_t);
+    return static_cast<uint32_t>(
+        (wqe_bytes + ACLSHMEM_UDMA_DATA_MOVER_WQE_SIZE - 1U) / ACLSHMEM_UDMA_DATA_MOVER_WQE_SIZE);
+}
+
+// WQEBB is a cache line; wqe_bb_cnt covers exactly the populated cache lines.
+ACLSHMEM_DEVICE void aclshmemi_udma_flush_sq_wqebbs(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, uint32_t wqe_size, uint32_t wqe_bb_cnt)
+{
+    __gm__ uint8_t* wqe_addr = aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size);
+    aclshmemi_udma_sq_span_t span = aclshmemi_udma_get_sq_span(cur_head, wqe_bb_cnt);
+    dcci_cachelines(wqe_addr, span.first_wqebb_cnt * wqe_size);
+    if (span.second_wqebb_cnt != 0U) {
+        dcci_cachelines((__gm__ uint8_t*)qp_ctx_entry->buf_addr, span.second_wqebb_cnt * wqe_size);
+    }
+}
+
+ACLSHMEM_DEVICE void aclshmemi_udma_copy_wqe_segment(
+    __gm__ uint8_t* dst, __ubuf__ uint8_t* ub_scratch, uint32_t ub_offset, uint32_t len, uint32_t sync_id)
+{
+    AscendC::LocalTensor<uint8_t> ub_local;
+    ub_local.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
+    ub_local.address_.bufferAddr = reinterpret_cast<uint64_t>(ub_scratch) + ub_offset;
+    aclshmemi_udma_copy_wqe_from_ub_async(dst, ub_local, len, sync_id);
+}
+
+// Copy the WQE to SQ, publishing the queue state after the first segment.
+ACLSHMEM_DEVICE void aclshmemi_udma_submit_wqe_from_ub_to_sq(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, __gm__ aclshmemi_udma_queue_state_t* state, uint32_t cur_head,
+    uint32_t new_head, uint32_t cqe_cnt, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size, uint32_t sync_id,
+    uint32_t wqe_bb_cnt)
+{
+    aclshmemi_udma_sq_span_t span = aclshmemi_udma_get_sq_span(cur_head, wqe_bb_cnt);
+    aclshmemi_udma_copy_wqe_segment(
+        aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size), ub_scratch, 0U,
+        span.first_wqebb_cnt * wqe_size, sync_id);
+    aclshmemi_udma_publish_queue_state(state, new_head, cqe_cnt);
+    aclshmemi_udma_wait_wqe_copy_from_ub(sync_id);
+    if (span.second_wqebb_cnt != 0U) {
+        aclshmemi_udma_copy_wqe_segment(
+            (__gm__ uint8_t*)qp_ctx_entry->buf_addr, ub_scratch, span.first_wqebb_cnt * wqe_size,
+            span.second_wqebb_cnt * wqe_size, sync_id);
+        aclshmemi_udma_wait_wqe_copy_from_ub(sync_id);
+    }
+}
+
+template <uint32_t WQE_BB_CNT>
+ACLSHMEM_DEVICE void aclshmemi_udma_submit_wqe_from_ub_to_sq(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, __gm__ aclshmemi_udma_queue_state_t* state, uint32_t cur_head,
+    uint32_t new_head, uint32_t cqe_cnt, __ubuf__ uint8_t* ub_scratch, uint32_t wqe_size, uint32_t sync_id)
+{
+    if constexpr (WQE_BB_CNT == 1U) {
+        aclshmemi_udma_copy_wqe_segment(
+            aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size), ub_scratch, 0U, wqe_size, sync_id);
+        aclshmemi_udma_publish_queue_state(state, new_head, cqe_cnt);
+        aclshmemi_udma_wait_wqe_copy_from_ub(sync_id);
+    } else {
+        aclshmemi_udma_submit_wqe_from_ub_to_sq(
+            qp_ctx_entry, state, cur_head, new_head, cqe_cnt, ub_scratch, wqe_size, sync_id, WQE_BB_CNT);
+    }
+}
+
+// Debug-only multi-SGE dump; resolve each SGE through the ring-offset helper.
+ACLSHMEM_DEVICE void aclshmemi_dump_sq_wqe_sge(
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, uint32_t wqe_size)
+{
+#if ACLSHMEM_DEBUG_ENABLED
+    __gm__ uint8_t* wqe_addr = aclshmemi_udma_get_sq_wqebb_addr(qp_ctx_entry, cur_head, wqe_size);
+    __gm__ aclshmemi_sqe_ctx_t* sqe_ctx = (__gm__ aclshmemi_sqe_ctx_t*)wqe_addr;
+    uint32_t opcode = sqe_ctx->opcode;
+    aclshmemi_dump_sqe_ctx(sqe_ctx);
+    uint32_t sge_offset = sizeof(aclshmemi_sqe_ctx_t);
+    if (opcode == static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY)) {
+        __gm__ uint64_t* notify0 = (__gm__ uint64_t*)aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx_entry, cur_head, wqe_size, sizeof(aclshmemi_sqe_ctx_t));
+        __gm__ uint64_t* notify1 = (__gm__ uint64_t*)aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx_entry, cur_head, wqe_size, sizeof(aclshmemi_sqe_ctx_t) + sizeof(uint64_t));
+        __gm__ uint64_t* notify2 = (__gm__ uint64_t*)aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx_entry, cur_head, wqe_size, sizeof(aclshmemi_sqe_ctx_t) + 2 * sizeof(uint64_t));
+        __gm__ uint64_t* notify3 = (__gm__ uint64_t*)aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx_entry, cur_head, wqe_size, sizeof(aclshmemi_sqe_ctx_t) + 3 * sizeof(uint64_t));
+        ACLSHMEM_DEBUG_FUNC(
+            aclshmemi_kernel_printf, "WQE: notify0=0x%llx notify1=0x%llx notify2=0x%llx notify3=0x%llx\n",
+            (unsigned long long)*notify0, (unsigned long long)*notify1, (unsigned long long)*notify2,
+            (unsigned long long)*notify3);
+        sge_offset += sizeof(aclshmemi_notify_ctx_t);
+    }
+    for (uint32_t i = 0U; i < sqe_ctx->sge_num; ++i) {
+        __gm__ aclshmemi_sge_ctx_t* sge = (__gm__ aclshmemi_sge_ctx_t*)aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx_entry, cur_head, wqe_size, sge_offset + i * sizeof(aclshmemi_sge_ctx_t));
+        aclshmemi_dump_sge_ctx(sge, 1U);
+    }
+#endif
+}
+
+// Shared SGE list loop; the landing is selected at compile time (UB, GM, or wrapped GM).
+template <bool IS_UB, bool WRAP>
+ACLSHMEM_DEVICE void aclshmemi_udma_fill_sge_entries(
+    uint64_t base_addr, __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t cur_head, uint32_t wqe_size,
+    uint32_t sge_offset, __gm__ const aclshmemx_sge_t* sges, uint32_t sge_count, uint32_t start)
+{
+    for (uint32_t i = start; i < sge_count; ++i) {
+        uint32_t offset = sge_offset + i * static_cast<uint32_t>(sizeof(aclshmemi_sge_ctx_t));
+        if constexpr (IS_UB) {
+            auto* sge = reinterpret_cast<__ubuf__ aclshmemi_sge_ctx_t*>(base_addr + offset);
+            aclshmemi_fill_sge_header_ctx(sge, sges[i].len, sges[i].addr);
+        } else if constexpr (WRAP) {
+            auto* sge = reinterpret_cast<__gm__ aclshmemi_sge_ctx_t*>(
+                aclshmemi_udma_get_sq_wqe_offset_addr(qp_ctx_entry, cur_head, wqe_size, offset));
+            aclshmemi_fill_sge_header_ctx(sge, sges[i].len, sges[i].addr);
+        } else {
+            auto* sge = reinterpret_cast<__gm__ aclshmemi_sge_ctx_t*>(base_addr + offset);
+            aclshmemi_fill_sge_header_ctx(sge, sges[i].len, sges[i].addr);
+        }
+    }
+}
+
+struct aclshmemi_udma_sge_fill_ctx_t {
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry;
+    __gm__ aclshmemi_ubmem_info_t* remote_mem_info;
+    __gm__ uint8_t* remote_addr;
+    uint32_t cur_head;
+    uint32_t wqe_size;
+    uint32_t wqe_bb_cnt;
+};
+
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemi_udma_fill_sge_post_send_wqe(
+    const aclshmemi_udma_sge_fill_ctx_t& ctx, __gm__ const aclshmemx_sge_t* sges, uint32_t sge_count,
+    const aclshmemi_udma_params_t<T, OP_CODE>& params, const aclshmemi_udma_addr_ctx_t& addr_ctx)
+{
+    constexpr uint32_t SGE_OFF =
+        sizeof(aclshmemi_sqe_ctx_t) +
+        ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? sizeof(aclshmemi_notify_ctx_t) : 0U);
+    __gm__ uint8_t* wqe_addr = aclshmemi_udma_get_sq_wqebb_addr(ctx.qp_ctx_entry, ctx.cur_head, ctx.wqe_size);
+    __gm__ aclshmemi_sqe_ctx_t* sqe_ctx = reinterpret_cast<__gm__ aclshmemi_sqe_ctx_t*>(wqe_addr);
+    __gm__ uint8_t* first_addr = reinterpret_cast<__gm__ uint8_t*>(sges[0].addr);
+    bool wraps = aclshmemi_udma_sq_span_wraps(ctx.cur_head, ctx.wqe_bb_cnt);
+    if (wraps) {
+        aclshmemi_udma_fill_multi_bb_wrap_wqe<T, OP_CODE, CONFIG>(
+            sqe_ctx, ctx.qp_ctx_entry, ctx.remote_mem_info, ctx.remote_addr, first_addr, ctx.cur_head, ctx.wqe_size,
+            sges[0].len, params, addr_ctx, sge_count);
+    } else {
+        aclshmemi_udma_fill_contiguous_wqe<T, OP_CODE, CONFIG>(
+            sqe_ctx, ctx.qp_ctx_entry, ctx.remote_mem_info, ctx.remote_addr, first_addr, ctx.cur_head, sges[0].len,
+            params, addr_ctx, sge_count);
+    }
+    if (wraps) {
+        aclshmemi_udma_fill_sge_entries<false, true>(
+            reinterpret_cast<uint64_t>(wqe_addr), ctx.qp_ctx_entry, ctx.cur_head, ctx.wqe_size, SGE_OFF, sges,
+            sge_count, 1U);
+    } else {
+        aclshmemi_udma_fill_sge_entries<false, false>(
+            reinterpret_cast<uint64_t>(wqe_addr), ctx.qp_ctx_entry, ctx.cur_head, ctx.wqe_size, SGE_OFF, sges,
+            sge_count, 1U);
+    }
+    aclshmemi_udma_flush_sq_wqebbs(ctx.qp_ctx_entry, ctx.cur_head, ctx.wqe_size, ctx.wqe_bb_cnt);
+}
+
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemi_udma_stage_sge_wqe(
+    __ubuf__ uint8_t* ub_scratch, __gm__ uint8_t* remote_addr, __gm__ aclshmemi_ubmem_info_t* remote_mem_info,
+    __gm__ const aclshmemx_sge_t* sges, uint32_t sge_count, const aclshmemi_udma_params_t<T, OP_CODE>& params,
+    const aclshmemi_udma_addr_ctx_t& addr_ctx)
+{
+    constexpr uint32_t SGE_OFF =
+        sizeof(aclshmemi_sqe_ctx_t) +
+        ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? sizeof(aclshmemi_notify_ctx_t) : 0U);
+    aclshmemi_udma_stage_contiguous_wqe_ub<T, OP_CODE, CONFIG>(
+        ub_scratch, remote_addr, remote_mem_info, reinterpret_cast<__gm__ uint8_t*>(sges[0].addr), 0U, sges[0].len,
+        params, addr_ctx, sge_count);
+    aclshmemi_udma_fill_sge_entries<true, false>(
+        reinterpret_cast<uint64_t>(ub_scratch), nullptr, 0U, 0U, SGE_OFF, sges, sge_count, 1U);
+}
+
+struct aclshmemi_udma_sge_post_ctx_t {
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry;
+    __gm__ aclshmemi_udma_queue_state_t* state;
+    __gm__ aclshmemi_ubmem_info_t* remote_mem_info;
+    aclshmemi_udma_addr_ctx_t addr_ctx;
+    uint32_t slot;
+    uint32_t cur_head;
+    uint32_t cqe_cnt;
+    uint32_t wqe_size;
+    uint32_t wqe_bb_cnt;
+};
+
+// Prepare common queue state for PIPE_S and PIPE_MTE3 SGE submissions.
+template <aclshmemi_udma_opcode_t OP_CODE, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE aclshmemi_udma_sge_post_ctx_t aclshmemi_udma_prepare_sge_post(
+    __gm__ const aclshmemx_sge_t* local_sges, uint32_t sge_count, uint32_t pe, uint32_t qp_idx, uint32_t relay_pe)
+{
+    aclshmemi_udma_require_standalone_cqe<CONFIG>();
+    constexpr uint32_t SGE_OFF =
+        sizeof(aclshmemi_sqe_ctx_t) +
+        ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? sizeof(aclshmemi_notify_ctx_t) : 0U);
+    constexpr uint32_t max_sge_count =
+        (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_READ) ?
+            6U :
+            ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? 11U : 13U);
+    static_assert(
+        SGE_OFF + max_sge_count * sizeof(aclshmemi_sge_ctx_t) <= 256U, "multi-SGE layout exceeds 256-byte staging");
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_validate_sge_header, local_sges, sge_count, max_sge_count);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_validate_sge_list, local_sges, sge_count);
+    uint32_t wqe_bb_cnt = aclshmemi_udma_get_sge_wqe_bb_cnt(sge_count, SGE_OFF);
+    __gm__ aclshmemi_aiv_udma_info_t* udma_info = aclshmemi_udma_qp_info_fetch();
+    ACLSHMEM_DEBUG_FUNC(assert_not_self_send, pe);
+    uint32_t slot = aclshmemi_udma_compute_slot(pe, relay_pe);
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry = aclshmemi_udma_get_qp_ctx(udma_info, slot, qp_idx);
+    __gm__ aclshmemi_udma_queue_state_t* state = (__gm__ aclshmemi_udma_queue_state_t*)qp_ctx_entry->state_addr;
+    uint32_t wqe_size = qp_ctx_entry->wqe_size;
+    ACLSHMEM_DEBUG_FUNC(assert_qp_params_valid, qp_ctx_entry);
+    aclshmemi_udma_poll_cq_when_sq_overflow(state, slot, qp_idx, wqe_bb_cnt);
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_ensure_sq_credit, state, slot, qp_idx, wqe_bb_cnt);
+    uint32_t cur_head = state->sq_head;
+    uint32_t cqe_cnt = state->cqe_cnt;
+    __gm__ aclshmemi_ubmem_info_t* remote_mem_info = aclshmemi_udma_get_mem_info(udma_info, slot, qp_idx);
+    auto* device_state = aclshmemi_get_state();
+    aclshmemi_udma_addr_ctx_t addr_ctx{reinterpret_cast<uint64_t>(device_state->heap_base), remote_mem_info->addr};
+    return {qp_ctx_entry, state, remote_mem_info, addr_ctx, slot, cur_head, cqe_cnt, wqe_size, wqe_bb_cnt};
+}
+
+template <typename T, aclshmemi_udma_opcode_t OP_CODE, const aclshmemx_udma_op_config_t& CONFIG, pipe_t WQE_PIPE>
+ACLSHMEM_DEVICE void aclshmemi_udma_post_send_sge_impl(
+    __gm__ uint8_t* remote_addr, __gm__ const aclshmemx_sge_t* local_sges, uint32_t sge_count, uint32_t pe,
+    uint32_t qp_idx, __ubuf__ uint8_t* ub_scratch, uint32_t sync_id, const aclshmemi_udma_params_t<T, OP_CODE>& params,
+    uint32_t relay_pe)
+{
+    static_assert(
+        OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE || OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_READ ||
+            OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY,
+        "UDMA multi-SGE WQEs support UDMA_OP_WRITE / UDMA_OP_READ / UDMA_OP_WRITE_WITH_NOTIFY only");
+    static_assert(WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported");
+    aclshmemi_udma_sge_post_ctx_t ctx =
+        aclshmemi_udma_prepare_sge_post<OP_CODE, CONFIG>(local_sges, sge_count, pe, qp_idx, relay_pe);
+    const uint32_t posted_head = ctx.cur_head;
+    const uint32_t new_head = posted_head + ctx.wqe_bb_cnt;
+    uint32_t cqe_cnt = ctx.cqe_cnt;
+    if constexpr (CONFIG.cqe != 0) {
+        cqe_cnt++;
+    }
+    if constexpr (WQE_PIPE == PIPE_MTE3) {
+        aclshmemi_udma_stage_sge_wqe<T, OP_CODE, CONFIG>(
+            ub_scratch, remote_addr, ctx.remote_mem_info, local_sges, sge_count, params, ctx.addr_ctx);
+        aclshmemi_udma_submit_wqe_from_ub_to_sq(
+            ctx.qp_ctx_entry, ctx.state, posted_head, new_head, cqe_cnt, ub_scratch, ctx.wqe_size, sync_id,
+            ctx.wqe_bb_cnt);
+        aclshmemi_udma_ring_sq_doorbell(new_head, ctx.qp_ctx_entry);
+    } else {
+        const aclshmemi_udma_sge_fill_ctx_t fill_ctx{ctx.qp_ctx_entry, ctx.remote_mem_info, remote_addr,
+                                                     posted_head,      ctx.wqe_size,        ctx.wqe_bb_cnt};
+        aclshmemi_udma_fill_sge_post_send_wqe<T, OP_CODE, CONFIG>(
+            fill_ctx, local_sges, sge_count, params, ctx.addr_ctx);
+        ctx.state->cqe_cnt = cqe_cnt;
+        aclshmemi_udma_post_send_update_info(new_head, ctx.qp_ctx_entry, ctx.state);
+    }
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_dump_sq_wqe_sge, ctx.qp_ctx_entry, posted_head, ctx.wqe_size);
+}
+
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemi_udma_post_send_sge(
+    __gm__ uint8_t* remote_addr, __gm__ const aclshmemx_sge_t* local_sges, uint32_t sge_count, uint32_t pe,
+    uint32_t qp_idx, const aclshmemi_udma_params_t<T, OP_CODE>& params = {},
+    uint32_t relay_pe = static_cast<uint32_t>(-1))
+{
+    aclshmemi_udma_post_send_sge_impl<T, OP_CODE, CONFIG, PIPE_S>(
+        remote_addr, local_sges, sge_count, pe, qp_idx, nullptr, 0U, params, relay_pe);
+}
+
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemi_udma_post_send_mte3_sge(
+    __gm__ uint8_t* remote_addr, __gm__ const aclshmemx_sge_t* local_sges, uint32_t sge_count, uint32_t pe,
+    uint32_t qp_idx, __ubuf__ uint8_t* ub_scratch, uint32_t sync_id,
+    const aclshmemi_udma_params_t<T, OP_CODE>& params = {}, uint32_t relay_pe = static_cast<uint32_t>(-1))
+{
+    aclshmemi_udma_post_send_sge_impl<T, OP_CODE, CONFIG, PIPE_MTE3>(
+        remote_addr, local_sges, sge_count, pe, qp_idx, ub_scratch, sync_id, params, relay_pe);
+}
+
+// Debug-only: a null state means quiet was called on the self PE or an unconnected slot. The normal
+// runtime path trusts the caller, as in post_send/poll_cq.
 ACLSHMEM_DEVICE void aclshmemi_udma_debug_check_state_bound(
     __gm__ aclshmemi_udma_queue_state_t* state, uint32_t slot, uint32_t qp_idx)
 {
@@ -1950,6 +2242,52 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src,
     }
 }
 
+template <typename T, pipe_t WQE_PIPE, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
+    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, __ubuf__ uint8_t* wqe_buf, uint32_t sge_count, int pe,
+    uint32_t sync_id)
+{
+    static_assert(
+        WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
+    if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
+        if constexpr (WQE_PIPE == PIPE_MTE3) {
+            aclshmemi_udma_post_send_mte3_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(dst), src_sges, sge_count, static_cast<uint32_t>(pe), 0,
+                reinterpret_cast<__ubuf__ uint8_t*>(wqe_buf), sync_id);
+        } else {
+            (void)wqe_buf;
+            (void)sync_id;
+            aclshmemi_udma_post_send_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(dst), src_sges, sge_count, static_cast<uint32_t>(pe), 0);
+        }
+    } else {
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+    }
+}
+
+template <typename T, pipe_t WQE_PIPE, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
+    __gm__ const aclshmemx_sge_t* dst_sges, __gm__ T* src, __ubuf__ uint8_t* wqe_buf, uint32_t sge_count, int pe,
+    uint32_t sync_id)
+{
+    static_assert(
+        WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
+    if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
+        if constexpr (WQE_PIPE == PIPE_MTE3) {
+            aclshmemi_udma_post_send_mte3_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_READ, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(src), dst_sges, sge_count, static_cast<uint32_t>(pe), 0,
+                reinterpret_cast<__ubuf__ uint8_t*>(wqe_buf), sync_id);
+        } else {
+            (void)wqe_buf;
+            (void)sync_id;
+            aclshmemi_udma_post_send_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_READ, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(src), dst_sges, sge_count, static_cast<uint32_t>(pe), 0);
+        }
+    } else {
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
+    }
+}
+
 ACLSHMEM_DEVICE bool aclshmemi_udma_relay_params_valid(int pe, int relay_pe)
 {
     int rank_count = aclshmemi_get_total_pe();
@@ -2263,6 +2601,32 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
         ACLSHMEM_DEBUG_FUNC(
             aclshmemi_kernel_abort,
             "aclshmemx_udma_put_signal_nbi (mte3): UDMA is supported only on Ascend950 or later\n");
+    }
+}
+
+template <typename T, pipe_t WQE_PIPE, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
+    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, uint32_t sge_count, __gm__ uint64_t* sig_addr,
+    uint64_t signal, int pe, __ubuf__ uint8_t* buf, uint32_t sync_id)
+{
+    static_assert(
+        WQE_PIPE == PIPE_S || WQE_PIPE == PIPE_MTE3, "Only PIPE_S and PIPE_MTE3 are supported for UDMA WQE_PIPE");
+    if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
+        aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY> signal_params{
+            .sig_addr = (__gm__ uint64_t*)(sig_addr), .signal = signal};
+        if constexpr (WQE_PIPE == PIPE_MTE3) {
+            aclshmemi_udma_post_send_mte3_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(dst), src_sges, sge_count, static_cast<uint32_t>(pe), 0, buf, sync_id,
+                signal_params);
+        } else {
+            (void)buf;
+            (void)sync_id;
+            aclshmemi_udma_post_send_sge<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY, CONFIG>(
+                reinterpret_cast<__gm__ uint8_t*>(dst), src_sges, sge_count, static_cast<uint32_t>(pe), 0,
+                signal_params);
+        }
+    } else {
+        ACLSHMEM_DEBUG_FUNC(aclshmemi_kernel_abort, "UDMA is supported only on Ascend950 or later\n");
     }
 }
 

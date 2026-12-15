@@ -13,6 +13,8 @@
 #include "shmem.h"
 #include "unittest/udma_mem_kernel.h"
 constexpr uint64_t MESSAGE_SIZE = 64;
+// Non-default event ID used by the PIPE_MTE3 multi-SGE calls to cover sync_id plumbing.
+constexpr uint32_t UDMA_SGE_TEST_SYNC_ID = 3;
 constexpr uint32_t UDMA_ACTION_BATCH_COUNT = 2;
 constexpr uint32_t UDMA_ACTION_UB_SIZE = MESSAGE_SIZE * UDMA_ACTION_BATCH_COUNT;
 
@@ -582,6 +584,234 @@ void test_udma_put_signal(uint32_t block_dim, void* stream, uint8_t* gva, uint8_
     UDMAPutSignalTest<<<block_dim, nullptr, stream>>>(gva, sig_addr);
 }
 
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAPutSgeTest(GM_ADDR gva)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    __ubuf__ uint8_t* wqe_buf = reinterpret_cast<__ubuf__ uint8_t*>(buf.Get<uint8_t>().GetPhyAddr());
+
+    const uint32_t npes = static_cast<uint32_t>(aclshmem_n_pes());
+    const uint32_t my_pe = static_cast<uint32_t>(aclshmem_my_pe());
+    __gm__ aclshmemx_sge_t* src_sges = reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_desc_src_offset());
+    __gm__ uint8_t* remote_put = gva + udma_sge_remote_put_offset(npes);
+
+    for (uint32_t peer = 0; peer < npes; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            __gm__ uint8_t* dst = remote_put + (my_pe * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_TOTAL_BYTES;
+            if (pipe_idx == 0U) {
+                aclshmemx_udma_put_nbi<uint8_t, PIPE_S>(
+                    dst, src_sges, nullptr, UDMA_SGE_SEGMENT_COUNT, static_cast<int32_t>(peer));
+            } else {
+                // PIPE_S uses the default config; PIPE_MTE3 uses SO so both configs reach the WQE encoder.
+                aclshmemx_udma_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                    dst, src_sges, wqe_buf, UDMA_SGE_SEGMENT_COUNT, static_cast<int32_t>(peer), UDMA_SGE_TEST_SYNC_ID);
+            }
+            aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+        }
+    }
+}
+
+void test_udma_put_sge(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMAPutSgeTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAGetSgeTest(GM_ADDR gva)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    __ubuf__ uint8_t* wqe_buf = reinterpret_cast<__ubuf__ uint8_t*>(buf.Get<uint8_t>().GetPhyAddr());
+
+    const uint32_t npes = static_cast<uint32_t>(aclshmem_n_pes());
+    const uint32_t my_pe = static_cast<uint32_t>(aclshmem_my_pe());
+    __gm__ aclshmemx_sge_t* desc_get = reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_desc_get_offset(npes));
+    __gm__ uint8_t* remote_get = gva + udma_sge_remote_get_offset(npes);
+
+    for (uint32_t peer = 0; peer < npes; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            __gm__ aclshmemx_sge_t* dst_sges =
+                desc_get + (peer * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_SEGMENT_COUNT;
+            __gm__ uint8_t* src = remote_get + peer * UDMA_SGE_TOTAL_BYTES;
+            if (pipe_idx == 0U) {
+                aclshmemx_udma_get_nbi<uint8_t, PIPE_S>(
+                    dst_sges, src, nullptr, UDMA_SGE_SEGMENT_COUNT, static_cast<int32_t>(peer));
+            } else {
+                aclshmemx_udma_get_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                    dst_sges, src, wqe_buf, UDMA_SGE_SEGMENT_COUNT, static_cast<int32_t>(peer), UDMA_SGE_TEST_SYNC_ID);
+            }
+            aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+        }
+    }
+}
+
+void test_udma_get_sge(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMAGetSgeTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAPutSignalSgeTest(GM_ADDR gva, GM_ADDR sig_addr)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    __ubuf__ uint8_t* wqe_buf = reinterpret_cast<__ubuf__ uint8_t*>(buf.Get<uint8_t>().GetPhyAddr());
+
+    const uint32_t npes = static_cast<uint32_t>(aclshmem_n_pes());
+    const uint32_t my_pe = static_cast<uint32_t>(aclshmem_my_pe());
+    __gm__ aclshmemx_sge_t* src_sges = reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_desc_src_offset());
+    __gm__ uint8_t* signal_dst = gva + udma_sge_signal_dst_offset(npes);
+
+    for (uint32_t peer = 0; peer < npes; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            __gm__ uint8_t* dst = signal_dst + (my_pe * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_TOTAL_BYTES;
+            __gm__ uint64_t* signal_addr =
+                reinterpret_cast<__gm__ uint64_t*>(sig_addr) + my_pe * UDMA_SGE_PIPE_COUNT + pipe_idx;
+            const uint64_t signal_value = UDMA_SGE_SIGNAL_VALUE + pipe_idx;
+            if (pipe_idx == 0U) {
+                aclshmemx_udma_put_signal_nbi<uint8_t, PIPE_S>(
+                    dst, src_sges, UDMA_SGE_SEGMENT_COUNT, signal_addr, signal_value, static_cast<int32_t>(peer),
+                    nullptr, 0);
+            } else {
+                aclshmemx_udma_put_signal_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                    dst, src_sges, UDMA_SGE_SEGMENT_COUNT, signal_addr, signal_value, static_cast<int32_t>(peer),
+                    wqe_buf, UDMA_SGE_TEST_SYNC_ID);
+            }
+            aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+        }
+    }
+}
+
+void test_udma_put_signal_sge(uint32_t block_dim, void* stream, uint8_t* gva, uint8_t* sig_addr)
+{
+    UDMAPutSignalSgeTest<<<block_dim, nullptr, stream>>>(gva, sig_addr);
+}
+
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMASgeHighCountTest(GM_ADDR gva)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    __ubuf__ uint8_t* wqe_buf = reinterpret_cast<__ubuf__ uint8_t*>(buf.Get<uint8_t>().GetPhyAddr());
+
+    const uint32_t my_pe = static_cast<uint32_t>(aclshmem_my_pe());
+    const uint32_t npes = static_cast<uint32_t>(aclshmem_n_pes());
+    __gm__ aclshmemx_sge_t* src_descs = reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_hc_desc_offset());
+    __gm__ aclshmemx_sge_t* get_descs =
+        reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_hc_desc_get_offset(npes));
+    __gm__ uint8_t* remote_put = gva + udma_sge_hc_remote_put_offset();
+    __gm__ uint8_t* remote_get = gva + udma_sge_hc_remote_get_offset(npes);
+    __gm__ uint8_t* signal_dst = gva + udma_sge_hc_signal_dst_offset(npes);
+    __gm__ uint64_t* signal_words = reinterpret_cast<__gm__ uint64_t*>(gva + udma_sge_hc_signal_word_offset(npes));
+
+    for (uint32_t case_idx = 0; case_idx < UDMA_SGE_HC_COUNT_CASES; ++case_idx) {
+        const uint32_t sge_count = UDMA_SGE_HC_COUNTS[case_idx];
+        const uint32_t get_count = UDMA_SGE_HC_GET_COUNTS[case_idx];
+        const uint32_t signal_count = (sge_count > 11U) ? 11U : sge_count;
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_HC_PIPE_COUNT; ++pipe_idx) {
+            const uint64_t slot =
+                (static_cast<uint64_t>(my_pe) * UDMA_SGE_HC_COUNT_CASES + case_idx) * UDMA_SGE_HC_PIPE_COUNT + pipe_idx;
+            __gm__ uint8_t* put_dst = remote_put + slot * UDMA_SGE_HC_TOTAL_BYTES;
+            __gm__ uint8_t* signal_slot = signal_dst + slot * UDMA_SGE_HC_TOTAL_BYTES;
+            __gm__ uint64_t* signal_addr = signal_words + slot;
+            const uint64_t signal_value = UDMA_SGE_HC_SIGNAL_BASE + case_idx * UDMA_SGE_HC_PIPE_COUNT + pipe_idx;
+            for (uint32_t peer = 0; peer < npes; ++peer) {
+                if (peer == my_pe) {
+                    continue;
+                }
+                const uint64_t peer_slot =
+                    (static_cast<uint64_t>(peer) * UDMA_SGE_HC_COUNT_CASES + case_idx) * UDMA_SGE_HC_PIPE_COUNT +
+                    pipe_idx;
+                __gm__ aclshmemx_sge_t* get_slot = get_descs + peer_slot * UDMA_SGE_HC_SEGMENT_COUNT;
+                __gm__ uint8_t* get_src = remote_get + static_cast<uint64_t>(peer) * UDMA_SGE_HC_TOTAL_BYTES;
+
+                if (pipe_idx == 0U) {
+                    aclshmemx_udma_put_nbi<uint8_t, PIPE_S>(
+                        put_dst, src_descs, nullptr, sge_count, static_cast<int32_t>(peer));
+                } else {
+                    aclshmemx_udma_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                        put_dst, src_descs, wqe_buf, sge_count, static_cast<int32_t>(peer), UDMA_SGE_TEST_SYNC_ID);
+                }
+                aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+
+                if (pipe_idx == 0U) {
+                    aclshmemx_udma_get_nbi<uint8_t, PIPE_S>(
+                        get_slot, get_src, nullptr, get_count, static_cast<int32_t>(peer));
+                } else {
+                    aclshmemx_udma_get_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                        get_slot, get_src, wqe_buf, get_count, static_cast<int32_t>(peer), UDMA_SGE_TEST_SYNC_ID);
+                }
+                aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+
+                if (pipe_idx == 0U) {
+                    aclshmemx_udma_put_signal_nbi<uint8_t, PIPE_S>(
+                        signal_slot, src_descs, signal_count, signal_addr, signal_value, static_cast<int32_t>(peer),
+                        nullptr, 0U);
+                } else {
+                    aclshmemx_udma_put_signal_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                        signal_slot, src_descs, signal_count, signal_addr, signal_value, static_cast<int32_t>(peer),
+                        wqe_buf, UDMA_SGE_TEST_SYNC_ID);
+                }
+                aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+            }
+        }
+    }
+}
+
+void test_udma_sge_high_count(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMASgeHighCountTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMASgeStressTest(GM_ADDR gva)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    __ubuf__ uint8_t* wqe_buf = reinterpret_cast<__ubuf__ uint8_t*>(buf.Get<uint8_t>().GetPhyAddr());
+
+    const uint32_t my_pe = static_cast<uint32_t>(aclshmem_my_pe());
+    const uint32_t npes = static_cast<uint32_t>(aclshmem_n_pes());
+    if (npes < 2U) {
+        return;
+    }
+    __gm__ aclshmemx_sge_t* descs = reinterpret_cast<__gm__ aclshmemx_sge_t*>(gva + udma_sge_hc_desc_offset());
+    __gm__ uint8_t* dst = gva + udma_sge_hc_stress_dst_offset(npes) + my_pe * UDMA_SGE_HC_TOTAL_BYTES;
+    __gm__ uint8_t* wrap_dst = gva + udma_sge_hc_remote_put_offset() + my_pe * UDMA_SGE_HC_TOTAL_BYTES;
+    const uint32_t wqe_bb_cnt =
+        aclshmemi_udma_get_sge_wqe_bb_cnt(UDMA_SGE_HC_SEGMENT_COUNT, sizeof(aclshmemi_sqe_ctx_t));
+    const uint32_t wrap_start = shm::UDMA_SQ_BASKBLK_CNT / wqe_bb_cnt;
+
+    // All-to-all stress: update every peer's source=my_pe slot. Writes after one SQ ring wrap use a
+    // second per-source result slot so the host can tell whether the final iterations actually landed.
+    for (uint32_t peer = 0; peer < npes; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        for (uint32_t i = 0; i < UDMA_SGE_STRESS_ITERATIONS; ++i) {
+            __gm__ uint8_t* target = (i < wrap_start) ? dst : wrap_dst;
+            aclshmemx_udma_put_nbi<uint8_t, PIPE_MTE3, ACLSHMEMX_UDMA_OP_CONFIG_SO>(
+                target, descs, wqe_buf, UDMA_SGE_HC_SEGMENT_COUNT, static_cast<int32_t>(peer), UDMA_SGE_TEST_SYNC_ID);
+        }
+        aclshmemx_udma_quiet(static_cast<int32_t>(peer));
+    }
+}
+
+void test_udma_put_sge_stress(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMASgeStressTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
 constexpr uint32_t UDMA_WRAP_TEST_WQE_SIZE = 64;
 constexpr uint32_t UDMA_WRAP_TEST_HEADER_BYTES = 1024;
 constexpr uint32_t UDMA_WRAP_TEST_RING_GUARD_BYTES = 256;
@@ -593,11 +823,18 @@ constexpr uint32_t UDMA_WRAP_TEST_EID_OFFSET = 768;
 constexpr uint32_t UDMA_WRAP_TEST_STATE_OFFSET = 896;
 constexpr uint32_t UDMA_WRAP_TEST_NOTIFY_HEAD_QWORD = sizeof(aclshmemi_sqe_ctx_t) / sizeof(uint64_t);
 constexpr uint64_t UDMA_WRAP_TEST_GUARD_VALUE = 0xC0FFEE1234567890ULL;
+constexpr uint32_t UDMA_WRAP_TEST_TPN = 0x3456U;
 constexpr uint64_t UDMA_WRAP_TEST_PIPE_S_SIGNAL = 0x1122334455667788ULL;
 constexpr uint64_t UDMA_WRAP_TEST_PIPE_MTE3_SIGNAL = 0x8877665544332211ULL;
 constexpr uint64_t UDMA_WRAP_TEST_FAA_VALUE = 0x0102030405060708ULL;
 constexpr uint64_t UDMA_WRAP_TEST_CAS_SWAP = 0x1112131415161718ULL;
 constexpr uint64_t UDMA_WRAP_TEST_CAS_COND = 0x2122232425262728ULL;
+
+constexpr uint32_t UDMA_WRAP_TEST_MULTI_SGE_NUM = 4;
+constexpr uint32_t UDMA_WRAP_TEST_MULTI_SGE_STRIDE = 32;
+// Maximum SGE count used by the multi-SGE layout tests.
+constexpr uint32_t UDMA_WRAP_TEST_MAX_SGE_NUM = 13U;
+constexpr uint64_t UDMA_WRAP_TEST_MULTI_SGE_SIGNAL = 0x5566778899AABBCCULL;
 
 enum class UdmaWrapTestResult : uint32_t {
     PIPE_S_LAYOUT_OK = 0,
@@ -608,7 +845,25 @@ enum class UdmaWrapTestResult : uint32_t {
     CAS_LAYOUT_OK = 5,
     FAA_GUARD_VALUE = 6,
     CAS_GUARD_VALUE = 7,
-    COUNT = 8,
+    MULTI_SGE_LAYOUT_OK = 8,
+    MULTI_SGE_GUARD_VALUE = 9,
+    MAX_SGE_LAYOUT_OK = 10,
+    MAX_SGE_GUARD_VALUE = 11,
+    EXTENDED_SGE_PIPE_S_WRITE_SWEEP_OK = 12,
+    EXTENDED_SGE_PIPE_S_READ_SWEEP_OK = 13,
+    EXTENDED_SGE_PIPE_S_NOTIFY_SWEEP_OK = 14,
+    EXTENDED_SGE_PIPE_MTE3_WRITE_SWEEP_OK = 15,
+    EXTENDED_SGE_PIPE_MTE3_READ_SWEEP_OK = 16,
+    EXTENDED_SGE_PIPE_MTE3_NOTIFY_SWEEP_OK = 17,
+    EXTENDED_SGE_MID_RING_WRITE_PIPE_S_OK = 18,
+    EXTENDED_SGE_MID_RING_WRITE_PIPE_MTE3_OK = 19,
+    EXTENDED_SGE_MID_RING_NOTIFY_PIPE_S_OK = 20,
+    EXTENDED_SGE_MID_RING_NOTIFY_PIPE_MTE3_OK = 21,
+    EXTENDED_SGE_RING_END_WRITE_PIPE_S_OK = 22,
+    EXTENDED_SGE_RING_END_WRITE_PIPE_MTE3_OK = 23,
+    EXTENDED_SGE_RING_END_NOTIFY_PIPE_MTE3_OK = 24,
+    EXTENDED_SGE_GUARD_VALUE = 25,
+    COUNT = 26,
 };
 
 __aicore__ inline uint64_t udma_wrap_test_ring_bytes()
@@ -656,6 +911,11 @@ __aicore__ inline __gm__ uint8_t* udma_wrap_test_local_addr(GM_ADDR workspace)
     return udma_wrap_test_pipe_mte3_ring(workspace) + udma_wrap_test_ring_bytes() + UDMA_WRAP_TEST_RING_GUARD_BYTES;
 }
 
+__aicore__ inline __gm__ aclshmemx_sge_t* udma_wrap_test_multi_sge_desc(GM_ADDR workspace)
+{
+    return reinterpret_cast<__gm__ aclshmemx_sge_t*>(udma_wrap_test_local_addr(workspace) + 3 * MESSAGE_SIZE);
+}
+
 __aicore__ inline void udma_wrap_test_clear_wqebbs(__gm__ uint8_t* ring)
 {
     __gm__ uint64_t* tail =
@@ -682,7 +942,7 @@ __aicore__ inline void udma_wrap_test_prepare_fixture(GM_ADDR workspace, __gm__ 
     remote_mem->token_value_valid = true;
     remote_mem->rmt_jetty_type = ACLSHMEM_UDMA_REMOTE_JETTY_TYPE;
     remote_mem->target_hint = 0x12;
-    remote_mem->tpn = 0x3456;
+    remote_mem->tpn = UDMA_WRAP_TEST_TPN;
     remote_mem->tid = 0x789A;
     remote_mem->rmt_token_value = 0xBCDEF;
     remote_mem->len = 0;
@@ -719,9 +979,11 @@ __aicore__ inline bool udma_wrap_test_verify_layout(__gm__ uint8_t* ring, uint64
     __gm__ uint64_t* first_wqebb =
         reinterpret_cast<__gm__ uint64_t*>(ring + (shm::UDMA_SQ_BASKBLK_CNT - 1) * UDMA_WRAP_TEST_WQE_SIZE);
     __gm__ uint64_t* second_wqebb = reinterpret_cast<__gm__ uint64_t*>(ring);
+    __gm__ aclshmemi_sqe_ctx_t* sqe = reinterpret_cast<__gm__ aclshmemi_sqe_ctx_t*>(first_wqebb);
     __gm__ aclshmemi_sge_ctx_t* sge = reinterpret_cast<__gm__ aclshmemi_sge_ctx_t*>(ring + 2 * sizeof(uint64_t));
     __gm__ uint64_t* guard = reinterpret_cast<__gm__ uint64_t*>(ring + udma_wrap_test_ring_bytes());
 
+    bool sqe_ok = sqe->sge_num == 1U && sqe->tp_id == UDMA_WRAP_TEST_TPN;
     bool notify_head_ok =
         first_wqebb[UDMA_WRAP_TEST_NOTIFY_HEAD_QWORD] != 0 && first_wqebb[UDMA_WRAP_TEST_NOTIFY_HEAD_QWORD + 1] != 0;
     bool notify_tail_ok = second_wqebb[0] == expected_signal && second_wqebb[1] == 0;
@@ -730,7 +992,7 @@ __aicore__ inline bool udma_wrap_test_verify_layout(__gm__ uint8_t* ring, uint64
     for (uint32_t i = 0; i < UDMA_WRAP_TEST_RING_GUARD_BYTES / sizeof(uint64_t); ++i) {
         guard_ok = guard_ok && guard[i] == UDMA_WRAP_TEST_GUARD_VALUE;
     }
-    return notify_head_ok && notify_tail_ok && sge_ok && guard_ok;
+    return sqe_ok && notify_head_ok && notify_tail_ok && sge_ok && guard_ok;
 }
 
 __aicore__ inline bool udma_wrap_test_verify_faa_layout(__gm__ uint8_t* ring, uint64_t amo_addr)
@@ -765,6 +1027,267 @@ __aicore__ inline bool udma_wrap_test_verify_cas_layout(__gm__ uint8_t* ring, ui
         guard_ok = guard_ok && guard[i] == UDMA_WRAP_TEST_GUARD_VALUE;
     }
     return sge_ok && payload_ok && guard_ok;
+}
+
+__aicore__ inline void udma_wrap_test_fill_sge_descs_from_lengths(
+    GM_ADDR workspace, uint32_t sge_count, const uint32_t* lengths)
+{
+    __gm__ aclshmemx_sge_t* descs = udma_wrap_test_multi_sge_desc(workspace);
+    __gm__ uint8_t* local_addr = udma_wrap_test_local_addr(workspace);
+    for (uint32_t i = 0; i < sge_count; ++i) {
+        descs[i].addr = reinterpret_cast<uint64_t>(local_addr + i * UDMA_WRAP_TEST_MULTI_SGE_STRIDE);
+        descs[i].len = lengths[i];
+        descs[i].reserved = 0;
+    }
+}
+
+__aicore__ inline void udma_wrap_test_fill_sge_descs(GM_ADDR workspace, uint32_t sge_count, uint32_t* lengths)
+{
+    for (uint32_t i = 0; i < sge_count; ++i) {
+        lengths[i] = 8U + 8U * (i % 3U);
+    }
+    udma_wrap_test_fill_sge_descs_from_lengths(workspace, sge_count, lengths);
+}
+
+template <aclshmemi_udma_opcode_t OP_CODE>
+__aicore__ inline bool udma_wrap_test_verify_sge_layout(
+    GM_ADDR workspace, __gm__ uint8_t* ring, uint32_t head, uint32_t sge_count, const uint32_t* lengths,
+    uint64_t expected_signal)
+{
+    __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx = udma_wrap_test_qp(workspace);
+    __gm__ aclshmemi_sqe_ctx_t* sqe =
+        reinterpret_cast<__gm__ aclshmemi_sqe_ctx_t*>(ring + head * UDMA_WRAP_TEST_WQE_SIZE);
+    __gm__ aclshmemx_sge_t* descs = udma_wrap_test_multi_sge_desc(workspace);
+
+    bool sqe_ok =
+        sqe->sge_num == sge_count && sqe->opcode == static_cast<uint32_t>(OP_CODE) && sqe->tp_id == UDMA_WRAP_TEST_TPN;
+    bool notify_ok = true;
+    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) {
+        // The notify context sits immediately after the SQE and crosses the ring end on wrap.
+        __gm__ uint64_t* notify0 = reinterpret_cast<__gm__ uint64_t*>(
+            aclshmemi_udma_get_sq_wqe_offset_addr(qp_ctx, head, UDMA_WRAP_TEST_WQE_SIZE, sizeof(aclshmemi_sqe_ctx_t)));
+        __gm__ uint64_t* notify1 = reinterpret_cast<__gm__ uint64_t*>(aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx, head, UDMA_WRAP_TEST_WQE_SIZE, sizeof(aclshmemi_sqe_ctx_t) + sizeof(uint64_t)));
+        __gm__ uint64_t* notify2 = reinterpret_cast<__gm__ uint64_t*>(aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx, head, UDMA_WRAP_TEST_WQE_SIZE, sizeof(aclshmemi_sqe_ctx_t) + 2 * sizeof(uint64_t)));
+        __gm__ uint64_t* notify3 = reinterpret_cast<__gm__ uint64_t*>(aclshmemi_udma_get_sq_wqe_offset_addr(
+            qp_ctx, head, UDMA_WRAP_TEST_WQE_SIZE, sizeof(aclshmemi_sqe_ctx_t) + 3 * sizeof(uint64_t)));
+        notify_ok = *notify0 != 0U && *notify1 != 0U && *notify2 == expected_signal && *notify3 == 0U;
+    }
+
+    bool sges_ok = true;
+    for (uint32_t i = 0; i < sge_count; ++i) {
+        constexpr uint32_t SGE_OFF =
+            sizeof(aclshmemi_sqe_ctx_t) +
+            ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? sizeof(aclshmemi_notify_ctx_t) : 0U);
+        uint32_t offset = SGE_OFF + i * static_cast<uint32_t>(sizeof(aclshmemi_sge_ctx_t));
+        __gm__ aclshmemi_sge_ctx_t* sge = reinterpret_cast<__gm__ aclshmemi_sge_ctx_t*>(
+            aclshmemi_udma_get_sq_wqe_offset_addr(qp_ctx, head, UDMA_WRAP_TEST_WQE_SIZE, offset));
+        sges_ok = sges_ok && sge->len == lengths[i] && sge->va == descs[i].addr;
+    }
+
+    bool guard_ok = true;
+    __gm__ uint64_t* guard = reinterpret_cast<__gm__ uint64_t*>(ring + udma_wrap_test_ring_bytes());
+    for (uint32_t i = 0; i < UDMA_WRAP_TEST_RING_GUARD_BYTES / sizeof(uint64_t); ++i) {
+        guard_ok = guard_ok && guard[i] == UDMA_WRAP_TEST_GUARD_VALUE;
+    }
+    return sqe_ok && notify_ok && sges_ok && guard_ok;
+}
+
+__aicore__ inline uint64_t udma_wrap_test_ring_guard(GM_ADDR workspace, bool use_mte3)
+{
+    __gm__ uint8_t* ring = use_mte3 ? udma_wrap_test_pipe_mte3_ring(workspace) : udma_wrap_test_pipe_s_ring(workspace);
+    return *reinterpret_cast<__gm__ uint64_t*>(ring + udma_wrap_test_ring_bytes());
+}
+
+template <aclshmemi_udma_opcode_t OP_CODE>
+__aicore__ inline bool udma_wrap_test_run_sge_case_with_lengths(
+    GM_ADDR workspace, uint32_t sge_count, const uint32_t* lengths, bool use_mte3, uint64_t signal,
+    __ubuf__ uint8_t* ub_scratch, uint32_t head)
+{
+    udma_wrap_test_fill_sge_descs_from_lengths(workspace, sge_count, lengths);
+    __gm__ aclshmemx_sge_t* descs = udma_wrap_test_multi_sge_desc(workspace);
+    __gm__ uint8_t* local_addr = udma_wrap_test_local_addr(workspace);
+    __gm__ uint8_t* ring = use_mte3 ? udma_wrap_test_pipe_mte3_ring(workspace) : udma_wrap_test_pipe_s_ring(workspace);
+    udma_wrap_test_prepare_fixture(workspace, ring);
+
+    aclshmemi_udma_addr_ctx_t addr_ctx{
+        reinterpret_cast<uint64_t>(aclshmemi_get_state()->heap_base), udma_wrap_test_remote_mem(workspace)->addr};
+    aclshmemi_udma_params_t<uint8_t, OP_CODE> params{};
+    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) {
+        params.sig_addr = reinterpret_cast<__gm__ uint64_t*>(local_addr + MESSAGE_SIZE);
+        params.signal = signal;
+    }
+    constexpr uint32_t SGE_OFF =
+        sizeof(aclshmemi_sqe_ctx_t) +
+        ((OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY) ? sizeof(aclshmemi_notify_ctx_t) : 0U);
+    uint32_t wqe_bb_cnt = aclshmemi_udma_get_sge_wqe_bb_cnt(sge_count, SGE_OFF);
+
+    if (use_mte3) {
+        aclshmemi_udma_flush_sq_wqebbs(udma_wrap_test_qp(workspace), head, UDMA_WRAP_TEST_WQE_SIZE, wqe_bb_cnt);
+        aclshmemi_udma_stage_sge_wqe<uint8_t, OP_CODE>(
+            ub_scratch, local_addr, udma_wrap_test_remote_mem(workspace), descs, sge_count, params, addr_ctx);
+        aclshmemi_udma_submit_wqe_from_ub_to_sq(
+            udma_wrap_test_qp(workspace), udma_wrap_test_state(workspace), head, head + wqe_bb_cnt, 0U, ub_scratch,
+            UDMA_WRAP_TEST_WQE_SIZE, 0U, wqe_bb_cnt);
+    } else {
+        const aclshmemi_udma_sge_fill_ctx_t fill_ctx{
+            udma_wrap_test_qp(workspace),
+            udma_wrap_test_remote_mem(workspace),
+            local_addr,
+            head,
+            UDMA_WRAP_TEST_WQE_SIZE,
+            wqe_bb_cnt};
+        aclshmemi_udma_fill_sge_post_send_wqe<uint8_t, OP_CODE>(fill_ctx, descs, sge_count, params, addr_ctx);
+    }
+
+    // Exercise the debug dump (including wrap) and assert every SGE address stays inside the SQ ring.
+    ACLSHMEM_DEBUG_FUNC(aclshmemi_dump_sq_wqe_sge, udma_wrap_test_qp(workspace), head, UDMA_WRAP_TEST_WQE_SIZE);
+    bool dump_guard_ok = true;
+    const uint64_t ring_begin = reinterpret_cast<uint64_t>(ring);
+    const uint64_t ring_end = ring_begin + udma_wrap_test_ring_bytes();
+    for (uint32_t i = 0; i < sge_count; ++i) {
+        uint64_t sge_addr = reinterpret_cast<uint64_t>(aclshmemi_udma_get_sq_wqe_offset_addr(
+            udma_wrap_test_qp(workspace), head, UDMA_WRAP_TEST_WQE_SIZE,
+            SGE_OFF + i * static_cast<uint32_t>(sizeof(aclshmemi_sge_ctx_t))));
+        dump_guard_ok = dump_guard_ok && sge_addr >= ring_begin && sge_addr + sizeof(aclshmemi_sge_ctx_t) <= ring_end;
+    }
+    return dump_guard_ok &&
+           udma_wrap_test_verify_sge_layout<OP_CODE>(workspace, ring, head, sge_count, lengths, signal);
+}
+
+template <aclshmemi_udma_opcode_t OP_CODE>
+__aicore__ inline bool udma_wrap_test_run_sge_case(
+    GM_ADDR workspace, uint32_t sge_count, bool use_mte3, uint64_t signal, __ubuf__ uint8_t* ub_scratch, uint32_t head)
+{
+    uint32_t lengths[UDMA_WRAP_TEST_MAX_SGE_NUM];
+    udma_wrap_test_fill_sge_descs(workspace, sge_count, lengths);
+    return udma_wrap_test_run_sge_case_with_lengths<OP_CODE>(
+        workspace, sge_count, lengths, use_mte3, signal, ub_scratch, head);
+}
+
+template <aclshmemi_udma_opcode_t OP_CODE>
+__aicore__ inline bool udma_wrap_test_run_sge_sweep(
+    GM_ADDR workspace, bool use_mte3, __ubuf__ uint8_t* ub_scratch, const uint32_t* counts, uint32_t count_num,
+    uint64_t signal, uint32_t head)
+{
+    bool ok = true;
+    for (uint32_t i = 0; i < count_num; ++i) {
+        bool case_ok = udma_wrap_test_run_sge_case<OP_CODE>(workspace, counts[i], use_mte3, signal, ub_scratch, head);
+        if (!case_ok) {
+            AscendC::printf(
+                "multi-SGE layout check failed: opcode=%u sge_count=%u mte3=%u\n", static_cast<uint32_t>(OP_CODE),
+                counts[i], static_cast<uint32_t>(use_mte3));
+        }
+        ok = ok && case_ok;
+    }
+    return ok;
+}
+
+__aicore__ inline void udma_wrap_test_run_multi_sge(
+    GM_ADDR workspace, __gm__ uint64_t* result, __ubuf__ uint8_t* ub_scratch)
+{
+    result[static_cast<uint32_t>(UdmaWrapTestResult::MULTI_SGE_LAYOUT_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, UDMA_WRAP_TEST_MULTI_SGE_NUM, false, 0U, nullptr, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::MULTI_SGE_GUARD_VALUE)] =
+        udma_wrap_test_ring_guard(workspace, false);
+    result[static_cast<uint32_t>(UdmaWrapTestResult::MAX_SGE_LAYOUT_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM, false, 0U, nullptr, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::MAX_SGE_GUARD_VALUE)] =
+        udma_wrap_test_ring_guard(workspace, false);
+
+    // Sweep every WQEBB boundary (1/2/3/4) on both submission paths and for all three opcodes.
+    const uint32_t pipe_s_write_counts[] = {1U, 2U, 5U, 6U, 9U, 10U};
+    const uint32_t pipe_s_read_counts[] = {6U};
+    const uint32_t pipe_s_notify_counts[] = {1U, 4U, 11U};
+    const uint32_t mte3_write_counts[] = {1U, 6U, 13U};
+    const uint32_t mte3_read_counts[] = {6U};
+    const uint32_t mte3_notify_counts[] = {1U, 4U, 11U};
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_S_WRITE_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, false, nullptr, pipe_s_write_counts, 6U, 0U, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_S_READ_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_READ>(
+            workspace, false, nullptr, pipe_s_read_counts, 1U, 0U, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_S_NOTIFY_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>(
+            workspace, false, nullptr, pipe_s_notify_counts, 3U, UDMA_WRAP_TEST_MULTI_SGE_SIGNAL,
+            shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_MTE3_WRITE_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, true, ub_scratch, mte3_write_counts, 3U, 0U, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_MTE3_READ_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_READ>(
+            workspace, true, ub_scratch, mte3_read_counts, 1U, 0U, shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_PIPE_MTE3_NOTIFY_SWEEP_OK)] =
+        udma_wrap_test_run_sge_sweep<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>(
+            workspace, true, ub_scratch, mte3_notify_counts, 3U, UDMA_WRAP_TEST_MULTI_SGE_SIGNAL,
+            shm::UDMA_SQ_BASKBLK_CNT - 1U) ?
+            1U :
+            0U;
+
+    // Non-wrapped WQE in the middle of the ring (the common runtime case).
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_MID_RING_WRITE_PIPE_S_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM, false, 0U, nullptr, 100U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_MID_RING_WRITE_PIPE_MTE3_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM, true, 0U, ub_scratch, 100U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_MID_RING_NOTIFY_PIPE_S_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM - 2U, false, UDMA_WRAP_TEST_MULTI_SGE_SIGNAL, nullptr, 100U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_MID_RING_NOTIFY_PIPE_MTE3_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM - 2U, true, UDMA_WRAP_TEST_MULTI_SGE_SIGNAL, ub_scratch, 100U) ?
+            1U :
+            0U;
+
+    // Partial first segments: the ring-end split must handle first = 2/3, not just first = 1.
+    const uint32_t span_heads[] = {shm::UDMA_SQ_BASKBLK_CNT - 2U, shm::UDMA_SQ_BASKBLK_CNT - 3U};
+    bool ring_end_write_pipe_s_ok = true;
+    bool ring_end_write_pipe_mte3_ok = true;
+    for (uint32_t i = 0; i < 2U; ++i) {
+        ring_end_write_pipe_s_ok = udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+                                       workspace, UDMA_WRAP_TEST_MAX_SGE_NUM, false, 0U, nullptr, span_heads[i]) &&
+                                   ring_end_write_pipe_s_ok;
+        ring_end_write_pipe_mte3_ok = udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE>(
+                                          workspace, UDMA_WRAP_TEST_MAX_SGE_NUM, true, 0U, ub_scratch, span_heads[i]) &&
+                                      ring_end_write_pipe_mte3_ok;
+    }
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_RING_END_WRITE_PIPE_S_OK)] =
+        ring_end_write_pipe_s_ok ? 1U : 0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_RING_END_WRITE_PIPE_MTE3_OK)] =
+        ring_end_write_pipe_mte3_ok ? 1U : 0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_RING_END_NOTIFY_PIPE_MTE3_OK)] =
+        udma_wrap_test_run_sge_case<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>(
+            workspace, UDMA_WRAP_TEST_MAX_SGE_NUM - 2U, true, UDMA_WRAP_TEST_MULTI_SGE_SIGNAL, ub_scratch,
+            shm::UDMA_SQ_BASKBLK_CNT - 2U) ?
+            1U :
+            0U;
+    result[static_cast<uint32_t>(UdmaWrapTestResult::EXTENDED_SGE_GUARD_VALUE)] =
+        udma_wrap_test_ring_guard(workspace, true);
 }
 
 __aicore__ inline void udma_wrap_test_run_pipe_s(
@@ -838,8 +1361,10 @@ __aicore__ inline void udma_wrap_test_run_pipe_mte3(
     __ubuf__ aclshmemi_sge_ctx_t* sge_ub = reinterpret_cast<__ubuf__ aclshmemi_sge_ctx_t*>(
         wqe_scratch + sizeof(aclshmemi_sqe_ctx_t) + sizeof(aclshmemi_notify_ctx_t));
     aclshmemi_fill_sge_header_ctx(sge_ub, MESSAGE_SIZE, reinterpret_cast<uint64_t>(local_addr));
-    aclshmemi_udma_copy_wqe_from_ub_to_sq<get_wqe_bb_cnt<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>()>(
-        udma_wrap_test_qp(workspace), shm::UDMA_SQ_BASKBLK_CNT - 1, wqe_scratch, UDMA_WRAP_TEST_WQE_SIZE, 0);
+    constexpr uint32_t WQE_BB_CNT = get_wqe_bb_cnt<aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_NOTIFY>();
+    aclshmemi_udma_submit_wqe_from_ub_to_sq<WQE_BB_CNT>(
+        udma_wrap_test_qp(workspace), udma_wrap_test_state(workspace), shm::UDMA_SQ_BASKBLK_CNT - 1,
+        shm::UDMA_SQ_BASKBLK_CNT - 1 + WQE_BB_CNT, 0U, wqe_scratch, UDMA_WRAP_TEST_WQE_SIZE, 0U);
     result[static_cast<uint32_t>(UdmaWrapTestResult::PIPE_MTE3_LAYOUT_OK)] = udma_wrap_test_verify_layout(
         pipe_mte3_ring, UDMA_WRAP_TEST_PIPE_MTE3_SIGNAL, reinterpret_cast<uint64_t>(local_addr));
     result[static_cast<uint32_t>(UdmaWrapTestResult::PIPE_MTE3_GUARD_VALUE)] =
@@ -861,13 +1386,15 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAPutSigna
 
     AscendC::TPipe pipe;
     AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
-    pipe.InitBuffer(buf, ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE);
-    AscendC::LocalTensor<uint8_t> ubLocal = buf.GetWithOffset<uint8_t>(ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE, 0);
+    pipe.InitBuffer(buf, UDMA_SGE_STAGING_UB_BYTES);
+    AscendC::LocalTensor<uint8_t> ubLocal = buf.GetWithOffset<uint8_t>(UDMA_SGE_STAGING_UB_BYTES, 0);
     __ubuf__ uint8_t* wqe_scratch = reinterpret_cast<__ubuf__ uint8_t*>(ubLocal.GetPhyAddr());
     __ubuf__ uint64_t* scratch64 = reinterpret_cast<__ubuf__ uint64_t*>(wqe_scratch);
-    for (uint32_t i = 0; i < ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE / sizeof(uint64_t); ++i) {
+    for (uint32_t i = 0; i < UDMA_SGE_STAGING_UB_BYTES / sizeof(uint64_t); ++i) {
         scratch64[i] = 0;
     }
+
+    udma_wrap_test_run_multi_sge(workspace, result, wqe_scratch);
     udma_wrap_test_run_pipe_mte3(workspace, local_addr, signal_addr, wqe_scratch, result);
 }
 

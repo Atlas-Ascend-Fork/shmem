@@ -444,6 +444,65 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src,
 /** @} */
 
 /**
+ * @anchor udma_sge_contract
+ * @par Multi-SGE operation contract
+ * - SGE descriptors must reside in Global Memory and remain valid and unchanged until the call returns;
+ *   descriptors and the PIPE_MTE3 scratch may be reused after return.
+ * - Each len is a positive byte count; reserved must be 0; the total length must not exceed 256 MB.
+ * - PIPE_MTE3 requires a 32-byte-aligned UB scratch of at least 256 bytes; PIPE_S ignores it.
+ * - pe must be a connected remote PE different from the calling PE. Serialize UDMA operations and quiet calls as
+ *   required by @ref aclshmemx_udma_quiet, including shared-connection peers.
+ * - Callers satisfy these preconditions; release builds do not validate them; diagnostics require device debug
+ *   checks.
+ */
+
+/**
+ * @brief Multi-SGE overload of @ref aclshmemx_udma_put_nbi.
+ * @details Gathers the local segments in @p src_sges order into one contiguous remote region. See
+ * @ref udma_sge_contract. Call @ref aclshmemx_udma_quiet before reusing the source buffers.
+ *
+ * @tparam T                  Element type used to type @p dst.
+ * @tparam WQE_PIPE           PIPE_MTE3 uses @p wqe_buf; PIPE_S ignores it.
+ * @param dst               [in] Symmetric destination address on PE @p pe; the remote range must cover the total
+ *                          SGE length.
+ * @param src_sges          [in] Local SGE array in Global Memory; addr is a 64-bit GM address and array order is
+ *                          data order.
+ * @param wqe_buf           [in] UB scratch for PIPE_MTE3; see @ref udma_sge_contract; ignored by PIPE_S.
+ * @param sge_count         [in] Number of entries in @p src_sges; 1..13.
+ * @param pe                [in] Connected non-self PE that owns @p dst; see @ref udma_sge_contract.
+ * @param sync_id           [in] Event ID for PIPE_MTE3; ignored by PIPE_S.
+ */
+template <
+    typename T, pipe_t WQE_PIPE = PIPE_MTE3,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
+    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, __ubuf__ uint8_t* wqe_buf, uint32_t sge_count, int pe,
+    uint32_t sync_id = 0);
+
+/**
+ * @brief Multi-SGE overload of @ref aclshmemx_udma_get_nbi.
+ * @details Scatters one contiguous remote region into the local segments in @p dst_sges order. See
+ * @ref udma_sge_contract. Call @ref aclshmemx_udma_quiet before reading the destination ranges.
+ *
+ * @tparam T                  Element type used to type @p src.
+ * @tparam WQE_PIPE           PIPE_MTE3 uses @p wqe_buf; PIPE_S ignores it.
+ * @param dst_sges          [in] Local destination SGE array in Global Memory; addr is a 64-bit GM address and
+ *                          array order is data order.
+ * @param src               [in] Symmetric source address on PE @p pe; the remote range must cover the total SGE
+ *                          length.
+ * @param wqe_buf           [in] UB scratch for PIPE_MTE3; see @ref udma_sge_contract; ignored by PIPE_S.
+ * @param sge_count         [in] Number of entries in @p dst_sges; 1..6.
+ * @param pe                [in] Connected non-self PE that owns @p src; see @ref udma_sge_contract.
+ * @param sync_id           [in] Event ID for PIPE_MTE3; ignored by PIPE_S.
+ */
+template <
+    typename T, pipe_t WQE_PIPE = PIPE_MTE3,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
+    __gm__ const aclshmemx_sge_t* dst_sges, __gm__ T* src, __ubuf__ uint8_t* wqe_buf, uint32_t sge_count, int pe,
+    uint32_t sync_id = 0);
+
+/**
  * @brief Direct-mode asynchronous UDMA Get on an explicitly selected QP.
  * @note qp_idx must name a QP established for pe and be smaller than the initialized UDMA QP count.
  *       See @ref udma_qp_selection_contract. The caller must honor the sparse selection in release builds.
@@ -1038,6 +1097,32 @@ template <
 ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
     __gm__ T* dst, __gm__ T* src, uint32_t elem_size, __gm__ uint64_t* sig_addr, uint64_t signal, int pe,
     __ubuf__ uint8_t* buf, uint32_t sync_id = 0);
+
+/**
+ * @brief Multi-SGE overload of @ref aclshmemx_udma_put_signal_nbi.
+ * @details Gathers the local segments in @p src_sges order into one contiguous remote region before writing
+ * @p sig_addr; @p sig_addr must not overlap the destination data. See @ref udma_sge_contract. The initiator calls
+ * @ref aclshmemx_udma_quiet before reusing source buffers; the receiver uses signal-wait before consuming the data.
+ *
+ * @tparam T                  Element type used to type @p dst.
+ * @tparam WQE_PIPE           PIPE_MTE3 uses @p buf; PIPE_S ignores it.
+ * @param dst               [in] Symmetric destination address on PE @p pe; the remote range must cover the total
+ *                          SGE length.
+ * @param src_sges          [in] Local SGE array in Global Memory; addr is a 64-bit GM address and array order is
+ *                          data order.
+ * @param sge_count         [in] Number of entries in @p src_sges; 1..11.
+ * @param sig_addr          [in] Symmetric signal word address on PE @p pe; must not overlap @p dst data.
+ * @param signal            [in] Value written to @p sig_addr.
+ * @param pe                [in] Connected non-self PE that owns @p dst; see @ref udma_sge_contract.
+ * @param buf               [in] UB scratch for PIPE_MTE3; see @ref udma_sge_contract; ignored by PIPE_S.
+ * @param sync_id           [in] Event ID for PIPE_MTE3; ignored by PIPE_S.
+ */
+template <
+    typename T, pipe_t WQE_PIPE = PIPE_MTE3,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
+    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, uint32_t sge_count, __gm__ uint64_t* sig_addr,
+    uint64_t signal, int pe, __ubuf__ uint8_t* buf, uint32_t sync_id = 0);
 
 /**
  * @brief Direct-mode asynchronous UDMA Put with remote signal update on an explicitly selected QP.

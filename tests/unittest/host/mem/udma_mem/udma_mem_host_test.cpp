@@ -8,13 +8,14 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
 #include <cstdint>
 #include <cstring>
 #include <gtest/gtest.h>
-#include <string>
 
 #include "acl/acl.h"
 #include "host/init/shmem_host_init.h"
@@ -40,7 +41,7 @@ constexpr uint32_t UDMA_TEST_ACTION_BATCH_COUNT = 2;
 constexpr size_t UDMA_TEST_WRAP_WORKSPACE_SIZE = 5UL * 1024UL * 1024UL;
 constexpr size_t UDMA_TEST_VA_GAP_GRANULARITY = 2UL * 1024UL * 1024UL;
 constexpr uint64_t UDMA_TEST_WRAP_GUARD_VALUE = 0xC0FFEE1234567890ULL;
-constexpr size_t UDMA_TEST_WRAP_RESULT_COUNT = 8;
+constexpr size_t UDMA_TEST_WRAP_RESULT_COUNT = 26;
 constexpr size_t UDMA_TEST_WRAP_PIPE_S_LAYOUT_IDX = 0;
 constexpr size_t UDMA_TEST_WRAP_PIPE_MTE3_LAYOUT_IDX = 1;
 constexpr size_t UDMA_TEST_WRAP_PIPE_S_GUARD_IDX = 2;
@@ -49,6 +50,24 @@ constexpr size_t UDMA_TEST_WRAP_FAA_LAYOUT_IDX = 4;
 constexpr size_t UDMA_TEST_WRAP_CAS_LAYOUT_IDX = 5;
 constexpr size_t UDMA_TEST_WRAP_FAA_GUARD_IDX = 6;
 constexpr size_t UDMA_TEST_WRAP_CAS_GUARD_IDX = 7;
+constexpr size_t UDMA_TEST_WRAP_MULTI_SGE_LAYOUT_IDX = 8;
+constexpr size_t UDMA_TEST_WRAP_MULTI_SGE_GUARD_IDX = 9;
+constexpr size_t UDMA_TEST_WRAP_MAX_SGE_LAYOUT_IDX = 10;
+constexpr size_t UDMA_TEST_WRAP_MAX_SGE_GUARD_IDX = 11;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_WRITE_SWEEP_IDX = 12;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_READ_SWEEP_IDX = 13;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_NOTIFY_SWEEP_IDX = 14;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_WRITE_SWEEP_IDX = 15;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_READ_SWEEP_IDX = 16;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_NOTIFY_SWEEP_IDX = 17;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_WRITE_PIPE_S_IDX = 18;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_WRITE_PIPE_MTE3_IDX = 19;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_NOTIFY_PIPE_S_IDX = 20;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_NOTIFY_PIPE_MTE3_IDX = 21;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_WRITE_PIPE_S_IDX = 22;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_WRITE_PIPE_MTE3_IDX = 23;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_NOTIFY_PIPE_MTE3_IDX = 24;
+constexpr size_t UDMA_TEST_WRAP_EXTENDED_SGE_GUARD_IDX = 25;
 using UdmaActionTestKernel = void (*)(uint32_t, void*, uint8_t*);
 
 static void prepare_udma_action_input(uint32_t* host_data, size_t total_size, uint32_t rank_id)
@@ -431,6 +450,402 @@ static void test_udma_put_get(aclrtStream stream, uint8_t* gva, uint32_t rank_id
     ASSERT_EQ(aclrtFreeHost(outHost), 0);
 }
 
+static uint8_t udma_sge_pattern_byte(uint32_t rank, uint32_t segment, uint32_t offset)
+{
+    return static_cast<uint8_t>(0x10U + ((rank * 37U + segment * 11U + offset * 3U) & 0x7FU));
+}
+
+// Scattered local layout: each segment starts at segment * stride and gaps keep the guard value.
+static void fill_udma_sge_scattered(uint8_t* base, uint32_t rank)
+{
+    uint32_t offset = 0;
+    for (uint32_t segment = 0; segment < UDMA_SGE_SEGMENT_COUNT; ++segment) {
+        for (uint32_t i = 0; i < UDMA_SGE_SEGMENT_LENGTHS[segment]; ++i) {
+            base[segment * UDMA_SGE_SEGMENT_STRIDE + i] = udma_sge_pattern_byte(rank, segment, offset + i);
+        }
+        offset += UDMA_SGE_SEGMENT_LENGTHS[segment];
+    }
+}
+
+static void verify_udma_sge_scattered(const uint8_t* base, uint32_t rank, const std::string& context)
+{
+    // Validate the whole scatter span: data bytes match and gaps keep the guard; all segments are non-zero.
+    uint32_t offset = 0;
+    for (uint32_t segment = 0; segment < UDMA_SGE_SEGMENT_COUNT; ++segment) {
+        for (uint32_t i = 0; i < UDMA_SGE_SEGMENT_STRIDE; ++i) {
+            const uint8_t expected = (i < UDMA_SGE_SEGMENT_LENGTHS[segment]) ?
+                                         udma_sge_pattern_byte(rank, segment, offset + i) :
+                                         UDMA_SGE_FILL_GUARD;
+            ASSERT_EQ(base[segment * UDMA_SGE_SEGMENT_STRIDE + i], expected)
+                << context << " segment=" << segment << " offset=" << i;
+        }
+        offset += UDMA_SGE_SEGMENT_LENGTHS[segment];
+    }
+}
+
+// Packed remote layout: the concatenation of all segments, matching the SGE data order.
+static void fill_udma_sge_packed(uint8_t* base, uint32_t rank)
+{
+    uint32_t offset = 0;
+    for (uint32_t segment = 0; segment < UDMA_SGE_SEGMENT_COUNT; ++segment) {
+        for (uint32_t i = 0; i < UDMA_SGE_SEGMENT_LENGTHS[segment]; ++i) {
+            base[offset + i] = udma_sge_pattern_byte(rank, segment, offset + i);
+        }
+        offset += UDMA_SGE_SEGMENT_LENGTHS[segment];
+    }
+}
+
+static void verify_udma_sge_packed(const uint8_t* base, uint32_t rank, const std::string& context)
+{
+    uint32_t offset = 0;
+    for (uint32_t segment = 0; segment < UDMA_SGE_SEGMENT_COUNT; ++segment) {
+        for (uint32_t i = 0; i < UDMA_SGE_SEGMENT_LENGTHS[segment]; ++i) {
+            ASSERT_EQ(base[offset + i], udma_sge_pattern_byte(rank, segment, offset + i)) << context;
+        }
+        offset += UDMA_SGE_SEGMENT_LENGTHS[segment];
+    }
+}
+
+static void fill_udma_sge_desc(
+    std::vector<uint8_t>& buffer, uint64_t desc_offset, uint64_t local_segment_base, uint32_t entry_count)
+{
+    for (uint32_t entry = 0; entry < entry_count; ++entry) {
+        aclshmemx_sge_t desc{};
+        desc.addr = local_segment_base + entry * UDMA_SGE_SEGMENT_STRIDE;
+        desc.len = UDMA_SGE_SEGMENT_LENGTHS[entry];
+        desc.reserved = 0;
+        std::memcpy(buffer.data() + desc_offset + entry * sizeof(aclshmemx_sge_t), &desc, sizeof(aclshmemx_sge_t));
+    }
+}
+
+static void test_aclshmem_udma_sge(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    aclrtStream stream = nullptr;
+    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
+    ASSERT_NE(stream, nullptr);
+
+    const uint32_t rank = static_cast<uint32_t>(rank_id);
+    const uint32_t rank_size = static_cast<uint32_t>(n_ranks);
+    const size_t buffer_bytes = static_cast<size_t>(udma_sge_buffer_bytes(rank_size));
+    auto* gva = static_cast<uint8_t*>(aclshmem_malloc(buffer_bytes));
+    ASSERT_NE(gva, nullptr);
+    const size_t signal_bytes = static_cast<size_t>(rank_size) * UDMA_SGE_PIPE_COUNT * sizeof(uint64_t);
+    auto* signal = static_cast<uint8_t*>(aclshmem_malloc(signal_bytes));
+    ASSERT_NE(signal, nullptr);
+    ASSERT_EQ(aclrtMemset(signal, signal_bytes, 0, signal_bytes), 0);
+
+    std::vector<uint8_t> host_buffer(buffer_bytes, UDMA_SGE_FILL_GUARD);
+    const uint64_t local_src_offset = udma_sge_local_src_offset(rank_size);
+    const uint64_t local_get_offset = udma_sge_local_get_offset(rank_size);
+    const uint64_t remote_put_offset = udma_sge_remote_put_offset(rank_size);
+    const uint64_t remote_get_offset = udma_sge_remote_get_offset(rank_size);
+    const uint64_t signal_dst_offset = udma_sge_signal_dst_offset(rank_size);
+
+    // Local scattered source shared by put and put_signal.
+    fill_udma_sge_scattered(host_buffer.data() + local_src_offset, rank);
+    fill_udma_sge_desc(
+        host_buffer, udma_sge_desc_src_offset(), reinterpret_cast<uint64_t>(gva + local_src_offset),
+        UDMA_SGE_SEGMENT_COUNT);
+
+    // Contiguous get source owned by this rank; the kernel reads the peer's slot.
+    std::vector<uint8_t> get_source(UDMA_SGE_TOTAL_BYTES);
+    fill_udma_sge_packed(get_source.data(), rank);
+    std::memcpy(
+        host_buffer.data() + remote_get_offset + static_cast<uint64_t>(rank_id) * UDMA_SGE_TOTAL_BYTES,
+        get_source.data(), UDMA_SGE_TOTAL_BYTES);
+
+    // One local scatter destination per (peer, pipe) for get.
+    for (uint32_t peer = 0; peer < rank_size; ++peer) {
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            const uint64_t desc_offset =
+                udma_sge_desc_get_offset(rank_size) +
+                (static_cast<uint64_t>(peer) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_DESC_BYTES;
+            const uint64_t scatter_offset =
+                local_get_offset +
+                (static_cast<uint64_t>(peer) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_LOCAL_SCATTER_BYTES;
+            fill_udma_sge_desc(
+                host_buffer, desc_offset, reinterpret_cast<uint64_t>(gva + scatter_offset), UDMA_SGE_SEGMENT_COUNT);
+        }
+    }
+
+    ASSERT_EQ(aclrtMemcpy(gva, buffer_bytes, host_buffer.data(), buffer_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+
+    // Put: every source rank writes its scattered segments into each peer's contiguous slot.
+    test_udma_put_sge(1, stream, reinterpret_cast<uint8_t*>(gva));
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    ASSERT_EQ(aclrtMemcpy(host_buffer.data(), buffer_bytes, gva, buffer_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+    for (uint32_t source = 0; source < rank_size; ++source) {
+        if (source == rank) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            const uint8_t* dst =
+                host_buffer.data() + remote_put_offset +
+                (static_cast<uint64_t>(source) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_TOTAL_BYTES;
+            verify_udma_sge_packed(
+                dst, source,
+                "udma_put_nbi (multi-SGE) source=" + std::to_string(source) + " pipe=" + std::to_string(pipe_idx));
+        }
+    }
+
+    // Get: each rank reads the peer's contiguous slot into its local scatter destinations.
+    test_udma_get_sge(1, stream, reinterpret_cast<uint8_t*>(gva));
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    ASSERT_EQ(aclrtMemcpy(host_buffer.data(), buffer_bytes, gva, buffer_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+    for (uint32_t peer = 0; peer < rank_size; ++peer) {
+        if (peer == rank) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            const uint8_t* dst =
+                host_buffer.data() + local_get_offset +
+                (static_cast<uint64_t>(peer) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_LOCAL_SCATTER_BYTES;
+            verify_udma_sge_scattered(
+                dst, peer,
+                "udma_get_nbi (multi-SGE) peer=" + std::to_string(peer) + " pipe=" + std::to_string(pipe_idx));
+        }
+    }
+    // Self slots are never posted to; they must stay untouched at the guard value.
+    for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+        const uint8_t* self_slot =
+            host_buffer.data() + local_get_offset +
+            (static_cast<uint64_t>(rank) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_LOCAL_SCATTER_BYTES;
+        for (uint32_t i = 0; i < UDMA_SGE_LOCAL_SCATTER_BYTES; ++i) {
+            ASSERT_EQ(self_slot[i], UDMA_SGE_FILL_GUARD)
+                << "self scatter slot must stay untouched, pipe=" << pipe_idx << " offset=" << i;
+        }
+    }
+
+    // Put with signal: same gather as put, plus one remote signal update per source rank.
+    test_udma_put_signal_sge(1, stream, reinterpret_cast<uint8_t*>(gva), signal);
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    ASSERT_EQ(aclrtMemcpy(host_buffer.data(), buffer_bytes, gva, buffer_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+    for (uint32_t source = 0; source < rank_size; ++source) {
+        if (source == rank) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            const uint8_t* dst =
+                host_buffer.data() + signal_dst_offset +
+                (static_cast<uint64_t>(source) * UDMA_SGE_PIPE_COUNT + pipe_idx) * UDMA_SGE_TOTAL_BYTES;
+            verify_udma_sge_packed(
+                dst, source,
+                "udma_put_signal_nbi_sge source=" + std::to_string(source) + " pipe=" + std::to_string(pipe_idx));
+        }
+    }
+
+    std::vector<uint64_t> signal_values(static_cast<size_t>(rank_size) * UDMA_SGE_PIPE_COUNT, 0);
+    ASSERT_EQ(
+        aclrtMemcpy(
+            signal_values.data(), signal_values.size() * sizeof(uint64_t), signal,
+            signal_values.size() * sizeof(uint64_t), ACL_MEMCPY_DEVICE_TO_HOST),
+        0);
+    for (uint32_t source = 0; source < rank_size; ++source) {
+        if (source == rank) {
+            continue;
+        }
+        for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_PIPE_COUNT; ++pipe_idx) {
+            EXPECT_EQ(
+                signal_values[static_cast<size_t>(source) * UDMA_SGE_PIPE_COUNT + pipe_idx],
+                UDMA_SGE_SIGNAL_VALUE + pipe_idx)
+                << "signal from source=" << source << " pipe=" << pipe_idx;
+        }
+    }
+
+    aclshmem_free(signal);
+    aclshmem_free(gva);
+    test_finalize(stream, device_id);
+}
+
+static std::vector<uint8_t> udma_sge_hc_packed(uint32_t rank)
+{
+    std::vector<uint8_t> packed(UDMA_SGE_HC_TOTAL_BYTES);
+    for (uint32_t segment = 0; segment < UDMA_SGE_HC_SEGMENT_COUNT; ++segment) {
+        const uint32_t base = segment * UDMA_SGE_HC_SEGMENT_BYTES;
+        for (uint32_t i = 0; i < UDMA_SGE_HC_SEGMENT_BYTES; ++i) {
+            packed[base + i] = udma_sge_pattern_byte(rank, segment, base + i);
+        }
+    }
+    return packed;
+}
+
+static void test_aclshmem_udma_sge_high_count(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    aclrtStream stream = nullptr;
+    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
+    ASSERT_NE(stream, nullptr);
+
+    const uint32_t rank = static_cast<uint32_t>(rank_id);
+    const uint32_t rank_size = static_cast<uint32_t>(n_ranks);
+    const size_t buffer_bytes = static_cast<size_t>(udma_sge_hc_buffer_bytes(rank_size));
+    auto* gva = static_cast<uint8_t*>(aclshmem_malloc(buffer_bytes));
+    ASSERT_NE(gva, nullptr);
+
+    std::vector<uint8_t> host(buffer_bytes, UDMA_SGE_FILL_GUARD);
+    const uint64_t desc_src = udma_sge_hc_desc_offset();
+    const uint64_t desc_get = udma_sge_hc_desc_get_offset(rank_size);
+    const uint64_t local_src = udma_sge_hc_local_src_offset();
+    const uint64_t local_get = udma_sge_hc_local_get_offset(rank_size);
+    const uint64_t remote_put = udma_sge_hc_remote_put_offset();
+    const uint64_t remote_get = udma_sge_hc_remote_get_offset(rank_size);
+    const uint64_t signal_dst = udma_sge_hc_signal_dst_offset(rank_size);
+    const uint64_t signal_word = udma_sge_hc_signal_word_offset(rank_size);
+
+    for (uint32_t segment = 0; segment < UDMA_SGE_HC_SEGMENT_COUNT; ++segment) {
+        const uint32_t base = segment * UDMA_SGE_HC_SEGMENT_BYTES;
+        for (uint32_t i = 0; i < UDMA_SGE_HC_SEGMENT_BYTES; ++i) {
+            host[local_src + segment * UDMA_SGE_HC_STRIDE + i] = udma_sge_pattern_byte(rank, segment, base + i);
+        }
+        aclshmemx_sge_t desc{};
+        desc.addr = reinterpret_cast<uint64_t>(gva) + local_src + segment * UDMA_SGE_HC_STRIDE;
+        desc.len = UDMA_SGE_HC_SEGMENT_BYTES;
+        desc.reserved = 0;
+        std::memcpy(host.data() + desc_src + segment * sizeof(aclshmemx_sge_t), &desc, sizeof(aclshmemx_sge_t));
+    }
+
+    // Contiguous get source owned by this rank.
+    const auto packed = udma_sge_hc_packed(rank);
+    std::memcpy(
+        host.data() + remote_get + static_cast<uint64_t>(rank) * UDMA_SGE_HC_TOTAL_BYTES, packed.data(),
+        UDMA_SGE_HC_TOTAL_BYTES);
+
+    // One scatter descriptor array per (peer, count case, pipe).
+    for (uint32_t peer = 0; peer < rank_size; ++peer) {
+        for (uint32_t case_idx = 0; case_idx < UDMA_SGE_HC_COUNT_CASES; ++case_idx) {
+            for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_HC_PIPE_COUNT; ++pipe_idx) {
+                const uint64_t slot =
+                    (static_cast<uint64_t>(peer) * UDMA_SGE_HC_COUNT_CASES + case_idx) * UDMA_SGE_HC_PIPE_COUNT +
+                    pipe_idx;
+                for (uint32_t segment = 0; segment < UDMA_SGE_HC_SEGMENT_COUNT; ++segment) {
+                    aclshmemx_sge_t desc{};
+                    desc.addr = reinterpret_cast<uint64_t>(gva) + local_get + slot * UDMA_SGE_HC_SPAN +
+                                segment * UDMA_SGE_HC_STRIDE;
+                    desc.len = UDMA_SGE_HC_SEGMENT_BYTES;
+                    desc.reserved = 0;
+                    std::memcpy(
+                        host.data() + desc_get + (slot * UDMA_SGE_HC_SEGMENT_COUNT + segment) * sizeof(aclshmemx_sge_t),
+                        &desc, sizeof(aclshmemx_sge_t));
+                }
+            }
+        }
+    }
+    std::memset(
+        host.data() + signal_word, 0,
+        static_cast<size_t>(rank_size) * UDMA_SGE_HC_COUNT_CASES * UDMA_SGE_HC_PIPE_COUNT * sizeof(uint64_t));
+
+    ASSERT_EQ(aclrtMemcpy(gva, buffer_bytes, host.data(), buffer_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    test_udma_sge_high_count(1, stream, reinterpret_cast<uint8_t*>(gva));
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    ASSERT_EQ(aclrtMemcpy(host.data(), buffer_bytes, gva, buffer_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+
+    for (uint32_t source = 0; source < rank_size; ++source) {
+        if (source == rank) {
+            continue;
+        }
+        const auto source_packed = udma_sge_hc_packed(source);
+        for (uint32_t case_idx = 0; case_idx < UDMA_SGE_HC_COUNT_CASES; ++case_idx) {
+            const uint32_t sge_count = UDMA_SGE_HC_COUNTS[case_idx];
+            const uint32_t get_count = UDMA_SGE_HC_GET_COUNTS[case_idx];
+            for (uint32_t pipe_idx = 0; pipe_idx < UDMA_SGE_HC_PIPE_COUNT; ++pipe_idx) {
+                const uint64_t slot =
+                    (static_cast<uint64_t>(source) * UDMA_SGE_HC_COUNT_CASES + case_idx) * UDMA_SGE_HC_PIPE_COUNT +
+                    pipe_idx;
+                const uint8_t* put = host.data() + remote_put + slot * UDMA_SGE_HC_TOTAL_BYTES;
+                ASSERT_EQ(std::memcmp(put, source_packed.data(), sge_count * UDMA_SGE_HC_SEGMENT_BYTES), 0)
+                    << "put source=" << source << " sge_count=" << sge_count << " pipe=" << pipe_idx;
+
+                const uint32_t signal_count = (sge_count > 11U) ? 11U : sge_count;
+                const uint8_t* signal_data = host.data() + signal_dst + slot * UDMA_SGE_HC_TOTAL_BYTES;
+                ASSERT_EQ(std::memcmp(signal_data, source_packed.data(), signal_count * UDMA_SGE_HC_SEGMENT_BYTES), 0)
+                    << "signal data source=" << source << " sge_count=" << sge_count << " pipe=" << pipe_idx;
+
+                const uint8_t* got = host.data() + local_get + slot * UDMA_SGE_HC_SPAN;
+                for (uint32_t segment = 0; segment < UDMA_SGE_HC_SEGMENT_COUNT; ++segment) {
+                    for (uint32_t i = 0; i < UDMA_SGE_HC_STRIDE; ++i) {
+                        const uint8_t expected = (segment < get_count && i < UDMA_SGE_HC_SEGMENT_BYTES) ?
+                                                     source_packed[segment * UDMA_SGE_HC_SEGMENT_BYTES + i] :
+                                                     UDMA_SGE_FILL_GUARD;
+                        ASSERT_EQ(got[segment * UDMA_SGE_HC_STRIDE + i], expected)
+                            << "get source=" << source << " sge_count=" << sge_count << " pipe=" << pipe_idx
+                            << " segment=" << segment << " offset=" << i;
+                    }
+                }
+
+                const auto* words = reinterpret_cast<const uint64_t*>(host.data() + signal_word);
+                EXPECT_EQ(words[slot], UDMA_SGE_HC_SIGNAL_BASE + case_idx * UDMA_SGE_HC_PIPE_COUNT + pipe_idx)
+                    << "signal source=" << source << " sge_count=" << sge_count << " pipe=" << pipe_idx;
+            }
+        }
+    }
+
+    aclshmem_free(gva);
+    test_finalize(stream, device_id);
+}
+
+static void test_aclshmem_udma_sge_stress(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    aclrtStream stream = nullptr;
+    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
+    ASSERT_NE(stream, nullptr);
+
+    const uint32_t rank = static_cast<uint32_t>(rank_id);
+    const uint32_t rank_size = static_cast<uint32_t>(n_ranks);
+    const size_t buffer_bytes = static_cast<size_t>(udma_sge_hc_buffer_bytes(rank_size));
+    auto* gva = static_cast<uint8_t*>(aclshmem_malloc(buffer_bytes));
+    ASSERT_NE(gva, nullptr);
+
+    std::vector<uint8_t> host(buffer_bytes, UDMA_SGE_FILL_GUARD);
+    const uint64_t desc_offset = udma_sge_hc_desc_offset();
+    const uint64_t local_src = udma_sge_hc_local_src_offset();
+    for (uint32_t segment = 0; segment < UDMA_SGE_HC_SEGMENT_COUNT; ++segment) {
+        const uint32_t base = segment * UDMA_SGE_HC_SEGMENT_BYTES;
+        for (uint32_t i = 0; i < UDMA_SGE_HC_SEGMENT_BYTES; ++i) {
+            host[local_src + segment * UDMA_SGE_HC_STRIDE + i] = udma_sge_pattern_byte(rank, segment, base + i);
+        }
+        aclshmemx_sge_t desc{};
+        desc.addr = reinterpret_cast<uint64_t>(gva) + local_src + segment * UDMA_SGE_HC_STRIDE;
+        desc.len = UDMA_SGE_HC_SEGMENT_BYTES;
+        desc.reserved = 0;
+        std::memcpy(host.data() + desc_offset + segment * sizeof(aclshmemx_sge_t), &desc, sizeof(aclshmemx_sge_t));
+    }
+
+    ASSERT_EQ(aclrtMemcpy(gva, buffer_bytes, host.data(), buffer_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    test_udma_put_sge_stress(1, stream, reinterpret_cast<uint8_t*>(gva));
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    ASSERT_EQ(aclrtMemcpy(host.data(), buffer_bytes, gva, buffer_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+
+    // All-to-all: every peer sends to every other PE, so all source slots are populated. The second
+    // per-source slot only receives writes after the SQ ring wraps; it must stay guard if those are lost.
+    const uint64_t stress_dst = udma_sge_hc_stress_dst_offset(rank_size);
+    const uint64_t wrap_dst = udma_sge_hc_remote_put_offset();
+    for (uint32_t source = 0; source < rank_size; ++source) {
+        if (source == rank) {
+            continue;
+        }
+        const auto packed = udma_sge_hc_packed(source);
+        const uint8_t* dst = host.data() + stress_dst + static_cast<uint64_t>(source) * UDMA_SGE_HC_TOTAL_BYTES;
+        ASSERT_EQ(std::memcmp(dst, packed.data(), UDMA_SGE_HC_TOTAL_BYTES), 0)
+            << "stress source=" << source << " iterations=" << UDMA_SGE_STRESS_ITERATIONS;
+        const uint8_t* wrapped = host.data() + wrap_dst + static_cast<uint64_t>(source) * UDMA_SGE_HC_TOTAL_BYTES;
+        ASSERT_EQ(std::memcmp(wrapped, packed.data(), UDMA_SGE_HC_TOTAL_BYTES), 0)
+            << "stress wrapped source=" << source << " iterations=" << UDMA_SGE_STRESS_ITERATIONS;
+    }
+
+    aclshmem_free(gva);
+    test_finalize(stream, device_id);
+}
+
 void test_aclshmem_udma_mem(int rank_id, int n_ranks, uint64_t local_mem_size)
 {
     int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
@@ -482,6 +897,54 @@ TEST(TestMemApi, TestShmemUDMAMemWithDifferentVirtualBases)
         GTEST_SKIP() << "UDMA different-base test requires Ascend950";
     }
     test_mutil_task(test_aclshmem_udma_mem_with_different_va_base, 1024UL * 1024UL * 1024UL, test_global_ranks);
+}
+
+TEST(TestMemApi, TestShmemUDMASge)
+{
+    constexpr int min_rank_size = 2;
+    if (test_global_ranks < min_rank_size) {
+        GTEST_SKIP() << "UDMA multi-SGE test requires at least " << min_rank_size << " ranks";
+    }
+    if (test_gnpu_num < test_global_ranks) {
+        GTEST_SKIP() << "UDMA multi-SGE test requires at least " << test_global_ranks << " NPUs";
+    }
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA multi-SGE test requires Ascend950";
+    }
+    test_mutil_task(test_aclshmem_udma_sge, 1024UL * 1024UL * 1024UL, test_global_ranks);
+}
+
+TEST(TestMemApi, TestShmemUDMASgeHighCount)
+{
+    constexpr int min_rank_size = 2;
+    if (test_global_ranks < min_rank_size) {
+        GTEST_SKIP() << "UDMA high-count multi-SGE test requires at least " << min_rank_size << " ranks";
+    }
+    if (test_gnpu_num < test_global_ranks) {
+        GTEST_SKIP() << "UDMA high-count multi-SGE test requires at least " << test_global_ranks << " NPUs";
+    }
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA high-count multi-SGE test requires Ascend950";
+    }
+    test_mutil_task(test_aclshmem_udma_sge_high_count, 1024UL * 1024UL * 1024UL, test_global_ranks);
+}
+
+TEST(TestMemApi, TestShmemUDMASgeStress)
+{
+    constexpr int min_rank_size = 2;
+    if (test_global_ranks < min_rank_size) {
+        GTEST_SKIP() << "UDMA multi-SGE stress test requires at least " << min_rank_size << " ranks";
+    }
+    if (test_gnpu_num < test_global_ranks) {
+        GTEST_SKIP() << "UDMA multi-SGE stress test requires at least " << test_global_ranks << " NPUs";
+    }
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA multi-SGE stress test requires Ascend950";
+    }
+    test_mutil_task(test_aclshmem_udma_sge_stress, 1024UL * 1024UL * 1024UL, test_global_ranks);
 }
 
 void test_aclshmem_udma_signal_overload(int rank_id, int n_ranks, uint64_t local_mem_size)
@@ -680,6 +1143,39 @@ void test_aclshmem_udma_put_signal_sq_wrap(int rank_id, int n_ranks, uint64_t lo
     EXPECT_EQ(result[UDMA_TEST_WRAP_CAS_LAYOUT_IDX], 1U) << "CAS wrap WQE layout is invalid";
     EXPECT_EQ(result[UDMA_TEST_WRAP_FAA_GUARD_IDX], UDMA_TEST_WRAP_GUARD_VALUE) << "FAA wrote past the SQ ring";
     EXPECT_EQ(result[UDMA_TEST_WRAP_CAS_GUARD_IDX], UDMA_TEST_WRAP_GUARD_VALUE) << "CAS wrote past the SQ ring";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_MULTI_SGE_LAYOUT_IDX], 1U) << "multi-SGE wrap WQE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_MULTI_SGE_GUARD_IDX], UDMA_TEST_WRAP_GUARD_VALUE)
+        << "multi-SGE wrote past the SQ ring";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_MAX_SGE_LAYOUT_IDX], 1U) << "max-SGE wrap WQE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_MAX_SGE_GUARD_IDX], UDMA_TEST_WRAP_GUARD_VALUE) << "max-SGE wrote past the SQ ring";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_WRITE_SWEEP_IDX], 1U)
+        << "extended PIPE_S WRITE sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_READ_SWEEP_IDX], 1U)
+        << "extended PIPE_S READ sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_S_NOTIFY_SWEEP_IDX], 1U)
+        << "extended PIPE_S WRITE_WITH_NOTIFY sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_WRITE_SWEEP_IDX], 1U)
+        << "extended PIPE_MTE3 WRITE sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_READ_SWEEP_IDX], 1U)
+        << "extended PIPE_MTE3 READ sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_PIPE_MTE3_NOTIFY_SWEEP_IDX], 1U)
+        << "extended PIPE_MTE3 WRITE_WITH_NOTIFY sweep layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_WRITE_PIPE_S_IDX], 1U)
+        << "extended mid-ring PIPE_S WRITE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_WRITE_PIPE_MTE3_IDX], 1U)
+        << "extended mid-ring PIPE_MTE3 WRITE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_NOTIFY_PIPE_S_IDX], 1U)
+        << "extended mid-ring PIPE_S WRITE_WITH_NOTIFY layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_MID_RING_NOTIFY_PIPE_MTE3_IDX], 1U)
+        << "extended mid-ring PIPE_MTE3 WRITE_WITH_NOTIFY layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_WRITE_PIPE_S_IDX], 1U)
+        << "extended ring-end PIPE_S WRITE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_WRITE_PIPE_MTE3_IDX], 1U)
+        << "extended ring-end PIPE_MTE3 WRITE layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_RING_END_NOTIFY_PIPE_MTE3_IDX], 1U)
+        << "extended ring-end PIPE_MTE3 WRITE_WITH_NOTIFY layout is invalid";
+    EXPECT_EQ(result[UDMA_TEST_WRAP_EXTENDED_SGE_GUARD_IDX], UDMA_TEST_WRAP_GUARD_VALUE)
+        << "extended multi-SGE sweep wrote past the SQ ring";
 
     aclshmem_free(workspace);
     test_finalize(stream, device_id);

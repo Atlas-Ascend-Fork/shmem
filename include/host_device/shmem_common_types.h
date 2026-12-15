@@ -12,6 +12,7 @@
 #ifndef SHMEM_TYPES_H
 #define SHMEM_TYPES_H
 
+#include <stddef.h>
 #include "acl/acl_rt.h"
 
 #define ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US 0U
@@ -133,6 +134,16 @@ typedef int aclshmem_team_t;
  */
 typedef uint64_t aclshmemx_team_uniqueid_t;
 
+/**
+ * @brief Local GM segment for scatter/gather operations.
+ * @details The operation defines the direction; len is bytes and reserved must be zero.
+ */
+typedef struct {
+    uint64_t addr;     ///< 64-bit address of the local GM segment.
+    uint32_t len;      ///< Segment length in bytes.
+    uint32_t reserved; ///< Must be zero.
+} aclshmemx_sge_t;
+
 /**@} */ // end of group_typedef
 
 /**
@@ -187,7 +198,8 @@ typedef uint64_t aclshmemx_team_uniqueid_t;
 #define ACLSHMEM_SDMA_WORKSPACE_SIZE (28U * 1024U)
 
 /// \def ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE
-/// \brief Minimum UB scratch size in bytes for UDMA PIPE_MTE3 WQE staging
+/// \brief Minimum UB scratch size in bytes for single-SGE UDMA PIPE_MTE3 WQE staging.
+/// Multi-SGE overloads require at least 256 bytes; see their wqe_buf/buf parameter docs.
 #define ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE 128U
 
 /// \def ACLSHMEM_RDMA_MTE_STAGING_UB_SIZE
@@ -474,6 +486,9 @@ typedef struct {
 
 #ifdef __cplusplus
 }
+
+static_assert(sizeof(aclshmemx_sge_t) == 16U, "aclshmemx_sge_t must stay 16 bytes");
+static_assert(offsetof(aclshmemx_sge_t, len) == 8U, "aclshmemx_sge_t length offset");
 
 /**
  * @brief Select FP16_SAT for RoCE Put Reduce; operands and workspace use half storage.
