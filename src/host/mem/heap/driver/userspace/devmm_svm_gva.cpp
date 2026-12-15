@@ -267,7 +267,7 @@ static void UpdateTreeNode(
     (void)DlHalApi::HalInsertIdleVaTree(node, &heap->rbtree_queue);
 }
 
-static void SeparateNodeByVa(struct DevVirtComHeap* heap, struct DevRbtreeNode* node, uint64_t va)
+static bool SeparateNodeByVa(struct DevVirtComHeap* heap, struct DevRbtreeNode* node, uint64_t va)
 {
     struct DevRbtreeNode* new_node = nullptr;
     uint64_t new_node_size;
@@ -276,7 +276,7 @@ static void SeparateNodeByVa(struct DevVirtComHeap* heap, struct DevRbtreeNode* 
     new_node = (struct DevRbtreeNode*)DlHalApi::HalAllocRbtreeNode(&heap->rbtree_queue);
     if (new_node == nullptr) {
         SHM_LOG_ERROR("Out of memory, cannot malloc new_node.");
-        return;
+        return false;
     }
 
     /* Use va as the dividing line to separate node. */
@@ -288,6 +288,7 @@ static void SeparateNodeByVa(struct DevVirtComHeap* heap, struct DevRbtreeNode* 
 
     node_size = node->data.size - new_node_size;
     UpdateTreeNode(node, heap, va, node_size, node->data.flag);
+    return true;
 }
 
 static struct DevRbtreeNode* GetNodeFromIdleVaTree(struct DevVirtComHeap* heap, size_t allocSize, uint64_t va)
@@ -311,7 +312,9 @@ static struct DevRbtreeNode* GetNodeFromIdleVaTree(struct DevVirtComHeap* heap, 
     }
 
     if (node->data.va != va) {
-        SeparateNodeByVa(heap, node, va);
+        if (!SeparateNodeByVa(heap, node, va)) {
+            return nullptr;
+        }
     }
     return node;
 }
