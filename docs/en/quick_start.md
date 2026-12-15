@@ -37,9 +37,9 @@ For details, see [code_organization](developer_guide/code_organization.md)
 
    - gcc >= 7.3.0 / g++ >= 7.3.0 (Note: The gcc and g++ versions must be consistent)
    - cmake ≥ 3.19
-   - GLIBC ≥ 2.28
+   - Glibc ≥ 2.28
    - Python >= 3.9.0
-   - bisheng (installed with the CANN toolkit, used to compile device-side AscendC kernels)
+   - bisheng (installed with the CANN toolkit, used to compile device-side Ascend C kernels)
 
 By default, the project uses `bisheng` provided by the CANN toolkit as the C/C++ compiler. You must complete the CANN toolkit installation before compilation, and then run:
 
@@ -122,13 +122,13 @@ source ${install_path}/ascend-toolkit/set_env.sh
 | --- | --- | --- | --- |
 | CANN toolkit | Compilation and running of the core library, device kernels, examples, and unit tests (UTs) | Install the CANN toolkit `.run` package | Download the toolkit installation package that matches the CPU architecture in advance |
 | CANN ops package | Runtime dependency for feature support scenarios such as CANN and SDMA | Install the ops `.run` package that matches the SoC and CANN version | Download the ops package that matches the SoC, CANN version, and CPU architecture in advance |
-| bisheng | Compilation of device-side AscendC kernels | Provided with the CANN toolkit | Run `set_env.sh` after the toolkit is installed |
+| bisheng | Compilation of device-side Ascend C kernels | Provided with the CANN toolkit | Run `set_env.sh` after the toolkit is installed |
 | Python dependencies | Build scripts, Python examples, and tests | `requirements.txt` and `requirements-examples.txt` | Prepare pip wheels in advance or use the internal PyPI source |
 | TorchNPU | Installation and running of the Python wheel; constructing NPU tensors from SHMEM memory | Install `torch-npu` according to the official matching relationship | Download the wheel that matches CANN, Python, and the CPU architecture in advance |
 | googletest v1.14.x | Unit test build with `-uttests` | Automatically pulled from GitCode by `scripts/build.sh` | Pre-place the package in `3rdparty/googletest` |
 | nlohmann/json v3.11.3 | Build dependency on the Ascend 950PR&950DT products platform | Automatically pulled from GitCode by `scripts/build.sh -soc_type Ascend950` | Pre-place the package in `3rdparty/json` |
 
-### 4.5 Installing the `Pytorch` Framework and the `TorchNPU` Plugin
+### 4.5 Installing the PyTorch Framework and the TorchNPU Plugin
 
 You must install this package to compile and run operators that use torch tensors as input and output.
 
@@ -155,7 +155,6 @@ wget https://gitcode.com/Ascend/pytorch/releases/download/v26.0.0-pytorch2.7.1/t
 # Installation command
 pip3 install torch_npu-2.7.1.post4-cp311-cp311-manylinux_2_28_aarch64.whl
 ```
-
 
 ### 4.6 Installing Python Dependencies
 
@@ -287,7 +286,7 @@ test -f "${SHMEM_HOME_PATH}/shmem/lib/libshmem.so"
 You can install from the Ascend PyPI source or build a local wheel in the repository root directory. Choose either of the two methods:
 
 > **Prerequisites**: The `cann-shmem` Python wheel supports only Python 3.10 to 3.12. First install the `torch-npu` version that matches the current CANN version, Python version, and CPU architecture as described in
-> [Installing the `Pytorch` Framework and the `TorchNPU` Plugin](#45-installing-the-pytorch-framework-and-the-torchnpu-plugin). The Ascend PyPI source currently
+> [Installing the PyTorch Framework and the TorchNPU Plugin](#45-installing-the-pytorch-framework-and-the-torchnpu-plugin). The Ascend PyPI source currently
 > does not necessarily contain `torch-npu`. If you specify only this private source in a clean environment, the following error may occur:
 > `No matching distribution found for torch-npu`.
 
@@ -348,17 +347,17 @@ Use `allgather` as an example to verify the core functions:
 
 1. Compile the code in the shmem/ directory:
 
-- Atlas A2 products/Atlas A3 products platform:
+   - Atlas A2 products/Atlas A3 products platform:
 
-```sh
-bash scripts/build.sh -examples
-```
+   ```sh
+   bash scripts/build.sh -examples
+   ```
 
-- Ascend 950PR&950DT products platform:
+   - Ascend 950PR&950DT products platform:
 
-```sh
-bash scripts/build.sh -soc_type Ascend950 -examples
-```
+   ```sh
+   bash scripts/build.sh -soc_type Ascend950 -examples
+   ```
 
 2. Run the demo in the shmem/examples/allgather directory:
 
@@ -403,10 +402,10 @@ Note: The `-examples` parameter here is optional. It only provides a [usage refe
 
 2. Set whether to enable TLS authentication. TLS authentication is enabled by default. To disable TLS authentication, use the following API:
 
-```python
-import shmem as shm
-shm.set_conf_store_tls(False, "")   # Disable TLS authentication
-```
+   ```python
+   import shmem as shm
+   shm.set_conf_store_tls(False, "")   # Disable TLS authentication
+   ```
 
    ```python
    import shmem as shm
@@ -421,6 +420,7 @@ shm.set_conf_store_tls(False, "")   # Disable TLS authentication
 ```sh
 torchrun --nproc-per-node=<n> test.py # <n> is the rank size to run. Replace it with the actual value
 ```
+
 If the log prints "test.py running success!", the demo runs successfully
 
 ## 7 `unique id` Initialization Method

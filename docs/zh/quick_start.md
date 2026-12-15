@@ -6,10 +6,10 @@
 
 ## 2 软件架构
 
-共享内存库接口主要分为 host 和 device 接口部分：
+共享内存库接口主要分为Host和Device接口部分：
 
-- host 侧接口提供初始化、内存管理、通信域管理以及同步功能。
-- device 侧接口提供内存访问、同步以及通信域管理功能。
+- Host侧接口提供初始化、内存管理、通信域管理以及同步功能。
+- Device侧接口提供内存访问、同步以及通信域管理功能。
 
 ## 3 目录结构说明
 
@@ -29,25 +29,25 @@
 
 ### 4.1 硬件要求
 
-- Atlas 系列：800I A2/A3、800T A2/A3
+- Atlas系列：800I A2/A3、800T A2/A3
 - Ascend 950PR&950DT系列产品
 - 架构兼容：aarch64、x86
 
 ### 4.2 工具链依赖
 
-   - gcc >= 7.3.0 / g++ >= 7.3.0 （注意：gcc与g++版本一致）
-   - cmake ≥ 3.19
-   - GLIBC ≥ 2.28
+   - GCC >= 7.3.0 / g++ >= 7.3.0（注意：gcc与g++版本一致）
+   - CMake ≥ 3.19
+   - Glibc ≥ 2.28
    - Python >= 3.9.0
-   - bisheng（随 CANN toolkit 安装，用于编译 Device 侧 AscendC kernel）
+   - bisheng（随CANN toolkit安装，用于编译Device侧Ascend C kernel）
 
-项目默认使用 CANN toolkit 提供的 `bisheng` 作为 C/C++ 编译器。编译前需完成 CANN toolkit 安装，并执行：
+项目默认使用CANN toolkit提供的`bisheng`作为C/C++编译器。编译前需完成CANN toolkit安装，并执行：
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
 ```
 
-如果 CANN 安装在自定义路径，请执行：
+如果CANN安装在自定义路径，请执行：
 
 ```bash
 source ${install_path}/ascend-toolkit/set_env.sh
@@ -57,34 +57,34 @@ source ${install_path}/ascend-toolkit/set_env.sh
 
 #### 4.3.1 CANN 版本说明
 
-| 驱动固件 | CANN 版本 | D2D | D2H/H2D | D2rH/rH2D | 其他依赖 |
+| 驱动固件 | CANN版本 | D2D | D2H/H2D | D2rH/rH2D | 其他依赖 |
 | --- | --- | --- | --- | --- | --- |
-| Ascend HDK 25.5.6 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (Ascend 950PR&950DT系列产品仅支持CMO)<br>UDMA（仅支持 Ascend 950PR&950DT系列产品） | MTE<br>SDMA（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品）<br>SDMA（仅支持 Atlas A3系列产品） | 在 Ascend 950PR&950DT系列产品下使能 UDMA、RDMA、SDMA 需要下载对应的toolkit和Ascend HDK包<br> 使能 SDMA 需要额外安装与toolkit版本和设备匹配的[ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
-| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA（仅支持 Atlas A2系列产品/Atlas A3系列产品） | MTE<br>SDMA（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品）<br>SDMA（仅支持 Atlas A3系列产品） | 使能 SDMA 需下载与 toolkit 版本和设备类型匹配的 [ops 包](https://www.hiascend.com/developer/download/community/result?module=cann) |
-| Ascend HDK 25.5.1 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE（仅支持 Atlas A3系列产品） | MTE（仅支持 Atlas A3系列产品） | 使能 Atlas A3系列产品 D2rH/rH2D：LingQu Computing Network [1.5.0 版本](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>升级指导：[安装指南](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
-| Ascend HDK 25.2.3 及以上<br>[HDK 资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.3.RC1 及以上<br>[CANN 资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA |  |  | |
+| Ascend HDK 25.5.6及以上<br>[HDK资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.1.0及以上<br>[CANN资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0) | MTE<br>RDMA<br>SDMA (Ascend 950PR&950DT系列产品仅支持CMO)<br>UDMA（仅支持Ascend 950PR&950DT系列产品） | MTE<br>SDMA（仅支持Atlas A3系列产品） | MTE（仅支持Atlas A3系列产品）<br>SDMA（仅支持Atlas A3系列产品） | 在Ascend 950PR&950DT系列产品下使能UDMA、RDMA、SDMA需要下载对应的toolkit和Ascend HDK包<br> 使能SDMA需要额外安装与toolkit版本和设备匹配的[ops包](https://www.hiascend.com/developer/download/community/result?module=cann) |
+| Ascend HDK 25.5.1及以上<br>[HDK资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 9.0.0及以上<br>[CANN资源](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0) | MTE<br>RDMA<br>SDMA（仅支持Atlas A2系列产品/Atlas A3系列产品） | MTE<br>SDMA（仅支持Atlas A3系列产品） | MTE（仅支持Atlas A3系列产品）<br>SDMA（仅支持Atlas A3系列产品） | 使能SDMA需下载与toolkit版本和设备类型匹配的 [ops包](https://www.hiascend.com/developer/download/community/result?module=cann) |
+| Ascend HDK 25.5.1 及以上<br>[HDK资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.5.0 及以上<br>[CANN资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA | MTE（仅支持Atlas A3系列产品） | MTE（仅支持Atlas A3系列产品） | 使能 Atlas A3系列产品D2rH/rH2D：LingQu Computing Network [1.5.0版本](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841/software)<br>升级指导：[安装指南](https://support.huawei.com/enterprise/zh/ascend-computing/lingqu-computing-network-pid-258003841) |
+| Ascend HDK 25.2.3及以上<br>[HDK资源](https://www.hiascend.com/hardware/firmware-drivers?ids=d803%2C89dda9ba9de741349efa03687a487678%2C25%2CAArch64%2Conline_Yum) | 8.3.RC1及以上<br>[CANN资源](https://www.hiascend.com/developer/download/community/result?module=cann) | MTE<br>RDMA |  |  | |
 
-SHMEM 在 Atlas A2系列产品/Atlas A3系列产品上使用 RDMA 时会调用 HCCP 接口，因此此处单独说明其对 CANN T 版本的兼容性。当前已兼容的 CANN T 版本为：`8.2.T101`、`8.3.T101`、`8.5.T101`、`9.0.T101`、`9.1.T101`、`9.2.T101`。
+SHMEM在Atlas A2系列产品/Atlas A3系列产品上使用RDMA时会调用HCCP接口，因此此处单独说明其对CANN T版本的兼容性。当前已兼容的CANN T版本为：`8.2.T101`、`8.3.T101`、`8.5.T101`、`9.0.T101`、`9.1.T101`、`9.2.T101`。
 
-#### 4.3.2 CANN 包安装
+#### 4.3.2 CANN包安装
 
-参考[快速安装 CANN](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/900/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=local)
+参考[快速安装CANN](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/900/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=local)
 
-9.1.0 之前的商发版本需要安装`toolkit`的`.run`包。从 CANN 8.5.0 版本起，`hccl`等算子已迁移至 ops 包中，上述商发版本同样需要安装对应 SoC 的 ops 包，否则运行时会报缺少`libhccl.so`等库文件的错误。
+9.1.0之前的商发版本需要安装`toolkit`的`.run`包。从CANN 8.5.0版本起，`hccl`等算子已迁移至ops包中，上述商发版本同样需要安装对应SoC的ops包，否则运行时会报缺少`libhccl.so`等库文件的错误。
 
-9.1.0 之前的社区版本需要额外安装一个`Ascend-cann-{soc_name}-ops-{cann_version}-{os_arch}.run`的`.run`安装包，需要选择cann版本，选择对应的soc、操作系统、架构的版本。（如果没有`{soc_name}-ops`的算子包，可能会提示缺少`libhccl.so`库文件）。
+9.1.0之前的社区版本需要额外安装一个`Ascend-cann-{soc_name}-ops-{cann_version}-{os_arch}.run`的`.run`安装包，需要选择CANN版本，选择对应的SoC、操作系统、架构的版本。（如果没有`{soc_name}-ops`的算子包，可能会提示缺少`libhccl.so`库文件）
 
 资源参考：[CANN 9.1.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.1.0)、[CANN 9.0.0](https://www.hiascend.com/developer/download/community/result?module=cann&cann=9.0.0)。
 
-各 SoC 对应的 ops 包文件名如下（以 CANN 9.0.0、x86_64 为例）：
+各SoC对应的ops包文件名如下（以CANN 9.0.0、x86_64为例）：
 
-| SoC 版本 | 备注 | ops 包文件名 |
+| SoC版本 | 备注 | ops包文件名 |
 |----------|------|-------------|
 | Atlas A2系列产品 | 910b | `Ascend-cann-910b-ops_9.0.0_linux-x86_64.run` |
 | Atlas A3系列产品 | A3 | `Ascend-cann-A3-ops_9.0.0_linux-x86_64.run` |
 | Ascend 950PR&950DT系列产品 | 950 | `Ascend-cann-950-ops_9.0.0_linux-x86_64.run` |
 
-安装 toolkit 包
+安装toolkit包
 
 ```sh
 chmod +x Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run
@@ -94,7 +94,7 @@ chmod +x Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run
 ./Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run --install --install-path=${install_path}
 ```
 
-安装 ops 包
+安装ops包
 
 ```sh
 chmod +x Ascend-cann-${soc_name}-ops_${cann_version}_linux-$(uname -m).run
@@ -120,17 +120,17 @@ source ${install_path}/ascend-toolkit/set_env.sh
 
 | 依赖 | 使用场景 | 获取方式 | 离线环境准备 |
 | --- | --- | --- | --- |
-| CANN toolkit | 核心库、Device kernel、examples 和 UT 编译运行 | 安装 CANN toolkit `.run` 包 | 提前下载匹配 CPU 架构的 toolkit 安装包 |
-| CANN ops 包 | 特性支持的 CANN、SDMA 等场景的运行依赖 | 安装与 SoC/CANN 版本匹配的 ops `.run` 包 | 提前下载匹配 SoC、CANN 版本和 CPU 架构的 ops 包 |
-| bisheng | Device 侧 AscendC kernel 编译 | 随 CANN toolkit 提供 | 安装 toolkit 后执行 `set_env.sh` |
-| Python 依赖 | 构建脚本、Python 示例和测试 | `requirements.txt`、`requirements-examples.txt` | 提前准备 pip wheel 或使用内部 PyPI 源 |
-| TorchNPU | Python wheel 的安装与运行；从 SHMEM 内存构造 NPU Tensor | 按官方配套关系安装 `torch-npu` | 提前下载匹配 CANN、Python 与 CPU 架构的 wheel |
-| googletest v1.14.x | `-uttests` 单元测试构建 | `scripts/build.sh` 自动从 GitCode 拉取 | 预置到 `3rdparty/googletest` |
-| nlohmann/json v3.11.3 | Ascend 950PR&950DT系列产品平台构建依赖 | `scripts/build.sh -soc_type Ascend950` 自动从 GitCode 拉取 | 预置到 `3rdparty/json` |
+| CANN toolkit | 核心库、Device kernel、examples和UT编译运行 | 安装CANN toolkit `.run`包 | 提前下载匹配CPU架构的toolkit安装包 |
+| CANN ops包 | 特性支持的CANN、SDMA等场景的运行依赖 | 安装与SoC/CANN 版本匹配的ops `.run`包 | 提前下载匹配SoC、CANN版本和CPU架构的ops包 |
+| bisheng | Device侧Ascend C kernel编译 | 随CANN toolkit提供 | 安装toolkit后执行`set_env.sh` |
+| Python依赖 | 构建脚本、Python示例和测试 | `requirements.txt`、`requirements-examples.txt` | 提前准备pip wheel或使用内部PyPI源 |
+| TorchNPU | Python wheel的安装与运行；从SHMEM内存构造NPU Tensor | 按官方配套关系安装`torch-npu` | 提前下载匹配CANN、Python与CPU架构的 wheel |
+| googletest v1.14.x | `-uttests` 单元测试构建 | `scripts/build.sh` 自动从GitCode拉取 | 预置到 `3rdparty/googletest` |
+| nlohmann/json v3.11.3 | Ascend 950PR&950DT系列产品平台构建依赖 | `scripts/build.sh -soc_type Ascend950` 自动从GitCode拉取 | 预置到 `3rdparty/json` |
 
-### 4.5 安装`Pytorch`框架和`TorchNPU`插件
+### 4.5 安装PyTorch框架和TorchNPU插件
 
-编译运行 torch 输入输出 tensor 的算子时必须安装本包。
+编译运行torch输入输出Tensor的算子时必须安装本包。
 
 以`CANN 9.0.0`为例，参考 [Ascend for PyTorch 26.0.0-昇腾社区](https://www.hiascend.com/document/detail/zh/Pytorch/2600/configandinstg/instg/docs/zh/installation_guide/installation_via_binary_package.md) 文档。
 
@@ -156,31 +156,30 @@ wget https://gitcode.com/Ascend/pytorch/releases/download/v26.0.0-pytorch2.7.1/t
 pip3 install torch_npu-2.7.1.post4-cp311-cp311-manylinux_2_28_aarch64.whl
 ```
 
+### 4.6 Python依赖安装
 
-### 4.6 Python 依赖安装
-
-> **前提条件**：本节需要用到仓库根目录下的 `requirements.txt` 和 `requirements-examples.txt` 文件，请先完成 [5.1.1 源码编译](#511-方式一源码编译) 中的代码克隆步骤。
+> **前提条件**：本节需要用到仓库根目录下的`requirements.txt`和 `requirements-examples.txt`文件，请先完成 [5.1.1源码编译](#511-方式一源码编译) 中的代码克隆步骤。
 
 ```bash
 # 基础依赖（构建期 + 运行期硬依赖）
 python3 -m pip install -r requirements.txt
 
-# 运行 Python 示例所需的额外依赖（按需安装，可独立执行）
-# requirements-examples.txt 自带与 requirements.txt 一致的 numpy 1.x 约束
-# （numpy>=1.24.4,<=1.26.4），且 pandas/matplotlib/ml_dtypes 已封顶在
-# 兼容 numpy 1.x 的版本；单独执行或按任意顺序执行，均不会把 numpy
-# 连带升级到 2.x（依赖 numpy 1.x ABI 的代码在 numpy 2.x 下行为不可预期）。
+# 运行Python示例所需的额外依赖（按需安装，可独立执行）
+# requirements-examples.txt自带与requirements.txt一致的numpy 1.x约束
+# （numpy>=1.24.4,<=1.26.4），且pandas/matplotlib/ml_dtypes已封顶在
+# 兼容numpy 1.x的版本；单独执行或按任意顺序执行，均不会把numpy
+# 连带升级到2.x（依赖numpy 1.x ABI的代码在numpy 2.x下行为不可预期）。
 python3 -m pip install -r requirements-examples.txt
 ```
 
 ### 4.7 第三方源码依赖
 
-`scripts/build.sh` 会按构建选项自动准备部分第三方源码依赖：
+`scripts/build.sh`会按构建选项自动准备部分第三方源码依赖：
 
-- `googletest v1.14.x`：执行 `bash scripts/build.sh -uttests` 时自动拉取并安装到 `3rdparty/googletest`，用于 gtest/gmock 单元测试。
-- `nlohmann/json v3.11.3`：执行 `bash scripts/build.sh -soc_type Ascend950` 时自动拉取到 `3rdparty/json`，用于 Ascend 950PR&950DT系列产品平台相关构建依赖（如 UDMA/RDMA 等路径）。
+- `googletest v1.14.x`：执行 `bash scripts/build.sh -uttests`时自动拉取并安装到`3rdparty/googletest`，用于gtest/gmock单元测试。
+- `nlohmann/json v3.11.3`：执行`bash scripts/build.sh -soc_type Ascend950`时自动拉取到`3rdparty/json`，用于Ascend 950PR&950DT系列产品平台相关构建依赖（如UDMA/RDMA等路径）。
 
-如果构建环境无法访问 GitCode，可提前在联网环境准备依赖目录，并拷贝到仓库根目录的 `3rdparty/` 下：
+如果构建环境无法访问GitCode，可提前在联网环境准备依赖目录，并拷贝到仓库根目录的 `3rdparty/`下：
 
 ```text
 3rdparty/
@@ -191,28 +190,28 @@ python3 -m pip install -r requirements-examples.txt
 ### 4.8 可选依赖
 
 - MPI：OpenMPI 4.0+（分布式通信场景）
-- PyTorch：1.12+（Python 示例运行）
+- PyTorch：1.12+（Python示例运行）
 - HNS_1825网卡: 30.5.1.36以上版本的网卡驱动和固件不支持shmem v1.7.0及以下版本（RDMA场景）
 
 ### 4.9 Docker 容器环境
 
 用户可以根据具体芯片类型，操作系统在[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub)拉取已配置好CANN环境的容器进行项目开发。Docker使用方法可以参考昇腾CANN镜像仓库内[快速开始](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)章节
 
-本仓当前不维护独立 Dockerfile。建议使用昇腾官方 CANN 容器镜像作为基础环境，再按本文档完成源码拉取、第三方依赖准备、编译和运行。容器内运行 UT 或 examples 仍需宿主机提供可用 NPU、驱动、设备挂载和 CANN 运行时。
+本仓当前不维护独立Dockerfile。建议使用昇腾官方CANN容器镜像作为基础环境，再按本文档完成源码拉取、第三方依赖准备、编译和运行。容器内运行UT或examples仍需宿主机提供可用NPU、驱动、设备挂载和CANN运行时。
 
 ## 5 快速上手
 
 ### 5.1 安装方式
 
-本节适用于 Atlas A2系列产品/Atlas A3系列产品和 Ascend 950PR&950DT系列产品。安装前请完成[环境准备](#4-环境准备)，加载 CANN 环境变量，并通过 `npu-smi info` 确认设备可见。
+本节适用于Atlas A2系列产品/Atlas A3系列产品和Ascend 950PR&950DT系列产品。安装前请完成[环境准备](#4-环境准备)，加载CANN环境变量，并通过`npu-smi info` 确认设备可见。
 
 根据使用场景选择一种安装方式：
 
 | 使用场景 | 安装方式 | 产物或安装位置 |
 | --- | --- | --- |
-| 从源码开发 C/C++ 算子 | 源码编译 | 仓库的 `install/` 目录 |
-| 部署 C/C++ 动态库 | 二进制 run 包 | `/usr/local/Ascend/shmem`、`$HOME/Ascend/shmem` 或自定义路径 |
-| 使用 Python 接口 | pip 或本地 Python wheel | 当前 Python 环境的 `site-packages` |
+| 从源码开发C/C++算子 | 源码编译 | 仓库的`install/`目录 |
+| 部署C/C++动态库 | 二进制run包 | `/usr/local/Ascend/shmem`、`$HOME/Ascend/shmem`或自定义路径 |
+| 使用Python接口 | pip或本地Python wheel | 当前Python环境的 `site-packages` |
 
 #### 5.1.1 方式一：源码编译
 
@@ -234,7 +233,7 @@ source install/set_env.sh
 test -f install/shmem/lib/libshmem.so
 ```
 
-默认构建不包含 xDMA 能力。RDMA 等通信能力的构建参数及参数依赖参见[编译与构建](installation/build.md)。
+默认构建不包含xDMA能力。RDMA等通信能力的构建参数及参数依赖参见[编译与构建](installation/build.md)。
 
 #### 5.1.2 方式二：二进制包安装
 
@@ -243,12 +242,12 @@ test -f install/shmem/lib/libshmem.so
 - Atlas A2系列产品/Atlas A3系列产品平台：`bash scripts/build.sh -package`
 - Ascend 950PR&950DT系列产品平台：`bash scripts/build.sh -soc_type Ascend950 -package`
 
-构建产物位于 `package/$(uname -m)/`：
+构建产物位于`package/$(uname -m)/`：
 
-- `SHMEM_{version}_linux-{arch}.run`：C/C++ 库安装包。
-- `cann_shmem-*.whl`：同时包含 910 和 950 后端的 Python wheel。
+- `SHMEM_{version}_linux-{arch}.run`：C/C++库安装包。
+- `cann_shmem-*.whl`：同时包含910和950后端的Python wheel。
 
-其中，`{version}` 表示软件版本号，`{arch}` 表示 CPU 架构。
+其中，`{version}`表示软件版本号，`{arch}`表示CPU架构。
 
 ```bash
 chmod +x package/$(uname -m)/SHMEM_*.run
@@ -262,20 +261,20 @@ package/$(uname -m)/SHMEM_*.run --install          # 直接安装
 package/$(uname -m)/SHMEM_*.run --install-path=/opt/ascend
 ```
 
-run 包安装前会检查 CANN 环境变量，并确认当前用户与 CANN 安装目录的所有者一致。`--install-path` 必须使用绝对路径，示例会安装到 `/opt/ascend/shmem`。
+run包安装前会检查CANN环境变量，并确认当前用户与CANN安装目录的所有者一致。`--install-path`必须使用绝对路径，示例会安装到`/opt/ascend/shmem`。
 
-`--check` 会输出芯片和设备数量、HDK/CANN 版本、MTE/SDMA/UDMA/RDMA 支持情况及包产物状态。检查项出现 `WARN` 时请根据最终汇总处理；当前命令退出成功不代表所有可选通信能力均满足要求。详细检查项参见 [shmem-config 命令参考](user_guide/tools/shmem_config.md)。
+`--check`会输出芯片和设备数量、HDK/CANN版本、MTE/SDMA/UDMA/RDMA支持情况及包产物状态。检查项出现`WARN`时请根据最终汇总处理；当前命令退出成功不代表所有可选通信能力均满足要求。详细检查项参见[shmem-config 命令参考](user_guide/tools/shmem_config.md)。
 
-终端输出 `SHMEM {version} install success, InstallPath: {install_dir}` 后，根据执行用户加载环境变量：
+终端输出`SHMEM {version} install success, InstallPath: {install_dir}`后，根据执行用户加载环境变量：
 
 ```bash
-# root 用户默认路径
+# root用户默认路径
 source /usr/local/Ascend/shmem/latest/set_env.sh
 
-# 非 root 用户默认路径
+# 非 root用户默认路径
 source "${HOME}/Ascend/shmem/latest/set_env.sh"
 
-# 自定义路径 /opt/ascend
+# 自定义路径/opt/ascend
 source /opt/ascend/shmem/latest/set_env.sh
 
 # 确认安装结果
@@ -284,36 +283,33 @@ test -f "${SHMEM_HOME_PATH}/shmem/lib/libshmem.so"
 
 #### 5.1.3 方式三：pip 安装
 
-可以从昇腾 PyPI 源安装，也可以在仓库根目录构建本地 wheel，两种方式任选其一：
+可以从昇腾PyPI源安装，也可以在仓库根目录构建本地wheel，两种方式任选其一：
 
-> **前置依赖**：`cann-shmem` Python wheel 仅支持 Python 3.10～3.12。先按[安装 Pytorch 框架和 TorchNPU 插件](#45-安装pytorch框架和torchnpu插件)
-> 安装与当前 CANN、Python 和 CPU 架构匹配的 `torch-npu`。昇腾 PyPI 源当前
-> 不一定包含 `torch-npu`；仅指定该私有源在干净环境中可能出现
+> **前置依赖**：`cann-shmem`Python wheel仅支持Python 3.10～3.12。先按[安装PyTorch框架和TorchNPU插件](#45-安装pytorch框架和torchnpu插件)
+> 安装与当前CANN、Python和CPU架构匹配的`torch-npu`。昇腾PyPI源当前
+> 不一定包含`torch-npu`；仅指定该私有源在干净环境中可能出现
 > `No matching distribution found for torch-npu`。
 
 ```bash
-# 推荐：配套的 torch-npu 已经安装后，从昇腾 PyPI 源安装 cann-shmem
+# 推荐：配套的torch-npu已经安装后，从昇腾PyPI源安装cann-shmem
 python3 -m pip install cann-shmem \
   --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/
 
-# 便捷方式：私有源缺少依赖时允许 pip 查询公共 PyPI
+# 便捷方式：私有源缺少依赖时允许pip查询公共PyPI
 python3 -m pip install cann-shmem \
   --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/ \
   --extra-index-url https://pypi.org/simple/
 
-# 或构建并安装本地 wheel
+# 或构建并安装本地wheel
 bash scripts/build.sh -python_extension
 python3 -m pip install --no-deps --force-reinstall dist/cann_shmem-*.whl
 ```
 
-本地 wheel 安装命令中的 `--no-deps` 会跳过依赖安装，只重新安装 SHMEM，避免替换已配套安装的
-PyTorch 和 TorchNPU。执行前须先按上述前置依赖准备好这两个包。
+本地wheel安装命令中的`--no-deps`会跳过依赖安装，只重新安装SHMEM，避免替换已配套安装的PyTorch和TorchNPU。执行前须先按上述前置依赖准备好这两个包。
 
-`--extra-index-url` 会让 pip 合并两个源中的全部候选版本，并不保证同名包优先从
-`--index-url` 下载。为避免依赖混淆以及自动选择到不匹配 CANN 的最新版 TorchNPU，生产环境
-建议先按 TorchNPU 官方文档安装配套的 `torch-npu`，再只使用昇腾私有源安装 `cann-shmem`。
+`--extra-index-url`会让pip合并两个源中的全部候选版本，并不保证同名包优先从`--index-url`下载。为避免依赖混淆以及自动选择到不匹配CANN的最新版 TorchNPU，生产环境建议先按TorchNPU官方文档安装配套的`torch-npu`，再只使用昇腾私有源安装 `cann-shmem`。
 
-Python wheel 同时包含 Atlas A2系列产品/Atlas A3系列产品的 910 后端和 Ascend 950PR&950DT系列产品的 950 后端，运行时自动选择。安装后执行：
+Python wheel同时包含Atlas A2系列产品/Atlas A3系列产品的910后端和Ascend 950PR&950DT系列产品的950后端，运行时自动选择。安装后执行：
 
 ```bash
 shmem-config --version
@@ -323,21 +319,21 @@ shmem-config --diagnose
 
 通过标准如下：
 
-- `--diagnose` 中 `native_load.ok` 为 `true`，且 `degraded` 为 `false`。
-- Atlas A2系列产品/Atlas A3系列产品的 `--backend` 输出 `910`，Ascend 950PR&950DT系列产品输出 `950`。
-- `--diagnose` 输出有效 JSON，`backend_artifacts.complete` 为 `true`，`multi_so_conflict.detected` 为 `false`。
+- `--diagnose`中`native_load.ok`为`true`，且`degraded`为`false`。
+- Atlas A2系列产品/Atlas A3系列产品的`--backend`输出`910`，Ascend 950PR&950DT系列产品输出`950`。
+- `--diagnose`输出有效JSON，`backend_artifacts.complete`为`true`，`multi_so_conflict.detected`为`false`。
 
-从源码构建 wheel 后，还可以执行完整冒烟脚本：
+从源码构建wheel后，还可以执行完整冒烟脚本：
 
 ```bash
 bash tests/package_smoke/run_install_smoke.sh dist/cann_shmem-*.whl
 ```
 
-`import shmem` 会选择后端目录，并检查该目录及 `libshmem.so` 是否存在。需要完整的硬件、网络和包环境预检时，请显式运行 `shmem-config --check`。其他参数详见 [shmem-config 命令参考](user_guide/tools/shmem_config.md)。
+`import shmem`会选择后端目录，并检查该目录及`libshmem.so`是否存在。需要完整的硬件、网络和包环境预检时，请显式运行`shmem-config --check`。其他参数详见[shmem-config 命令参考](user_guide/tools/shmem_config.md)。
 
 #### 5.1.4 通用配置（可选）
 
-SHMEM 默认开启 TLS 通信加密，适用于上述三种安装方式。如果需要关闭，需在初始化前主动调用接口：
+SHMEM默认开启TLS通信加密，适用于上述三种安装方式。如果需要关闭，需在初始化前主动调用接口：
 
 ```c
 int32_t ret = aclshmemx_set_conf_store_tls(false, NULL, 0);
@@ -347,7 +343,7 @@ int32_t ret = aclshmemx_set_conf_store_tls(false, NULL, 0);
 
 ### 5.2 样例执行
 
-以 `allgather` 为例，验证核心功能：
+以`allgather`为例，验证核心功能：
 
 1.在shmem/目录编译:
 
@@ -382,7 +378,7 @@ bash run.sh -pes 2 -type int32_t
 
 ### 5.3 debug 模式使用
 
-在源码 shmem/ 目录编译:
+在源码shmem/目录编译:
 
 - Atlas A2系列产品/Atlas A3系列产品平台:
 
@@ -396,20 +392,20 @@ bash run.sh -pes 2 -type int32_t
    bash scripts/build.sh -soc_type Ascend950 -examples -debug
    ```
 
-注意：此处 `-examples` 参数非必选项，仅提供[使用参考](troubleshooting/common_issues.md#shmem-常见问题)。
+注意：此处`-examples`参数非必选项，仅提供[使用参考](troubleshooting/common_issues.md#shmem-常见问题)。
 
-## 6 Python 侧 test 用例
+## 6 Python侧test用例
 
-[Python 接口 API 列表](api/python.md)
+[Python接口API列表](api/python.md)
 
-1. 按照[安装方式](#51-安装方式)中的“方式三：pip 安装”构建或安装 Python wheel，并完成后端和安装完整性检查。
+1. 按照[安装方式](#51-安装方式)中的“方式三：pip安装”构建或安装Python wheel，并完成后端和安装完整性检查。
 
-2. 设置是否开启 TLS 认证，默认开启，若关闭 TLS 认证，请使用如下接口
+2. 设置是否开启TLS认证，默认开启，若关闭TLS认证，请使用如下接口
 
-```python
-import shmem as shm
-shm.set_conf_store_tls(False, "")   # 关闭TLS认证
-```
+   ```python
+   import shmem as shm
+   shm.set_conf_store_tls(False, "")   # 关闭TLS认证
+   ```
 
    ```python
    import shmem as shm
@@ -419,14 +415,15 @@ shm.set_conf_store_tls(False, "")   # 关闭TLS认证
 
 3. 使用torchrun运行测试demo
 
-`test.py` 为用户自行编写的测试脚本，可参考仓库中 `examples/python_extension/test/` 目录下的已有测试文件（如 `core/test_init_final.py`）进行编写。
+`test.py`为用户自行编写的测试脚本，可参考仓库中`examples/python_extension/test/`目录下的已有测试文件（如`core/test_init_final.py`）进行编写。
 
 ```sh
-torchrun --nproc-per-node=<n> test.py # <n> 为想运行的 ranksize，替换为实际数值
+torchrun --nproc-per-node=<n> test.py # <n> 为想运行的ranksize，替换为实际数值
 ```
+
 看到日志中打印出"test.py running success!"即为demo运行成功
 
-## 7 `unique id` 初始化方式
+## 7 unique id初始化方式
 
 注：使用unique id的接口初始化，可以手动配置环境变量SHMEM_UID_SESSION_ID或者SHMEM_UID_SOCK_IFNAME，同时配置时只读SHMEM_UID_SESSION_ID，都不配置时默认自动搜索可用网口。SHMEM_UID_SESSION_ID支持IPv4地址、IPv6地址和主机名。
 SHMEM_UID_SESSION_ID配置示例：
@@ -448,20 +445,20 @@ SHMEM_UID_SOCK_IFNAME=eth0          自动探测可用协议（优先ipv4）
 
 不配置时默认自动搜索可用网口(IPv4/IPv6均可)，搜索优先级：非虚拟网口(排除lo/docker/veth/br-/virbr/tun/tap) >> 虚拟网口。
 
-- python初始化例子
+- Python初始化例子
 
 ```python
 import shmem as ash
 
-# xxx
+# ...
 
 uid = ash.aclshmem_get_unique_id()
 ret = ash.aclshmem_init_using_unique_id(rank, world_size, mem_size, uid)
 
-# xxx
+# ...
 ```
 
-准备以上启动代码`init.py`后，使用`torchrun --nproc-per-node 8 init.py`，其中进程数 8 根据实际需要改动，更详细的例子，请参考`unique_id_test.py`文件。
+准备以上启动代码`init.py`后，使用`torchrun --nproc-per-node 8 init.py`，其中进程数8根据实际需要改动，更详细的例子，请参考`unique_id_test.py`文件。
 
 - c++ 初始化例子
 
@@ -479,7 +476,7 @@ ret = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attributes);
 
 - **算子泛化性测试：** 针对通算融合算子样例，支持动态生成测试数据与精度校验
 
-测试和样例分为编译阶段与运行阶段：编译阶段需要 CANN toolkit、`bisheng` 和对应第三方依赖；运行阶段的 `scripts/run.sh`、`scripts/run_examples.sh` 需要可用 NPU、驱动、CANN 运行时和正确的 rank/NPU 参数。无 NPU 的普通容器环境可用于依赖检查和编译验证，不能完整验证 UT 或 examples 的运行时行为。
+测试和样例分为编译阶段与运行阶段：编译阶段需要CANN toolkit、`bisheng` 和对应第三方依赖；运行阶段的`scripts/run.sh`、`scripts/run_examples.sh` 需要可用NPU、驱动、CANN运行时和正确的rank/NPU参数。无NPU的普通容器环境可用于依赖检查和编译验证，不能完整验证UT或examples的运行时行为。
 
 ### 8.1 运行单元测试
 
@@ -492,7 +489,7 @@ bash scripts/build.sh -soc_type Ascend950 -uttests
 bash scripts/run.sh
 ```
 
-run.sh 脚本提供 `-ranks`、`-test_filter` 等参数自定义执行用例的卡数、`gtest_filter` 等，例如：
+run.sh脚本提供`-ranks`、`-test_filter`等参数自定义执行用例的卡数、`gtest_filter` 等，例如：
 
 ```bash
 # 8卡，运行所有*Init*用例
@@ -513,17 +510,17 @@ bash scripts/run_examples.sh
 
 ### 8.3 样例单独执行
 
-可查看 examples 目录下对应的样例目录下的 README.md
+可查看examples目录下对应的样例目录下的README.md
 
-### 8.4 运行 Python 测试用例
+### 8.4 运行Python测试用例
 
-先按 [pip 安装](#513-方式三pip-安装)中的前置依赖说明安装配套的 PyTorch 和 TorchNPU。
-以下命令使用 `--no-deps` 保留已安装的依赖。
+先按[pip安装](#513-方式三pip-安装)中的前置依赖说明安装配套的PyTorch和TorchNPU。
+以下命令使用`--no-deps`保留已安装的依赖。
 
 ```bash
-# 构建同时包含 910 和 950 后端的 Python wheel
+# 构建同时包含910和950后端的Python wheel
 bash scripts/build.sh -python_extension
-# 安装构建脚本生成的 wheel 包
+# 安装构建脚本生成的wheel包
 python3 -m pip install --no-deps --force-reinstall dist/cann_shmem-*.whl
 # 确认运行环境选择了正确后端
 shmem-config --backend
@@ -531,22 +528,22 @@ shmem-config --diagnose
 ```
 
 ```bash
-# 2卡运行 Python 测试
+# 2卡运行Python测试
 torchrun --nproc-per-node=2 examples/python_extension/test/init_test.py
 ```
 
 ### 8.5 自定义测试
 
-基于 `tests/` 目录的 gtest 框架，新增测试用例需遵循：
+基于`tests/`目录的gtest框架，新增测试用例需遵循：
 
 - 测试文件命名：`{module}_test.cc`
 - 测试用例命名：`{FunctionName}_{Scenario}_Test`
 
 ## 9 配置与调优（可选，进阶使用）
 
-**1. 关闭 TLS 加密（提升通信性能）**
+**1. 关闭TLS加密（提升通信性能）**
 
-默认开启 TLS 加密，若为内网可信环境，可关闭以提升通信速度：
+默认开启TLS加密，若为内网可信环境，可关闭以提升通信速度：
 
 ```c
 int32_t ret = aclshmemx_set_conf_store_tls(false, NULL, 0);
@@ -559,7 +556,7 @@ shm.set_conf_store_tls(False, "")
 
 **2. 调整共享内存大小**
 
-初始化时指定共享内存池大小（默认 16GB），适配大内存场景：
+初始化时指定共享内存池大小（默认16GB），适配大内存场景：
 
 ```c
 aclshmemx_init_attr_t attr;
@@ -569,6 +566,6 @@ aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr);
 
 **3. 性能调优建议**
 
-- 优先使用 Device 侧接口（减少 Host-Device 交互）；
-- 通信域分组时，按物理机节点划分，减少跨节点通信；
-- 大批次数据传输时，开启 RDMA 协议（编译时加 `-DSHMEM_RDMA=ON`）。
+- 优先使用Device侧接口（减少Host-Device交互）。
+- 通信域分组时，按物理机节点划分，减少跨节点通信。
+- 大批次数据传输时，开启RDMA协议（编译时加`-DSHMEM_RDMA=ON`）。
