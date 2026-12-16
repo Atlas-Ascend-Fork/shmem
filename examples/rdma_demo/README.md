@@ -100,16 +100,16 @@ bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -e
     bash run.sh
     ```
 
-    跨机四卡示例：机器 A、B 各使用本机 NPU 0、1。假设机器 A 的 IP 为 `192.168.1.10`，在机器 A 执行：
+    跨机四卡示例：机器 A、B 各使用本机 NPU 0、1。每个 PE 提供 1024 个 `int32_t` 元素（4096 字节），完成一次 AllGather 后，每个 PE 收集到 16384 字节。假设机器 A 的 IP 为 `192.168.1.10`，在机器 A 执行：
 
     ```bash
-    bash run.sh -pes 4 -fpe 0 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899
+    bash run.sh -pes 4 -fpe 0 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899 -data_size 1024
     ```
 
     在机器 B 执行：
 
     ```bash
-    bash run.sh -pes 4 -fpe 2 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899
+    bash run.sh -pes 4 -fpe 2 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899 -data_size 1024
     ```
 
 #### msprof 采集
@@ -120,7 +120,7 @@ bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -e
 bash run.sh -tool msprof -n 100
 ```
 
-跨机采集时，各机器需使用相同的 `-pes`、`-ipport` 和 `-n`，且 `-ipport` 指向 PE 0 所在机器。
+跨机采集时，各机器需使用相同的 `-pes`、`-ipport`、`-n` 和 `-data_size`，且 `-ipport` 指向 PE 0 所在机器。
 
 使用 Python 3 提取本次采集所有 PE 的算子调用次数、总时间和平均时间：
 
@@ -142,6 +142,7 @@ python3 ../utils/extract_totaltime.py \
 | `-ipport` | 随机本机端口 | SHMEM 初始化地址；跨机运行时指向 PE 0 所在机器 |
 | `-tool` | `none` | 见 msprof 采集说明 |
 | `-n` | `1` | AllGather kernel 执行次数，必须为正整数 |
+| `-data_size` | `16` | 每个 PE 在一次 AllGather 中提供的 `int32_t` 元素数，必须为正整数，且所有 PE 的取值须相同 |
 
     > 注：Ascend 950PR系列产品平台需设置 `IBV_EXTEND_DRIVERS` 环境变量，参见[环境变量说明](#ibv_extend_drivers-环境变量)。
 
@@ -186,7 +187,7 @@ python3 ../utils/extract_totaltime.py \
 #### 命令行参数说明
 
 ```bash
-./rdma_demo <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu>
+./rdma_demo <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu> [-n N] [-data_size INT32_COUNT]
 ```
 
 - n_pes: 全局PE数量。
@@ -195,3 +196,5 @@ python3 ../utils/extract_totaltime.py \
 - g_npus: 当前机器上启动的NPU卡的数量。
 - f_pe: 当前机器上使用的第一个PE号。
 - f_npu: 当前机器执行本样例使用的第一张NPU卡的卡号。
+
+每个 PE 的 AllGather 缓冲区需要 `n_pes × data_size × sizeof(int32_t)` 字节，须能放入本示例每个 PE 的 1 GiB 对称堆中。

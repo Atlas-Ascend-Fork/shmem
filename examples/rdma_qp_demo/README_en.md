@@ -19,7 +19,7 @@ For the RDMA NIC, driver, Ascend 950PR products CANN version, and `IBV_EXTEND_DR
 
 - This sample supports the XSCALE and HNS_1825 RDMA backends on the Ascend 950PR products platform.
 - All PEs must be configured with the same QP count, in the range of `[1, 56]`.
-- Each QP processes a fixed 512 KiB of data. The aggregate mode divides the slice into eight chunks of equal size and uses a 1088B UB workspace.
+- Each QP processes 512 KiB of data by default. The aggregate mode divides the slice into eight chunks of equal size and uses a 1088B UB workspace.
 
 ## Sample Implementation
 
@@ -33,7 +33,7 @@ This sample shows multiple QPs concurrently performing regular and aggregated RD
 
 (3) Each PE allocates a segment of SHMEM symmetric memory. The first half is used as the local source buffer, and the second half is used as the local destination buffer. Test data containing PE IDs and element positions is prepared.
 
-(4) The Host starts the same number of AIVs as the QP count. Each AIV uses one QP and processes non-overlapping data slices; each QP processes a fixed 512 KiB.
+(4) The Host starts the same number of AIVs as the QP count. Each AIV uses one QP and processes non-overlapping data slices.
 
 (5) After the kernel is executed, the destination buffer is copied back to the Host for byte-by-byte verification. The Put result should come from the previous PE in the ring topology, and the Get result should come from the next PE.
 
@@ -41,7 +41,7 @@ This sample shows multiple QPs concurrently performing regular and aggregated RD
 
 ### Kernel Implementation
 
-(1) Each AIV uses its own task block ID as the QP ID and locates the 512 KiB data slice it is responsible for based on the ID:
+(1) Each AIV uses its own task block ID as the QP ID and locates the data slice it is responsible for based on the ID:
 
 ```text
 block 0 -> QP 0
@@ -72,12 +72,12 @@ bash examples/rdma_qp_demo/run.sh
 Specify the first NPU and the QP count. Both backends run the four modes by default:
 
 ```bash
-bash examples/rdma_qp_demo/run.sh -fnpu 0 -qp 4
+bash examples/rdma_qp_demo/run.sh -fnpu 0 -qp 4 -data_size 1024
 ```
 
 To debug a single mode, additionally specify the mode, for example, `-op put`.
 
-In multi-server running, the `-pes`, `-qp`, and `-ipport` values of all servers must be the same, and `-ipport` points to the server where PE 0 resides. The script sets the same `SHMEM_UID_SESSION_ID` accordingly. Assume that two servers each use two NPUs and the IP address of server A is `192.168.1.10`. Run the following commands on the two servers respectively:
+In multi-server running, the `-pes`, `-qp`, `-data_size`, and `-ipport` values of all servers must be the same, and `-ipport` points to the server where PE 0 resides. The script sets the same `SHMEM_UID_SESSION_ID` accordingly. Assume that two servers each use two NPUs and the IP address of server A is `192.168.1.10`. Run the following commands on the two servers respectively:
 
 ```bash
 # Server A: start PE 0~1, using local NPUs 0~1
@@ -130,6 +130,7 @@ The rows of each card also contain `Min Time` and `Max Time` of a single kernel.
 | `-gnpus` | `2` | Number of NPU/PE processes started on the current server |
 | `-fnpu` | `0` | First logical NPU ID used on the current server |
 | `-qp` | `2` | QP count for each peer PE, range 1 to 56 |
+| `-data_size` | `131072 × QP count` | Number of `int32_t` elements per PE per transfer, from 1 to 134217728 (512 MiB maximum). Total bytes must be divisible by the QP count for `put` and `get`, and by `8 × QP count` for aggregate modes and `all`. |
 | `-op` | `all` | `put`, `get`, `aggregate_put`, `aggregate_get`, or `all` |
 | `-ipport` | Dynamic local port | SHMEM initialization address |
 | `-tool` | `none` | `msprof` enables profiling, `none` runs directly |

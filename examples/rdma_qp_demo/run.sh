@@ -22,13 +22,14 @@ FNPU=0
 QP=2
 OP=all
 N=1
+DATA_SIZE=""
 TOOL=none
 IPPORT="${IPPORT:-tcp://127.0.0.1:$((27010 + RANDOM % 900))}"
 
 usage() {
     echo "Usage: $0 [-pes N] [-fpe ID] [-gnpus N] [-fnpu ID] [-qp N]" >&2
     echo "          [-op put|get|aggregate_put|aggregate_get|all] [-ipport tcp://IP:PORT]" >&2
-    echo "          [-tool none|msprof] [-n N]" >&2
+    echo "          [-tool none|msprof] [-n N] [-data_size INT32_COUNT]" >&2
     exit 2
 }
 
@@ -42,6 +43,7 @@ while [[ $# -gt 0 ]]; do
         -qp) QP="$2"; shift 2 ;;
         -op) OP="$2"; shift 2 ;;
         -n) N="$2"; shift 2 ;;
+        -data_size) [[ -n "$2" ]] || usage; DATA_SIZE="$2"; shift 2 ;;
         -tool) TOOL="$2"; shift 2 ;;
         -ipport) IPPORT="$2"; shift 2 ;;
         *) usage ;;
@@ -108,6 +110,9 @@ for ((local_rank = 0; local_rank < GNPUS; ++local_rank)); do
     pe=$((FPE + local_rank))
     app=("${BIN}" -pe "${pe}" -pes "${PES}" -gnpus "${GNPUS}" -fpe "${FPE}" -fnpu "${FNPU}"
         -qp "${QP}" -op "${OP}" -ipport "${IPPORT}" -n "${N}")
+    if [[ -n "${DATA_SIZE}" ]]; then
+        app+=(-data_size "${DATA_SIZE}")
+    fi
     if [[ "${TOOL}" == "msprof" ]]; then
         wrapper="${wrapper_dir}/pe_${pe}.sh"
         {

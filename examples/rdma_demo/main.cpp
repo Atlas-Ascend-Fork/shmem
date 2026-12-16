@@ -13,7 +13,6 @@
 #include <limits>
 #include <string>
 #include <vector>
-#include <algorithm>
 
 #include "acl/acl.h"
 #include "shmem.h"
@@ -29,7 +28,7 @@ extern void allgather_demo(uint32_t block_dim, void* stream, uint8_t* gva, int m
 
 aclshmemx_uniqueid_t default_flag_uid;
 
-int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size, int iterations)
+int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size, int iterations, int data_size)
 {
     // 初始化ACL和ACLSHMEM
     int32_t device_id = pe_id - f_pe + f_npu;
@@ -84,7 +83,9 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size,
         return status;
     }
 
-    uint8_t* ptr = static_cast<uint8_t*>(aclshmem_malloc(1024));
+    const size_t message_bytes = data_size * sizeof(int32_t);
+    const size_t input_size = n_pes * message_bytes;
+    uint8_t* ptr = static_cast<uint8_t*>(aclshmem_malloc(input_size));
     if (ptr == nullptr) {
         std::cerr << "aclshmem_malloc failed" << std::endl;
         (void)aclshmem_finalize();
@@ -95,19 +96,17 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size,
     }
 
     // 初始化数据
-    uint32_t trans_size = 16;
-    std::vector<int32_t> input(trans_size, 0);
-    for (int i = 0; i < trans_size; i++) {
-        input[i] = (pe_id + num10);
+    std::vector<int32_t> input(data_size, 0);
+    for (int i = 0; i < data_size; i++) {
+        input[i] = pe_id + num10;
     }
 
     status |= aclrtMemcpy(
-        ptr + aclshmem_my_pe() * trans_size * sizeof(int32_t), trans_size * sizeof(int32_t), input.data(),
-        trans_size * sizeof(int32_t), ACL_MEMCPY_HOST_TO_DEVICE);
+        ptr + aclshmem_my_pe() * message_bytes, message_bytes, input.data(), message_bytes, ACL_MEMCPY_HOST_TO_DEVICE);
 
     // AllGather
     for (int iteration = 0; iteration < iterations; ++iteration) {
-        allgather_demo(1, stream, (uint8_t*)ptr, trans_size * sizeof(int32_t));
+        allgather_demo(1, stream, ptr, static_cast<int>(message_bytes));
     }
     status |= aclrtSynchronizeStream(stream);
     // The stream synchronization is the host safe point for reporting a device trap.
@@ -118,29 +117,29 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size,
     status |= report_status;
 
     // 结果校验打印
-    int32_t* y_host;
-    size_t input_size = n_pes * trans_size * sizeof(int32_t);
+    int32_t* y_host = nullptr;
     status |= aclrtMallocHost(reinterpret_cast<void**>(&y_host), input_size);
-    status |= aclrtMemcpy(y_host, input_size, ptr, input_size, ACL_MEMCPY_DEVICE_TO_HOST);
+    if (status == ACL_SUCCESS) {
+        status = aclrtMemcpy(y_host, input_size, ptr, input_size, ACL_MEMCPY_DEVICE_TO_HOST);
+    }
 
-    const int block_size = 16;
-    for (int i = 0; i < n_pes; i++) {
-        for (int j = 0; j < block_size; j++) {
-            if (y_host[trans_size * i + trans_size / block_size * j] != num10 + i) {
-                std::cout << y_host[trans_size * i + trans_size / block_size * j] << " != " << num10 + i << std::endl;
-                status |= aclrtFreeHost(y_host);
-                aclshmem_free(ptr);
-                status |= aclshmem_finalize();
-                status |= aclrtDestroyStream(stream);
-                status |= aclrtResetDevice(device_id);
-                status |= aclFinalize();
-                return -1;
+    for (int i = 0; status == ACL_SUCCESS && i < n_pes; i++) {
+        for (int j = 0; j < data_size; j++) {
+            const int32_t actual = y_host[data_size * i + j];
+            if (actual != num10 + i) {
+                std::cerr << actual << " != " << num10 + i << " for PE " << i << " at index " << j << std::endl;
+                status = ACLSHMEM_INNER_ERROR;
+                break;
             }
         }
     }
-    std::cout << "check transport result success, relative pe=" << pe_id << std::endl;
+    if (status == ACL_SUCCESS) {
+        std::cout << "check transport result success, relative pe=" << pe_id << std::endl;
+    }
     // 去初始化
-    status |= aclrtFreeHost(y_host);
+    if (y_host != nullptr) {
+        status |= aclrtFreeHost(y_host);
+    }
     aclshmem_free(ptr);
     status |= aclshmem_finalize();
     status |= aclrtDestroyStream(stream);
@@ -151,8 +150,9 @@ int test_aclshmem_team_all_gather(int pe_id, int n_pes, uint64_t local_mem_size,
 
 int main(int argc, char* argv[])
 {
-    if (argc != 7 && argc != 9) {
-        std::cerr << "Usage: " << argv[0] << " PES PE IPPORT GNPUS FPE FNPU [-n N]" << std::endl;
+    if (argc < 7 || (argc - 7) % 2 != 0) {
+        std::cerr << "Usage: " << argv[0] << " PES PE IPPORT GNPUS FPE FNPU [-n N] [-data_size INT32_COUNT]"
+                  << std::endl;
         return 1;
     }
     int argIdx = 1;
@@ -169,18 +169,33 @@ int main(int argc, char* argv[])
         return 1;
     }
     int iterations = 1;
-    if (argc == 9) {
-        char* end = nullptr;
-        const long parsed = std::strtol(argv[argIdx + 1], &end, 10);
-        if (std::string(argv[argIdx]) != "-n" || end == argv[argIdx + 1] || *end != '\0' || parsed < 1 ||
-            parsed > std::numeric_limits<int>::max()) {
-            std::cerr << "-n must be a positive integer" << std::endl;
+    int data_size = 16;
+    while (argIdx < argc) {
+        const std::string option = argv[argIdx++];
+        if (option != "-n" && option != "-data_size") {
+            std::cerr << "Unknown option: " << option << std::endl;
             return 1;
         }
-        iterations = static_cast<int>(parsed);
+        const char* value = argv[argIdx++];
+        char* end = nullptr;
+        const long parsed = std::strtol(value, &end, 10);
+        if (end == value || *end != '\0' || parsed < 1 || parsed > std::numeric_limits<int>::max()) {
+            std::cerr << option << " must be a positive integer" << std::endl;
+            return 1;
+        }
+        if (option == "-n") {
+            iterations = static_cast<int>(parsed);
+        } else {
+            data_size = static_cast<int>(parsed);
+        }
     }
-    uint64_t local_mem_size = 1024UL * 1024UL * 1024;
-    status = test_aclshmem_team_all_gather(pe_id, n_pes, local_mem_size, iterations);
+    constexpr uint64_t local_mem_size = 1024ULL * 1024 * 1024;
+    if (static_cast<uint64_t>(data_size) > local_mem_size / sizeof(int32_t) / n_pes) {
+        std::cerr << "AllGather requires PES * data_size * sizeof(int32_t) bytes, exceeding the 1 GiB symmetric heap."
+                  << std::endl;
+        return 1;
+    }
+    status = test_aclshmem_team_all_gather(pe_id, n_pes, local_mem_size, iterations, data_size);
     if (status != 0) {
         std::cout << "[ERROR] demo run failed in relative pe " << pe_id << std::endl;
         return -1;

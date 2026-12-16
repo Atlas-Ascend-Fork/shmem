@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -42,6 +43,7 @@ struct Options {
     int fnpu{0};
     uint32_t qp{2};
     uint32_t iterations{1};
+    uint64_t data_bytes{0};
     std::string ipport{"tcp://127.0.0.1:8899"};
     std::string op{"all"};
 };
@@ -59,7 +61,7 @@ struct RuntimeResources {
 void PrintUsage(const char* program)
 {
     std::cerr << "Usage: " << program
-              << " -pe ID -pes N -gnpus N -fpe ID -fnpu ID [-qp N] [-n N]"
+              << " -pe ID -pes N -gnpus N -fpe ID -fnpu ID [-qp N] [-n N] [-data_size INT32_COUNT]"
                  " [-op put|get"
                  "|aggregate_put|aggregate_get"
                  "|all] [-ipport tcp://IP:PORT]\n";
@@ -67,7 +69,7 @@ void PrintUsage(const char* program)
 
 bool ParseUint64(const char* text, uint64_t& value)
 {
-    if (text == nullptr || text[0] == '\0' || text[0] == '-') {
+    if (text == nullptr || text[0] == '\0' || std::strchr(text, '-') != nullptr) {
         return false;
     }
     errno = 0;
@@ -120,6 +122,11 @@ bool ParseOptions(int argc, char** argv, Options& options)
             if (value == 0 || value > std::numeric_limits<uint32_t>::max())
                 return false;
             options.iterations = static_cast<uint32_t>(value);
+        } else if (key == "-data_size") {
+            if (value == 0 || value > HEAP_BYTES / 2 / sizeof(int32_t)) {
+                return false;
+            }
+            options.data_bytes = value * sizeof(int32_t);
         } else {
             return false;
         }
@@ -226,7 +233,7 @@ bool RunCase(
         std::cerr << "unsupported operation: " << operation_name << std::endl;
         return false;
     }
-    const uint64_t elements = static_cast<uint64_t>(options.qp) * ELEMENTS_PER_QP;
+    const uint64_t elements = own_pattern.size();
     uint8_t* src = resources.symmetric;
     uint8_t* dst = resources.symmetric + elements;
     int status = aclrtMemcpy(src, elements, own_pattern.data(), elements, ACL_MEMCPY_HOST_TO_DEVICE);
@@ -278,6 +285,13 @@ int main(int argc, char** argv)
         PrintUsage(argv[0]);
         return 1;
     }
+    const uint64_t elements = options.data_bytes == 0 ? options.qp * ELEMENTS_PER_QP : options.data_bytes;
+    const uint32_t chunks_per_qp = (options.op == "put" || options.op == "get") ? 1 : AGGREGATE_OP_COUNT;
+    if (elements % (options.qp * chunks_per_qp) != 0) {
+        std::cerr << "Transfer size in bytes must be a multiple of " << options.qp * chunks_per_qp << " for -op "
+                  << options.op << " with " << options.qp << " QPs." << std::endl;
+        return 1;
+    }
     const int local_rank = options.pe - options.fpe;
     if (options.fnpu > std::numeric_limits<int>::max() - local_rank) {
         std::cerr << "-fnpu + local rank exceeds the supported device ID range" << std::endl;
@@ -325,7 +339,6 @@ int main(int argc, char** argv)
     }
     resources.shmem_initialized = true;
 
-    const uint64_t elements = static_cast<uint64_t>(options.qp) * ELEMENTS_PER_QP;
     resources.symmetric = static_cast<uint8_t*>(aclshmem_malloc(static_cast<size_t>(elements * 2)));
     if (resources.symmetric == nullptr) {
         std::cerr << "aclshmem_malloc failed, bytes=" << elements * 2 << std::endl;

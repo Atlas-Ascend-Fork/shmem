@@ -100,16 +100,16 @@ bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -e
     bash run.sh
     ```
 
-    Cross-server four-device example: servers A and B each use local NPU 0 and 1. Assume server A's IP is `192.168.1.10`. Run on server A:
+    In this four-device example, servers A and B each use local NPUs 0 and 1. Each PE contributes 1024 `int32_t` elements (4096 bytes) and receives 16384 bytes per AllGather. Assuming server A's IP is `192.168.1.10`, run on server A:
 
     ```bash
-    bash run.sh -pes 4 -fpe 0 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899
+    bash run.sh -pes 4 -fpe 0 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899 -data_size 1024
     ```
 
     Run on server B:
 
     ```bash
-    bash run.sh -pes 4 -fpe 2 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899
+    bash run.sh -pes 4 -fpe 2 -gnpus 2 -fnpu 0 -ipport tcp://192.168.1.10:8899 -data_size 1024
     ```
 
 #### msprof Profiling
@@ -120,7 +120,7 @@ Pass `-tool msprof` to profile each PE. The default is `-tool none`, which runs 
 bash run.sh -tool msprof -n 100
 ```
 
-For multi-server profiling, all servers must use the same `-pes`, `-ipport`, and `-n`; `-ipport` must point to the server running PE 0.
+For multi-server profiling, all servers must use the same `-pes`, `-ipport`, `-n`, and `-data_size` values. Set `-ipport` to the address of the server running PE 0.
 
 Use Python 3 to extract the operation count, total time, and average time for all PEs in a capture:
 
@@ -142,6 +142,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 | `-ipport` | Random local port | SHMEM bootstrap address; for multi-server runs, points to the server running PE 0 |
 | `-tool` | `none` | See the msprof Profiling section |
 | `-n` | `1` | Number of AllGather kernel launches; must be a positive integer |
+| `-data_size` | `16` | Number of `int32_t` elements each PE contributes per AllGather. Use the same positive integer on every PE. |
 
     > Note: On the Ascend 950PR products platform, the `IBV_EXTEND_DRIVERS` environment variable must be set. See [Environment Variable Description](#ibv_extend_drivers-environment-variable).
 
@@ -186,7 +187,7 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 #### Command Line Parameters
 
 ```bash
-./rdma_demo <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu>
+./rdma_demo <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu> [-n N] [-data_size INT32_COUNT]
 ```
 
 - n_pes: number of global PEs.
@@ -195,3 +196,5 @@ Per-PE rows also include `Min Time` and `Max Time` for individual kernel launche
 - g_npus: number of NPUs started on the current server.
 - f_pe: ID of the first PE used on the current server.
 - f_npu: ID of the first NPU used to run this sample on the current server.
+
+Each PE's AllGather buffer requires `n_pes × data_size × sizeof(int32_t)` bytes and must fit in the demo's 1 GiB symmetric heap on that PE.

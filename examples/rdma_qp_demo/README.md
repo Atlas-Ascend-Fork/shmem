@@ -19,7 +19,7 @@
 
 - 本样例支持 Ascend 950PR系列产品平台的 XSCALE 和 HNS_1825 RDMA 后端。
 - 所有 PE 必须配置相同的 QP 数量，取值范围为 `[1, 56]`。
-- 每个 QP 固定处理 512 KiB。聚合模式将分片均分为 8 个 chunk，使用 1088B UB workspace。
+- 每个 QP 默认处理 512 KiB。聚合模式将分片均分为 8 个 chunk，使用 1088B UB workspace。
 
 ## 样例实现
 
@@ -33,7 +33,7 @@
 
 （3）每个 PE 分配一段 SHMEM 对称内存，前半部分作为本地源缓冲区，后半部分作为本地目标缓冲区，并准备包含 PE 编号和元素位置的测试数据。
 
-（4）Host 按照 QP 数量启动相同数量的 AIV。各 AIV 分别使用一个 QP，处理互不重叠的数据分片；每个 QP 固定处理 512 KiB。
+（4）Host 按照 QP 数量启动相同数量的 AIV。各 AIV 分别使用一个 QP，处理互不重叠的数据分片。
 
 （5）kernel 执行完成后，将目标缓冲区拷回 Host 逐字节校验。Put 结果应来自环形拓扑中的上一个 PE，Get 结果应来自下一个 PE。
 
@@ -41,7 +41,7 @@
 
 ### Kernel 实现
 
-（1）每个 AIV 使用自身的任务块编号作为 QP 编号，并根据该编号定位自己负责的 512 KiB 数据分片：
+（1）每个 AIV 使用自身的任务块编号作为 QP 编号，并根据该编号定位自己负责的数据分片：
 
 ```text
 block 0 -> QP 0
@@ -72,12 +72,12 @@ bash examples/rdma_qp_demo/run.sh
 指定首个 NPU 和 QP 数。两个后端默认均运行四种模式：
 
 ```bash
-bash examples/rdma_qp_demo/run.sh -fnpu 0 -qp 4
+bash examples/rdma_qp_demo/run.sh -fnpu 0 -qp 4 -data_size 1024
 ```
 
 仅调试单个模式时可额外指定，例如 `-op put`。
 
-跨机运行时，各机器的 `-pes`、`-qp` 和 `-ipport` 必须相同，`-ipport` 指向 PE0 所在机器，脚本会据此设置相同的 `SHMEM_UID_SESSION_ID`。假设两台机器各使用 2 张 NPU，机器 A 的 IP 为 `192.168.1.10`，在两台机器上分别执行：
+跨机运行时，各机器的 `-pes`、`-qp`、`-data_size` 和 `-ipport` 必须相同，`-ipport` 指向 PE0 所在机器，脚本会据此设置相同的 `SHMEM_UID_SESSION_ID`。假设两台机器各使用 2 张 NPU，机器 A 的 IP 为 `192.168.1.10`，在两台机器上分别执行：
 
 ```bash
 # 机器 A：启动 PE 0~1，使用本机 NPU 0~1
@@ -130,6 +130,7 @@ python3 examples/utils/extract_totaltime.py \
 | `-gnpus` | `2` | 当前机器启动的 NPU/PE 进程数量 |
 | `-fnpu` | `0` | 当前机器使用的首个逻辑 NPU 编号 |
 | `-qp` | `2` | 每个对端 PE 的 QP 数，范围 1~56 |
+| `-data_size` | `131072 × QP 数` | 每个 PE 每次传输的 `int32_t` 元素数，范围为 1~134217728（最多 512 MiB）。总字节数须为 QP 数的整数倍，聚合模式和 `all` 则须为 `8 × QP 数` 的整数倍。 |
 | `-op` | `all` | `put`、`get`、`aggregate_put`、`aggregate_get` 或 `all` |
 | `-ipport` | 动态本机端口 | SHMEM 初始化地址 |
 | `-tool` | `none` | `msprof` 启用采集，`none` 直接运行 |

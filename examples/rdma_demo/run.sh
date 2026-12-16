@@ -19,12 +19,13 @@ FPE=0
 GNPUS=""
 FNPU=0
 N=1
+DATA_SIZE=16
 IPPORT="${IPPORT:-tcp://127.0.0.1:$((27010 + RANDOM % 900))}"
 TOOL=none
 
 usage() {
     echo "Usage: $0 [-pes N] [-fpe ID] [-gnpus N] [-fnpu ID] [-ipport tcp://IP:PORT]" >&2
-    echo "          [-tool none|msprof] [-n N]" >&2
+    echo "          [-tool none|msprof] [-n N] [-data_size INT32_COUNT]" >&2
     exit 2
 }
 
@@ -38,11 +39,12 @@ while [[ $# -gt 0 ]]; do
         -ipport) IPPORT="$2"; shift 2 ;;
         -tool) TOOL="$2"; shift 2 ;;
         -n) N="$2"; shift 2 ;;
+        -data_size) DATA_SIZE="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
 
-for value in "${PES}" "${FPE}" "${FNPU}" "${N}"; do
+for value in "${PES}" "${FPE}" "${FNPU}" "${N}" "${DATA_SIZE}"; do
     [[ "${value}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || usage
 done
 if [[ -z "${GNPUS}" ]]; then
@@ -50,6 +52,10 @@ if [[ -z "${GNPUS}" ]]; then
 fi
 [[ "${GNPUS}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || usage
 if ((PES < 2 || GNPUS < 1 || N < 1 || FPE + GNPUS > PES)); then
+    usage
+fi
+if ((DATA_SIZE < 1 || DATA_SIZE > 1024 * 1024 * 1024 / 4 / PES)); then
+    echo "-data_size must be a positive int32_t element count and the gathered data must fit in the 1 GiB heap." >&2
     usage
 fi
 case "${TOOL}" in
@@ -103,7 +109,7 @@ fi
 
 for ((local_rank = 0; local_rank < GNPUS; ++local_rank)); do
     pe=$((FPE + local_rank))
-    app=("${BIN}" "${PES}" "${pe}" "${IPPORT}" "${GNPUS}" "${FPE}" "${FNPU}" -n "${N}")
+    app=("${BIN}" "${PES}" "${pe}" "${IPPORT}" "${GNPUS}" "${FPE}" "${FNPU}" -n "${N}" -data_size "${DATA_SIZE}")
     echo "Launching PE ${pe}/${PES} on device $((FNPU + local_rank)), bootstrap=${IPPORT}, tool=${TOOL}"
     if [[ "${TOOL}" == "msprof" ]]; then
         pe_output="${RUN_OUTPUT_DIR}/pe_${pe}"
