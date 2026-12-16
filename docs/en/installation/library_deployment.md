@@ -63,8 +63,8 @@ graph TD
 ```
 
 ## 1.4 Deployment Procedure (Linux)
-### 1.4.1 Confirming that the Build Output Is Generated in the `install/` Directory
-The output directory of `build.sh` must be `install/`. Do not use the historical default output directory.
+### 1.4.1 Confirming the Build Output in `install/shmem/lib/`
+Run the following commands from the repository root. The existing CMake install rules place shared libraries in `install/shmem/lib/`; no build-script changes are required.
 
 Linux commands (CentOS/Ubuntu):
 ```bash
@@ -75,7 +75,7 @@ bash scripts/build.sh
 bash scripts/build.sh -soc_type Ascend950
 
 # Product check
-ls -l install/lib/*.so
+ls -l install/shmem/lib/*.so
 ```
 
 ### 1.4.2 Copying the .so File to the User's Project Directory
@@ -84,7 +84,7 @@ Linux commands (CentOS/Ubuntu):
 # Replace the variables on demand.
 CUSTOM_PROJECT=/path/to/user_project
 mkdir -p ${CUSTOM_PROJECT}/lib
-cp -f install/lib/*.so ${CUSTOM_PROJECT}/lib/
+cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/
 chmod 755 ${CUSTOM_PROJECT}/lib/*.so
 ```
 
@@ -102,33 +102,21 @@ Supplementary information (two-phase loading logic):
 - Phase B (initialization phase): After `aclshmemx_init_attr` is called, `libshmem.so` selects and loads `aclshmem_bootstrap_config_store.so` or `aclshmem_bootstrap_mpi.so` in bootstrap mode.
 - Python package scenario: `src/python/shmem/__init__.py` has a preloading behavior in the import phase. This behavior is only used for dependency fallback during Python encapsulation and cannot be equated with the plugin loading sequence semantics in the `libshmem.so` initialization phase.
 
-## 1.5 Build Product Path Configuration (build.sh Path Adjustment)
-### 1.5.1 Adjustment Objective
-Change the .so file output directory in `build.sh` to `install/` to replace the old default path (for example, `output/`).
+## 1.5 Build Product Paths
+### 1.5.1 Installation Directory
+The root `CMakeLists.txt` sets `CMAKE_INSTALL_PREFIX` to `${CMAKE_CURRENT_SOURCE_DIR}/install/shmem`. `src/CMakeLists.txt` installs shared libraries into `lib` under that prefix.
 
-### 1.5.2 Modification Example (Directly Copyable)
-Example for Linux:
-```bash
-# build.sh snippet (example)
-# Old configuration: DESTDIR=./output
-# New configuration: DESTDIR=./install
+### 1.5.2 Source Build and Deployment
+Use the existing `scripts/build.sh` to build and install, then copy shared libraries from `install/shmem/lib/` to the application directory. There is no need to add a `DESTDIR` variable or modify the build script's output paths.
 
-DESTDIR=./install
-INSTALL_LIB_DIR=${DESTDIR}/lib
-mkdir -p "${INSTALL_LIB_DIR}"
-
-# Example: Installing the build product
-cp -f ${BUILD_DIR}/lib/*.so "${INSTALL_LIB_DIR}/"
-```
-
-### 1.5.3 Command Execution After Adjustment
+### 1.5.3 Build Commands
 Linux commands (CentOS/Ubuntu):
 ```bash
 # For the Atlas A2 products/Atlas A3 products platform
 bash scripts/build.sh
 # For the Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950
-ls -l install/lib/
+ls -l install/shmem/lib/
 ```
 
 ## 1.6 Dependency Check Method (Linux)
@@ -157,7 +145,7 @@ Result interpretation:
 ### 1.6.3 Common Dependency Issues and Solutions
 - Missing dependencies: Add the missing .so files to `${CUSTOM_PROJECT}/lib/` and verify `ldd` again.
 - Version mismatch: Replace the .so files with those of the same version as the build environment and perform the test again.
-- 3Incomplete copy: Run `cp -f install/lib/*.so ${CUSTOM_PROJECT}/lib/` again.
+- Incomplete copy: Run `cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/` again.
 
 ## 1.7 Verification Method (Linux)
 ### 1.7.1 File and Permission Verification
@@ -186,19 +174,19 @@ LD_DEBUG=libs,files ${CUSTOM_PROJECT}/bin/app --version 2>&1 | grep -E "libshmem
 Expected result: `aclshmem_bootstrap_config_store.so` and `libshmem.so` are from the same deployment directory. The plugins are correctly loaded in bootstrap mode during initialization.
 
 ## 1.8 FAQs
-### 1.8.1 Failed to Adjust the build.sh Path
-Symptom: The product is still output to the old directory.
+### 1.8.1 Missing Build Products
+Symptom: The expected shared libraries are missing from `install/shmem/lib/` after the build.
 
 Solution:
-- Check whether there are old variables (such as `DESTDIR=./output`) in `build.sh`.
-- Confirm the path overwriting sequence to prevent `DESTDIR` from being rewritten again in subsequent logic.
-- Delete the old directory and perform the build again.
+- Run `scripts/build.sh` from the repository root and check the build and install logs for errors.
+- Check `install/shmem/lib/` according to the install prefix in `CMakeLists.txt`, rather than `install/lib/`.
+- To clear the build cache, rebuild with the existing `-clean` option:
 ```bash
-rm -rf build output install
+# Run from the repository root.
 # For the Atlas A2 products/Atlas A3 products platform
-bash scripts/build.sh
+bash scripts/build.sh -clean
 # For the Ascend 950PR&950DT products platform
-bash scripts/build.sh -soc_type Ascend950
+bash scripts/build.sh -clean -soc_type Ascend950
 ```
 
 ### 1.8.2 Insufficient Permission on the Project Path
@@ -215,6 +203,6 @@ If necessary, the O&M personnel should adjust the directory owner and owner grou
 Symptom: After the .so files are directly reused between CentOS and Ubuntu, the loading fails.
 
 Solution:
-- You are advised to rebuild and redeploy `install/lib/*.so` on the target distribution.
+- You are advised to rebuild and redeploy `install/shmem/lib/*.so` on the target distribution.
 - Ensure that the glibc version is the same as that in the build baseline.
 - Use `ldd` and `objdump -p` to check dependencies one by one.

@@ -71,9 +71,9 @@ graph TD
 
 ## 1.4 部署步骤（Linux）
 
-### 1.4.1 步骤1：确认编译产物输出到`install/`
+### 1.4.1 步骤1：确认编译产物输出到`install/shmem/lib/`
 
-要求：`build.sh`输出目录必须为`install/`，不要使用历史默认输出目录。
+在仓库根目录执行以下命令，SO文件由现有CMake安装规则输出到`install/shmem/lib/`，无需修改构建脚本。
 
 Linux命令（CentOS/Ubuntu）：
 
@@ -85,7 +85,7 @@ bash scripts/build.sh
 bash scripts/build.sh -soc_type Ascend950
 
 # 产物检查
-ls -l install/lib/*.so
+ls -l install/shmem/lib/*.so
 ```
 
 ### 1.4.2 步骤2：拷贝SO到用户项目自有路径
@@ -96,7 +96,7 @@ Linux命令（CentOS/Ubuntu）：
 # 变量按需替换
 CUSTOM_PROJECT=/path/to/user_project
 mkdir -p ${CUSTOM_PROJECT}/lib
-cp -f install/lib/*.so ${CUSTOM_PROJECT}/lib/
+cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/
 chmod 755 ${CUSTOM_PROJECT}/lib/*.so
 ```
 
@@ -117,30 +117,17 @@ chmod 755 ${CUSTOM_PROJECT}/lib/*.so
 - 阶段B（初始化阶段）：调用`aclshmemx_init_attr`后，`libshmem.so`内部按bootstrap模式选择并加载`aclshmem_bootstrap_config_store.so`或`aclshmem_bootstrap_mpi.so`。
 - Python包场景：`src/python/shmem/__init__.py`存在导入阶段预加载行为，该行为仅用于Python封装侧依赖兜底，不能等同于`libshmem.so`初始化阶段的插件加载顺序语义。
 
-## 1.5 编译产物路径配置（build.sh路径调整说明）
+## 1.5 编译产物路径说明
 
-### 1.5.1 调整目标
+### 1.5.1 安装目录
 
-将`build.sh`中SO输出目录调整为`install/`，替代旧默认路径（如`output/`）。
+根目录`CMakeLists.txt`将`CMAKE_INSTALL_PREFIX`设置为`${CMAKE_CURRENT_SOURCE_DIR}/install/shmem`，`src/CMakeLists.txt`将共享库安装到该前缀下的`lib`目录。
 
-### 1.5.2 修改示例（可直接复制）
+### 1.5.2 源码编译与部署
 
-Linux示例：
+使用现有`scripts/build.sh`完成编译和安装，再从`install/shmem/lib/`复制SO文件到用户项目目录。无需添加`DESTDIR`变量或手动修改构建脚本的输出路径。
 
-```bash
-# build.sh 片段（示例）
-# 旧配置：DESTDIR=./output
-# 新配置：DESTDIR=./install
-
-DESTDIR=./install
-INSTALL_LIB_DIR=${DESTDIR}/lib
-mkdir -p "${INSTALL_LIB_DIR}"
-
-# 示例：安装编译产物
-cp -f ${BUILD_DIR}/lib/*.so "${INSTALL_LIB_DIR}/"
-```
-
-### 1.5.3 调整后执行命令
+### 1.5.3 执行命令
 
 Linux命令（CentOS/Ubuntu）：
 
@@ -149,7 +136,7 @@ Linux命令（CentOS/Ubuntu）：
 bash scripts/build.sh
 # Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950
-ls -l install/lib/
+ls -l install/shmem/lib/
 ```
 
 ## 1.6 依赖排查方法（Linux）
@@ -186,7 +173,7 @@ objdump -p ${CUSTOM_PROJECT}/lib/aclshmem_bootstrap_config_store.so | grep NEEDE
 
 - 1）依赖缺失：补齐缺失SO到`${CUSTOM_PROJECT}/lib/`并重新验证`ldd`。
 - 2）版本不匹配：更换为与构建环境一致的SO版本并重测。
-- 3）拷贝不完整：重新执行`cp -f install/lib/*.so ${CUSTOM_PROJECT}/lib/`。
+- 3）拷贝不完整：重新执行`cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/`。
 
 ## 1.7 验证方法（Linux）
 
@@ -225,22 +212,21 @@ LD_DEBUG=libs,files ${CUSTOM_PROJECT}/bin/app --version 2>&1 | grep -E "libshmem
 
 ## 1.8 常见问题FAQ
 
-### 1.8.1 build.sh路径调整失败
+### 1.8.1 找不到编译产物
 
-问题：执行后产物仍输出到旧目录。
+问题：执行构建命令后，在`install/shmem/lib/`中找不到预期SO文件。
 
 处理：
 
-- 检查`build.sh`中是否仍存在旧变量（如`DESTDIR=./output`）。
-- 确认路径覆盖顺序，避免后续逻辑再次改写`DESTDIR`。
-- 清理旧目录后重编译：
+- 确认在仓库根目录执行`scripts/build.sh`，并检查构建和安装日志是否报错。
+- 按`CMakeLists.txt`中的安装前缀检查`install/shmem/lib/`，不要将`install/lib/`作为产物目录。
+- 如需清理构建缓存，使用脚本已有的`-clean`选项重新编译：
 
 ```bash
-rm -rf build output install
 # Atlas A2系列产品/Atlas A3系列产品平台
-bash scripts/build.sh
+bash scripts/build.sh -clean
 # Ascend 950PR&950DT系列产品平台
-bash scripts/build.sh -soc_type Ascend950
+bash scripts/build.sh -clean -soc_type Ascend950
 ```
 
 ### 1.8.2 项目路径权限不足
@@ -262,6 +248,6 @@ chmod 755 ${CUSTOM_PROJECT}/lib/*.so
 
 处理：
 
-- 建议在目标发行版上重新构建并重新部署`install/lib/*.so`。
+- 建议在目标发行版上重新构建并重新部署`install/shmem/lib/*.so`。
 - 保证glibc版本与编译基线一致。
 - 使用`ldd`与`objdump -p`逐项核对依赖。
