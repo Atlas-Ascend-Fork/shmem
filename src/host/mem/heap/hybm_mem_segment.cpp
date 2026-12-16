@@ -222,16 +222,22 @@ bool MemSegment::CanLocalHostReaches(uint32_t superPodId, uint32_t serverId, uin
 
 bool MemSegment::IsSdmaAccessible(uint32_t superPodId, uint32_t serverId, uint32_t deviceId) noexcept
 {
-    if (serverId == serverId_) {
-        return (socType_ != ASCEND_910B) || ((deviceId / ASC910B_CONN_RANKS) == (logicDeviceId_ / ASC910B_CONN_RANKS));
+    if (socType_ == ASCEND_910B) {
+        if (serverId != serverId_) {
+            return false;
+        }
+        return (deviceId / ASC910B_CONN_RANKS) == (logicDeviceId_ / ASC910B_CONN_RANKS);
     }
 
-    if (superPodId == invalidSuperPodId || superPodId_ == invalidSuperPodId) {
-        SHM_LOG_DEBUG("spid: " << superPodId << ", local: " << superPodId_ << " cannot reach.");
+    if (superPodId_ == invalidSuperPodId || superPodId == invalidSuperPodId) {
+        SHM_LOG_WARN("The local or remote superPodId values is unset. Initialize superPodId on both hosts.");
+    }
+
+    if (superPodId != superPodId_) {
+        SHM_LOG_DEBUG("remote superPodId: " << superPodId << ", local superPodId: " << superPodId_ << " cannot reach.");
         return false;
     }
-
-    return superPodId == superPodId_;
+    return true;
 }
 
 bool MemSegmentDevice::LogRemoteUnreachable(const HbmExportInfo& rmi) noexcept
@@ -258,7 +264,6 @@ bool MemSegmentDevice::LogRemoteUnreachable(const HbmExportInfo& rmi) noexcept
         SHM_LOG_WARN(os.str());
         return true;
     }
-    // both identities are well-formed, so this is a genuine cross-super-pod peer
     SHM_LOG_INFO(os.str());
     return false;
 }
@@ -271,16 +276,17 @@ void MemSegmentDevice::LogUnreachableSummary(uint32_t unreachableCnt, bool anySu
 
     std::ostringstream os;
     os << unreachableCnt
-       << " peer(s) left unmapped. A peer is mappable only when (1) its serverId equals "
-          "the local one, and on 910B its logicDevId/"
+       << " peer(s) left unmapped. "
+          "On 910B, serverIds must match (including the platform default) and both logicDevIds "
+          "must be in the same group of "
        << ASC910B_CONN_RANKS
-       << " also matches, or (2) its serverId differs while both superPodIds are valid and equal.";
+       << ". On other platforms, SDMA/MTE treats peers with matching superPodIds as reachable, "
+          "even when both use the default value.";
     if (!anySuspicious) {
         SHM_LOG_INFO(os.str());
         return;
     }
-    os << " An invalid superPodId means no super pod is provisioned on that node; if these PEs are meant "
-          "to share one, check the super-pod configuration rather than this heap.";
+    os << " The default superPodId indicates that it is unset. Configure it on the affected hosts as soon as possible.";
     SHM_LOG_WARN(os.str());
 }
 
