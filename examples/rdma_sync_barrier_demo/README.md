@@ -8,10 +8,10 @@
 - **sync_all_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync_all(buf, sync_id)` 显式传入 UB buffer 和 sync_id。
 - **barrier_all**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier_all` 完成全局同步（barrier 内部自动 quiet）。
 - **barrier_all_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier_all(buf, sync_id)` 显式传入 UB buffer 和 sync_id。
-- **sync_team**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_team_sync(team)` 在 team 内完成同步。
-- **sync_team_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_team_sync(team, buf, sync_id)` 在 team 内显式传入参数。
-- **barrier_team**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team)` 在 team 内完成同步。
-- **barrier_team_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team, buf, sync_id)` 显式传入参数。
+- **sync_team**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team)` 在 team 内完成同步（成员遍历使用 `aclshmem_team_n_pes` / `aclshmem_team_pe_mapping` 公开接口）。
+- **sync_team_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team, buf, sync_id)` 在 team 内完成同步，put/quiet/sync 显式传入 UB buffer 和 sync_id。
+- **barrier_team**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team)` 在 team 内完成同步（barrier 内部自动 quiet）。
+- **barrier_team_buf**：使用 `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team, buf, sync_id)` 在 team 内完成同步，put/barrier 显式传入 UB buffer 和 sync_id。
 
 ## 环境要求
 
@@ -136,10 +136,10 @@ for pid in ${pids[@]}; do wait $pid; done
 | `sync_all_buf` | 使用 `aclshmemx_roce_sync_all(buf, sync_id)` 完成全局同步 |
 | `barrier_all` | 使用 `aclshmemx_roce_barrier_all` 完成全局同步 |
 | `barrier_all_buf` | 使用 `aclshmemx_roce_barrier_all(buf, sync_id)` 完成全局同步 |
-| `sync_team` | 使用 `aclshmemx_roce_team_sync(team)` 在 team 内完成同步 |
-| `sync_team_buf` | 使用 `aclshmemx_roce_team_sync(team, buf, sync_id)` 在 team 内完成同步 |
-| `barrier_team` | 使用 `aclshmemx_roce_barrier(team)` 在 team 内完成同步 |
-| `barrier_team_buf` | 使用 `aclshmemx_roce_barrier(team, buf, sync_id)` 在 team 内完成同步 |
+| `sync_team` | 使用 `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team)` 在 team 内完成同步（默认 rdma_config 资源） |
+| `sync_team_buf` | 使用 `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team, buf, sync_id)` 在 team 内完成同步，显式传入 UB buffer |
+| `barrier_team` | 使用 `aclshmemx_roce_barrier(team)` 在 team 内完成同步（barrier 内部自动 quiet） |
+| `barrier_team_buf` | 使用 `aclshmemx_roce_barrier(team, buf, sync_id)` 在 team 内完成同步，显式传入 UB buffer |
 
 ### 预期输出
 

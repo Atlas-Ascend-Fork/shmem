@@ -20,7 +20,6 @@
 #include <cstring>
 
 #include "shmem.h"
-#include "host_device/shmem_common_types.h"
 
 // NOTE: cycle2us mapping must stay in sync with src/host/utils/prof/prof_util.cpp:prof_data_print
 inline int64_t get_cycle2us()
@@ -37,8 +36,9 @@ inline int64_t get_cycle2us()
 }
 
 static void print_perf_result(
-    aclshmem_prof_pe_t* out_profs, int32_t frame_id, uint32_t block_dim, size_t transfer_bytes, size_t per_block_bytes,
-    const char* tag, int64_t cycle2us, std::vector<std::vector<std::string>>& csv_data)
+    const std::vector<uint64_t>& block_cycles, const std::vector<uint64_t>& block_counts, uint32_t block_dim,
+    size_t transfer_bytes, size_t per_block_bytes, const char* tag, int64_t cycle2us,
+    std::vector<std::vector<std::string>>& csv_data)
 {
     double max_core_time_us = 0.0;
 
@@ -48,19 +48,19 @@ static void print_perf_result(
     std::cout << "============================================================" << std::endl;
     std::cout << "[" << tag << "] Perf Result: B/PerBlock=" << per_block_bytes << ", DataSize/B=" << transfer_bytes
               << ", blocks=" << block_dim << std::endl;
-    std::cout << "BlockID   FrameID   B/PerBlock     Cycles         Count          AvgTime(us)" << std::endl;
+    std::cout << "BlockID   B/PerBlock     Cycles         Count          AvgTime(us)" << std::endl;
     std::cout << "------------------------------------------------------------" << std::endl;
 
     for (uint32_t b = 0; b < block_dim; b++) {
         uint64_t total_cycles = 0;
         uint64_t total_count = 0;
-        total_cycles = out_profs->block_prof[b].cycles[frame_id];
-        total_count = out_profs->block_prof[b].ccount[frame_id];
+        total_cycles = (b < block_cycles.size()) ? block_cycles[b] : 0;
+        total_count = (b < block_counts.size()) ? block_counts[b] : 0;
         double avg_time_us =
             (total_count > 0) ? static_cast<double>(total_cycles) / static_cast<double>(total_count) / cycle2us : 0.0;
-        std::cout << std::left << std::setw(10) << b << std::setw(10) << frame_id << std::setw(15) << per_block_bytes
-                  << std::setw(15) << total_cycles << std::setw(15) << total_count << std::fixed << std::setprecision(3)
-                  << avg_time_us << std::endl;
+        std::cout << std::left << std::setw(10) << b << std::setw(15) << per_block_bytes << std::setw(15)
+                  << total_cycles << std::setw(15) << total_count << std::fixed << std::setprecision(3) << avg_time_us
+                  << std::endl;
         if (avg_time_us > max_core_time_us) {
             max_core_time_us = avg_time_us;
         }

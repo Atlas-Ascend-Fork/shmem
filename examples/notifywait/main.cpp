@@ -201,15 +201,20 @@ __global__ __aicore__ void allgather_sdma_noqp(GM_ADDR gva, int elem_size, GM_AD
 template <typename T>
 __global__ __aicore__ void device_copy(GM_ADDR src, GM_ADDR dst, int message_length)
 {
-    __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
-
-    uint64_t copy_ub = device_state->mte_config.aclshmem_ub;
-    uint32_t copy_ub_size = device_state->mte_config.ub_size;
+    // Keep the public MTE entry: the high-level putmem API would follow
+    // data_op_engine_type and could pick a non-MTE engine. The staging UB and
+    // sync id are sample-owned instead of being read from device_state.
+    constexpr uint32_t mteUbBytes = 16 * 1024;
+    constexpr uint32_t mteSyncId = 0;
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, mteUbBytes);
+    AscendC::LocalTensor<uint8_t> ubLocal = buf.GetWithOffset<uint8_t>(mteUbBytes, 0);
     int64_t my_pe = aclshmem_my_pe();
-    AscendC::TEventID copy_event_id = (AscendC::TEventID)device_state->mte_config.sync_id;
     aclshmemx_mte_put_nbi(
         reinterpret_cast<__gm__ char*>(dst), reinterpret_cast<__gm__ char*>(src),
-        reinterpret_cast<__ubuf__ char*>(copy_ub), copy_ub_size, message_length, my_pe, copy_event_id);
+        reinterpret_cast<__ubuf__ char*>(ubLocal.GetPhyAddr()), mteUbBytes, static_cast<uint32_t>(message_length),
+        my_pe, mteSyncId);
     aclshmemx_mte_quiet();
 }
 

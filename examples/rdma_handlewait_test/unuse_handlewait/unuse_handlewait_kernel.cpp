@@ -40,16 +40,20 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_all_g
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_copy(
     GM_ADDR src, GM_ADDR dst, int message_length)
 {
-    __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
-
-    uint64_t copy_ub = device_state->mte_config.aclshmem_ub;
-    uint32_t copy_ub_size = device_state->mte_config.ub_size;
+    // Keep the public MTE entry; the sample owns the staging UB and sync id
+    // instead of reading device_state.mte_config.
+    constexpr uint32_t mteUbBytes = 16 * 1024;
+    constexpr uint32_t mteSyncId = 0;
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
+    pipe.InitBuffer(buf, mteUbBytes);
+    AscendC::LocalTensor<uint8_t> ubLocal = buf.GetWithOffset<uint8_t>(mteUbBytes, 0);
     int64_t my_rank = aclshmem_my_pe();
-    AscendC::TEventID copy_event_id = (AscendC::TEventID)device_state->mte_config.sync_id;
     aclshmemx_mte_put_nbi(
         reinterpret_cast<__gm__ char*>(dst), reinterpret_cast<__gm__ char*>(src),
-        reinterpret_cast<__ubuf__ char*>(copy_ub), copy_ub_size, message_length, my_rank, copy_event_id);
-    aclshmem_quiet();
+        reinterpret_cast<__ubuf__ char*>(ubLocal.GetPhyAddr()), mteUbBytes, static_cast<uint32_t>(message_length),
+        my_rank, mteSyncId);
+    aclshmemx_mte_quiet();
 }
 
 void allgather_demo(uint32_t block_dim, void* stream, uint8_t* gva, int elements)

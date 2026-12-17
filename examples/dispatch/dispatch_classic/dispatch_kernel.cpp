@@ -212,7 +212,7 @@ ACLSHMEM_DEVICE void dispatch_classic(
     if (perf_mode != 0) {
         SHMEMI_PROF_END(comm_frame_id);
     }
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
 
     // Stage 2: wait for all source ranks, then build cumulative receive counts.
     if (aiv_index == 0) {
@@ -232,7 +232,7 @@ ACLSHMEM_DEVICE void dispatch_classic(
         }
     }
 
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
 
     // Stage 3: compact local window into classic dispatch outputs ordered by (local expert, source rank).
     // Keep compaction on core 0 so prefix boundaries and output writes are observed in one deterministic order.
@@ -261,7 +261,7 @@ ACLSHMEM_DEVICE void dispatch_classic(
         }
     }
 
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
     if (perf_mode != 0) {
         SHMEMI_PROF_END(full_frame_id);
     }

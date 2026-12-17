@@ -13,11 +13,16 @@
 #include <cstdint>
 #include <cstddef>
 
-constexpr uint32_t HCCS_SIO_BLOCK_DIM = 32;   // total kernel block count
-constexpr int HCCS_SIO_UB_SIZE_KB = 16;       // unified buffer size per block (KB)
+constexpr uint32_t HCCS_SIO_BLOCK_DIM = 32; // total kernel block count
+constexpr int HCCS_SIO_UB_SIZE_KB = 16;     // unified buffer size per block (KB)
+// Keep each block's profiling slot on its own 256B cache line: multiple AIV
+// cores update these GM counters before kernel exit, and 8B spacing lets
+// neighbouring blocks overwrite the same line.
+constexpr uint32_t HCCS_SIO_PROF_SLOT_BYTES = 256;
+constexpr uint32_t HCCS_SIO_PROF_SLOT_U64 = HCCS_SIO_PROF_SLOT_BYTES / sizeof(uint64_t);
 
-constexpr int32_t HCCS_SIO_RATIO_NUM = 3;     // SIO ratio numerator (SIO elements = total * NUM / DEN)
-constexpr int32_t HCCS_SIO_RATIO_DEN = 5;     // SIO ratio denominator
+constexpr int32_t HCCS_SIO_RATIO_NUM = 3; // SIO ratio numerator (SIO elements = total * NUM / DEN)
+constexpr int32_t HCCS_SIO_RATIO_DEN = 5; // SIO ratio denominator
 
 inline int32_t calc_sio_block_count(int32_t total_blocks)
 {
@@ -38,7 +43,7 @@ inline size_t calc_sio_elements(size_t total_elements)
 // e.g. MIN=12 MAX=28 STEP=1 -> 4KB,8KB,16KB,...,256MB
 constexpr int32_t HCCS_SIO_PERF_MIN_LOG2_BYTES = 4;
 constexpr int32_t HCCS_SIO_PERF_MAX_LOG2_BYTES = 20;
-constexpr int32_t HCCS_SIO_PERF_STEP_LOG2 = 1;    // log2 step: 1=doubles each iteration
+constexpr int32_t HCCS_SIO_PERF_STEP_LOG2 = 1;     // log2 step: 1=doubles each iteration
 constexpr int HCCS_SIO_PERF_WARMUP = 100;          // warmup iterations before measurement
 constexpr int HCCS_SIO_PERF_LOOP_COUNT = 1000;     // measurement loop count
 constexpr bool HCCS_SIO_PERF_IS_UNILATERAL = true; // true: only prof_pe runs, false: all PEs run (bidirectional)

@@ -79,6 +79,23 @@ const uint32_t sdma_qp_num = max_block_nums * aivs_per_block;
 const uint32_t gm_align_size = 512;
 const uint32_t l2_cache_size = 192 * 1024 * 1024;
 
+// Sample-local GM write of a single value through a UB staging tensor, built only from
+// public AscendC primitives (no SHMEM internal helper).
+template <typename T>
+__aicore__ inline void WriteGmValue(__gm__ uint8_t* addr, T x, AscendC::LocalTensor<T>& tmp_local, uint32_t sync_id)
+{
+    AscendC::GlobalTensor<T> gm_dst;
+    gm_dst.SetGlobalBuffer((__gm__ T*)addr);
+    // MTE3 writes bypass the AIV data cache; fence the scalar UB write before the copy.
+    tmp_local.SetValue(0, x);
+    AscendC::SetFlag<AscendC::HardEvent::S_MTE3>(sync_id);
+    AscendC::WaitFlag<AscendC::HardEvent::S_MTE3>(sync_id);
+    AscendC::DataCopyExtParams cp_out_params{1, sizeof(T), 0, 0, 0};
+    AscendC::DataCopyPad(gm_dst, tmp_local, cp_out_params);
+    AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(sync_id);
+    AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(sync_id);
+}
+
 template <typename T>
 __global__ __aicore__ void copy_perftest(
     GM_ADDR trash_gm, GM_ADDR copy_gm, GM_ADDR dump_gm, GM_ADDR res_gm, uint32_t copypad_size, uint32_t copypad_times,
@@ -179,16 +196,13 @@ __global__ __aicore__ void copy_perftest(
     ub_tensor.address_.bufferAddr = reinterpret_cast<uint64_t>(tmp_buff);
     ub_tensor.address_.dataLen = ub_size;
 
-    aclshmemi_set_value(
-        (__gm__ uint8_t*)(res_gm + (block_id * 10 + 0) * sizeof(float)), cmo_send_us, ub_tensor, EVENT_ID0);
+    WriteGmValue((__gm__ uint8_t*)(res_gm + (block_id * 10 + 0) * sizeof(float)), cmo_send_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
-    aclshmemi_set_value(
-        (__gm__ uint8_t*)(res_gm + (block_id * 10 + 1) * sizeof(float)), cmo_flag_us, ub_tensor, EVENT_ID0);
+    WriteGmValue((__gm__ uint8_t*)(res_gm + (block_id * 10 + 1) * sizeof(float)), cmo_flag_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
-    aclshmemi_set_value((__gm__ uint8_t*)(res_gm + (block_id * 10 + 2) * sizeof(float)), copy_us, ub_tensor, EVENT_ID0);
+    WriteGmValue((__gm__ uint8_t*)(res_gm + (block_id * 10 + 2) * sizeof(float)), copy_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
-    aclshmemi_set_value(
-        (__gm__ uint8_t*)(res_gm + (block_id * 10 + 3) * sizeof(float)), copy_band, ub_tensor, EVENT_ID0);
+    WriteGmValue((__gm__ uint8_t*)(res_gm + (block_id * 10 + 3) * sizeof(float)), copy_band, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
 }
 
@@ -275,9 +289,9 @@ __global__ __aicore__ void cmo_nbi_latency_perftest(GM_ADDR src, GM_ADDR res, ui
     ub_tensor.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
     ub_tensor.address_.bufferAddr = reinterpret_cast<uint64_t>(tmp_buff);
     ub_tensor.address_.dataLen = ub_size;
-    aclshmemi_set_value(reinterpret_cast<__gm__ uint8_t*>(res), submit_us, ub_tensor, EVENT_ID0);
+    WriteGmValue(reinterpret_cast<__gm__ uint8_t*>(res), submit_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
-    aclshmemi_set_value(reinterpret_cast<__gm__ uint8_t*>(res + sizeof(float)), execute_us, ub_tensor, EVENT_ID0);
+    WriteGmValue(reinterpret_cast<__gm__ uint8_t*>(res + sizeof(float)), execute_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
 }
 
@@ -373,10 +387,10 @@ __global__ __aicore__ void cmo_qp_latency_perftest(GM_ADDR src, GM_ADDR res, uin
     ub_tensor.address_.logicPos = static_cast<uint8_t>(AscendC::TPosition::VECOUT);
     ub_tensor.address_.bufferAddr = reinterpret_cast<uint64_t>(tmp_buff);
     ub_tensor.address_.dataLen = ub_size;
-    aclshmemi_set_value(
+    WriteGmValue(
         reinterpret_cast<__gm__ uint8_t*>(res + block_id * 2 * sizeof(float)), submit_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
-    aclshmemi_set_value(
+    WriteGmValue(
         reinterpret_cast<__gm__ uint8_t*>(res + (block_id * 2 + 1) * sizeof(float)), execute_us, ub_tensor, EVENT_ID0);
     AscendC::PipeBarrier<PIPE_ALL>();
 }

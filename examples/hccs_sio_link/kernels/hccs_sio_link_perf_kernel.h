@@ -13,15 +13,15 @@
 #include <cstdint>
 
 template <typename T>
-void launch_mte_get_mixed_perf(uint32_t block_dim, void *stream,
-                                uint8_t *sio_dst, uint8_t *sio_src, int sio_elements, int peer_pe,
-                                uint8_t *hccs_dst, uint8_t *hccs_remote, int hccs_elements,
-                                int ub_size_kb, int32_t frame_id, int64_t prof_pe_val, int warmup, int loop_count, bool is_unilateral);
+void launch_mte_get_mixed_perf(
+    uint32_t block_dim, void* stream, uint8_t* sio_dst, uint8_t* sio_src, int sio_elements, int peer_pe,
+    uint8_t* hccs_dst, uint8_t* hccs_remote, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup,
+    int loop_count, uint8_t* prof_cycles, uint8_t* prof_counts, bool is_unilateral);
 
 template <typename T>
-void launch_mte_put_mixed_perf(uint32_t block_dim, void *stream,
-                                uint8_t *sio_dst, uint8_t *sio_src, int sio_elements, int peer_pe,
-                                uint8_t *hccs_remote, uint8_t *hccs_src, int hccs_elements,
-                                int ub_size_kb, int32_t frame_id, int64_t prof_pe_val, int warmup, int loop_count, bool is_unilateral);
+void launch_mte_put_mixed_perf(
+    uint32_t block_dim, void* stream, uint8_t* sio_dst, uint8_t* sio_src, int sio_elements, int peer_pe,
+    uint8_t* hccs_remote, uint8_t* hccs_src, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup,
+    int loop_count, uint8_t* prof_cycles, uint8_t* prof_counts, bool is_unilateral);
 
 #endif

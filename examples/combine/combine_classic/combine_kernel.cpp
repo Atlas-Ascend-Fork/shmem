@@ -131,7 +131,7 @@ ACLSHMEM_DEVICE void combine_classic_once(
         }
     }
 
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
 }
 
 template <typename T>

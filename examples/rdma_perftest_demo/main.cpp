@@ -206,6 +206,10 @@ int test_aclshmem_rdma_mte_put_bw(int pe_id, int n_pes, uint64_t local_mem_size,
     aclshmemx_set_conf_store_tls(false, nullptr, 0);
     status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes);
 
+    // aclshmemx_mte_set_ub_params is not exported by the public headers; the MTE
+    // perf path allocates and passes its own 16 KiB UB buffer to each put call
+    // instead. 128 B is only the public-API minimum and would split a 128 KiB
+    // message into 1024 chunks, changing the benchmark workload.
     // aclshmemx_mte_set_ub_params(0, 128 * 1024, 0);
 
     uint64_t fftsConfig = util_get_ffts_config();
@@ -234,7 +238,8 @@ int test_aclshmem_rdma_mte_put_bw(int pe_id, int n_pes, uint64_t local_mem_size,
             inHost[i + (pe_id + n_pes) * message_length / sizeof(int64_t)] = pe_id + iterRange + iter;
         }
         aclrtMemcpy(gva, totalSize, inHost, totalSize, ACL_MEMCPY_HOST_TO_DEVICE);
-        aclshmemi_control_barrier_all();
+        // PE rendezvous is done by aclshmemx_roce_barrier_all() at the kernel entry,
+        // i.e. on the RoCE data path used by this demo.
         rdma_mte_put_bw_do(1, stream, fftsConfig, gva, message_length, iter);
         aclrtSynchronizeStream(stream);
         if (pe_id == 0 && iter >= iterRange) {

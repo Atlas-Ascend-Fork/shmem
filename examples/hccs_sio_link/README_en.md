@@ -140,7 +140,7 @@ The `mixed_get_perf` and `mixed_put_perf` modes are used to measure the performa
 - Data is distributed to the SIO and HCCS links at a ratio of 3:2 (3/5 of data via SIO and 2/5 via HCCS).
 - Inside the kernel, data is partitioned by block: some blocks handle SIO link transmission, and the other blocks handle HCCS link transmission.
 - `aclshmemx_mte_get_nbi` / `aclshmemx_mte_put_nbi` are used for non-blocking DMA transmission.
-- A cycle counter collects the duration of each transmission, and the shmem profiling mechanism (`aclshmemx_get_prof`) is used to output statistics.
+- A cycle counter collects the duration of each transmission. The host allocates and zeroes a sample-owned GM stats buffer; the kernel accumulates 256 B-stride cycles/counts per block, and the host reads it back over D2H after the stream completes (no `aclshmemx_get_prof` library frames).
 
 ### Environment Variables
 
@@ -177,7 +177,7 @@ The internal parameters of the performance test are defined in `utils/hccs_sio_l
 | Test rounds | `HCCS_SIO_PERF_LOOP_COUNT` | `1000` | Number of measured iterations|
 | Unidirectional/bidirectional mode | `HCCS_SIO_PERF_IS_UNILATERAL` | `true` | `true` = unidirectional (only prof_pe executes); `false` = bidirectional (all PEs execute)|
 
-> **Note**: Performance collection is limited by `ACLSHMEM_CYCLE_PROF_MAX_BLOCK` (maximum number of recorded cores) and `ACLSHMEM_CYCLE_PROF_FRAME_CNT` (maximum number of recorded frames). Blocks or frames beyond these limits are not recorded.
+> **Note**: The stats buffer is allocated, zeroed and read back by the sample itself. It is bounded by `HCCS_SIO_BLOCK_DIM` (recorded blocks) and `SHMEM_CYCLE_PROF_PE` (sampling PE); the library's `ACLSHMEM_CYCLE_PROF_MAX_BLOCK` / `ACLSHMEM_CYCLE_PROF_FRAME_CNT` frame limits no longer apply.
 
 ## Output Example
 

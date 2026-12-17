@@ -140,7 +140,7 @@ bash run.sh -mode mixed_put_perf
 - 数据按 3:2 比例分配到 SIO 和 HCCS 链路（3/5 数据走 SIO，2/5 数据走 HCCS）
 - Kernel 内部按 block 维度划分：部分 block 负责 SIO 链路传输，其余 block 负责 HCCS 链路传输
 - 使用 `aclshmemx_mte_get_nbi` / `aclshmemx_mte_put_nbi` 进行非阻塞 DMA 传输
-- 通过 cycle 计数器采集每次传输的耗时，并利用 shmem profiling 机制（`aclshmemx_get_prof`）输出统计结果
+- 通过 cycle 计数器采集每次传输的耗时；Host 侧申请并清零样例自有的 GM 统计缓冲，kernel 按 block 累计 256 B 间距的 cycles/counts，stream 完成后 D2H 回读并解析（不再调用库内 `aclshmemx_get_prof`）
 
 ### 环境变量
 
@@ -177,7 +177,7 @@ bash run.sh -pes 2 -size 8 -type fp32 -mode mixed_put_perf
 | 测试轮次 | `HCCS_SIO_PERF_LOOP_COUNT` | `1000` | 正式测量迭代次数 |
 | 单向/双向模式 | `HCCS_SIO_PERF_IS_UNILATERAL` | `true` | `true`=单向（仅 prof_pe 执行），`false`=双向（所有 PE 执行） |
 
-> **注意**：性能采集受 `ACLSHMEM_CYCLE_PROF_MAX_BLOCK`（最大记录核数）和 `ACLSHMEM_CYCLE_PROF_FRAME_CNT`（最大记录帧数）限制，超出范围的 block 或帧不会被记录。
+> **注意**：统计缓冲由样例自行申请、清零和回读，仅受 `HCCS_SIO_BLOCK_DIM`（记录 block 数）与 `SHMEM_CYCLE_PROF_PE`（采样 PE）约束；不再使用库内的 `ACLSHMEM_CYCLE_PROF_MAX_BLOCK` / `ACLSHMEM_CYCLE_PROF_FRAME_CNT` frame 限制。
 
 ## 输出示例
 

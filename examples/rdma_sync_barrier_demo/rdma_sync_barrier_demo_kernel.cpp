@@ -127,7 +127,9 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
 }
 
 // ---- roce_team_sync demo ----
-// team 内每个 PE 向所有其他 team 成员发送数据，quiet 确保数据到达，team_sync 确保同步完成
+// team 内每个 PE 向所有其他 team 成员发送数据，quiet 确保数据到达，RoCE team_sync 确保同步完成
+// 说明：成员遍历使用公开接口 aclshmem_team_n_pes/aclshmem_team_pe_mapping，
+// team 同步使用 RoCE team 专用低阶入口 aclshmemx_roce_barrier/sync(team)
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_sync_team_demo(
     GM_ADDR gva, int message_length, aclshmem_team_t team_id)
 {
@@ -138,12 +140,12 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
     int64_t my_rank = aclshmem_my_pe();
     AscendC::PipeBarrier<PIPE_ALL>();
 
+    // aclshmemx_roce_barrier/sync 是设备侧低阶入口，参数类型 aclshmemx_team_t* 只能从
+    // 设备 state 的 team_pools 取得；公开 handle aclshmem_team_t 暂无转换 API，故此处保留该查找。
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_id];
-    int start = team->start;
-    int stride = team->stride;
-    int size = team->size;
+    int size = aclshmem_team_n_pes(team_id);
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
         aclshmemx_roce_put_nbi(
@@ -152,16 +154,16 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
     }
     aclshmemx_roce_barrier(team);
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
         aclshmemx_roce_quiet(peer, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(), 0);
     }
-    aclshmemx_roce_team_sync(team);
+    aclshmemx_roce_sync(team);
 }
 
 // ---- roce_barrier(team) demo ----
-// team 内每个 PE 向所有其他 team 成员发送数据，barrier 确保 RDMA 完成并同步
+// team 内每个 PE 向所有其他 team 成员发送数据，RoCE team barrier 确保 RDMA 完成并同步
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_barrier_team_demo(
     GM_ADDR gva, int message_length, aclshmem_team_t team_id)
 {
@@ -172,27 +174,29 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
     int64_t my_rank = aclshmem_my_pe();
     AscendC::PipeBarrier<PIPE_ALL>();
 
+    // aclshmemx_roce_barrier/sync 是设备侧低阶入口，参数类型 aclshmemx_team_t* 只能从
+    // 设备 state 的 team_pools 取得；公开 handle aclshmem_team_t 暂无转换 API，故此处保留该查找。
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_id];
-    int start = team->start;
-    int stride = team->stride;
-    int size = team->size;
+    int size = aclshmem_team_n_pes(team_id);
 
     aclshmemx_roce_barrier(team);
 
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
         aclshmemx_roce_put_nbi(
             gva + my_rank * message_length, gva + my_rank * message_length, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(),
             message_length, peer, 0);
     }
+    // The barrier itself performs the completion handshake; a per-peer quiet
+    // beforehand would only hide whether barrier completion semantics work.
     aclshmemx_roce_barrier(team);
 }
 
 // ---- roce_sync(team, buf, sync_id) demo ----
-// team 内每个 PE 向所有其他 team 成员发送数据，quiet 确保数据到达，team_sync(buf, sync_id) 确保同步完成
-// 使用显式传入的 UB buffer 和 sync_id，避免与 rdma_config 默认资源冲突
+// team 内每个 PE 向所有其他 team 成员发送数据，quiet(buf, sync_id) 确保数据到达，
+// aclshmemx_roce_sync(team, buf, sync_id) 使用显式 UB/sync_id 完成 team 同步
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_sync_team_with_buf_demo(
     GM_ADDR gva, int message_length, aclshmem_team_t team_id)
 {
@@ -203,31 +207,31 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
     int64_t my_rank = aclshmem_my_pe();
     AscendC::PipeBarrier<PIPE_ALL>();
 
+    int size = aclshmem_team_n_pes(team_id);
+    // aclshmemx_roce_barrier/sync 是设备侧低阶入口，参数类型 aclshmemx_team_t* 只能从
+    // 设备 state 的 team_pools 取得；公开 handle aclshmem_team_t 暂无转换 API，故此处保留该查找。
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_id];
-    int start = team->start;
-    int stride = team->stride;
-    int size = team->size;
-    aclshmemx_roce_barrier(team);
+    auto* ub_buf = (__ubuf__ uint8_t*)ubLocal.GetPhyAddr();
+    aclshmemx_roce_barrier(team, ub_buf, 0);
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
         aclshmemx_roce_put_nbi(
-            gva + my_rank * message_length, gva + my_rank * message_length, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(),
-            message_length, peer, 0);
+            gva + my_rank * message_length, gva + my_rank * message_length, ub_buf, message_length, peer, 0);
     }
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
-        aclshmemx_roce_quiet(peer, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(), 0);
+        aclshmemx_roce_quiet(peer, ub_buf, 0);
     }
-    aclshmemx_roce_sync(team, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(), 0);
+    aclshmemx_roce_sync(team, ub_buf, 0);
 }
 
 // ---- roce_barrier(team, buf, sync_id) demo ----
-// team 内每个 PE 向所有其他 team 成员发送数据，barrier(team, buf, sync_id) 确保 RDMA 完成并同步
-// 使用显式传入的 UB buffer 和 sync_id，避免与 rdma_config 默认资源冲突
+// team 内每个 PE 向所有其他 team 成员发送数据，
+// aclshmemx_roce_barrier(team, buf, sync_id) 使用显式 UB/sync_id 完成 RDMA 完成与 team 同步
 extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_barrier_team_with_buf_demo(
     GM_ADDR gva, int message_length, aclshmem_team_t team_id)
 {
@@ -238,22 +242,24 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void device_roce_
     int64_t my_rank = aclshmem_my_pe();
     AscendC::PipeBarrier<PIPE_ALL>();
 
+    int size = aclshmem_team_n_pes(team_id);
+    // aclshmemx_roce_barrier/sync 是设备侧低阶入口，参数类型 aclshmemx_team_t* 只能从
+    // 设备 state 的 team_pools 取得；公开 handle aclshmem_team_t 暂无转换 API，故此处保留该查找。
     aclshmemx_team_t* team = aclshmemi_get_state()->team_pools[team_id];
-    int start = team->start;
-    int stride = team->stride;
-    int size = team->size;
+    auto* ub_buf = (__ubuf__ uint8_t*)ubLocal.GetPhyAddr();
 
-    aclshmemx_roce_barrier(team);
+    aclshmemx_roce_barrier(team, ub_buf, 0);
 
     for (int i = 0; i < size; i++) {
-        int peer = start + i * stride;
+        int peer = aclshmem_team_pe_mapping(team_id, i);
         if (peer == my_rank)
             continue;
         aclshmemx_roce_put_nbi(
-            gva + my_rank * message_length, gva + my_rank * message_length, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(),
-            message_length, peer, 0);
+            gva + my_rank * message_length, gva + my_rank * message_length, ub_buf, message_length, peer, 0);
     }
-    aclshmemx_roce_barrier(team, (__ubuf__ uint8_t*)ubLocal.GetPhyAddr(), 0);
+    // The barrier itself performs the completion handshake; a per-peer quiet
+    // beforehand would only hide whether barrier completion semantics work.
+    aclshmemx_roce_barrier(team, ub_buf, 0);
 }
 
 // ---- Host 端启动函数 ----

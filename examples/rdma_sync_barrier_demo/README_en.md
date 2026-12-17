@@ -8,10 +8,10 @@ Specifically, this example provides the following 8 synchronization modes:
 - **sync_all_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync_all(buf, sync_id)`, explicitly passing in the UB buffer and sync_id.
 - **barrier_all**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier_all` to perform global synchronization (quiet is automatically performed inside barrier).
 - **barrier_all_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier_all(buf, sync_id)`, explicitly passing in the UB buffer and sync_id.
-- **sync_team**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_team_sync(team)` to perform synchronization within the team.
-- **sync_team_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_team_sync(team, buf, sync_id)`, explicitly passing in parameters within the team.
-- **barrier_team**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team)` to perform synchronization within the team.
-- **barrier_team_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team, buf, sync_id)`, explicitly passing in parameters.
+- **sync_team**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team)` to perform synchronization within the team (members are enumerated with the public `aclshmem_team_n_pes` / `aclshmem_team_pe_mapping` APIs).
+- **sync_team_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team, buf, sync_id)` to perform synchronization within the team, explicitly passing a UB buffer and sync_id to put/quiet/sync.
+- **barrier_team**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team)` to perform synchronization within the team (quiet is automatically performed inside barrier).
+- **barrier_team_buf**: Uses `aclshmemx_roce_put_nbi` + `aclshmemx_roce_barrier(team, buf, sync_id)` to perform synchronization within the team, explicitly passing a UB buffer and sync_id to put/barrier.
 
 ## Environment Requirements
 
@@ -136,10 +136,10 @@ for pid in ${pids[@]}; do wait $pid; done
 | `sync_all_buf` | Performs global synchronization using `aclshmemx_roce_sync_all(buf, sync_id)` |
 | `barrier_all` | Performs global synchronization using `aclshmemx_roce_barrier_all` |
 | `barrier_all_buf` | Performs global synchronization using `aclshmemx_roce_barrier_all(buf, sync_id)` |
-| `sync_team` | Performs synchronization within the team using `aclshmemx_roce_team_sync(team)` |
-| `sync_team_buf` | Performs synchronization within the team using `aclshmemx_roce_team_sync(team, buf, sync_id)` |
-| `barrier_team` | Performs synchronization within the team using `aclshmemx_roce_barrier(team)` |
-| `barrier_team_buf` | Performs synchronization within the team using `aclshmemx_roce_barrier(team, buf, sync_id)` |
+| `sync_team` | Performs synchronization within the team using `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team)` (default rdma_config resources) |
+| `sync_team_buf` | Performs synchronization within the team using `aclshmemx_roce_quiet` + `aclshmemx_roce_sync(team, buf, sync_id)` with an explicit UB buffer |
+| `barrier_team` | Performs synchronization within the team using `aclshmemx_roce_barrier(team)` (quiet is automatically performed inside barrier) |
+| `barrier_team_buf` | Performs synchronization within the team using `aclshmemx_roce_barrier(team, buf, sync_id)` with an explicit UB buffer |
 
 ### Expected Output
 

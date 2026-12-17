@@ -115,8 +115,9 @@ ACLSHMEM_DEVICE bool CombineWaitStatus(__gm__ int32_t* status_addr, int64_t rank
         }
     }
     EXAMPLE_MSTX_FUSE_SCOPE_END();
-    aclshmemi_kernel_abort(
-        "combine READY wait timeout: rank=%d slot=%d\n", static_cast<int>(rank), static_cast<int>(slot));
+    // Public AscendC error path: report and abort the kernel (no SHMEM internal helper).
+    AscendC::printf("combine READY wait timeout: rank=%d slot=%d\n", static_cast<int>(rank), static_cast<int>(slot));
+    trap();
     return false;
 }
 
@@ -265,7 +266,7 @@ ACLSHMEM_DEVICE void combine_classic(
     }
     // Match dispatch's stage boundary: all AIVs must finish publishing payload
     // and READY signals before any AIV starts waiting on the receive window.
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
 
     // Stage 2: wait for every topK result of each local token and reduce with expert_scales.
     for (int64_t token_id = aiv_index; token_id < bs; token_id += GetBlockNum()) {
@@ -298,7 +299,7 @@ ACLSHMEM_DEVICE void combine_classic(
         }
     }
 
-    aclshmemi_sync_core_soft();
+    AscendC::SyncAll<true>();
     if (perf_mode != 0) {
         SHMEMI_PROF_END(full_frame_id);
     }

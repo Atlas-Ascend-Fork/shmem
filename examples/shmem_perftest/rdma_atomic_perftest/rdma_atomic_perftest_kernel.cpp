@@ -74,7 +74,13 @@ __aicore__ inline void run_rdma_atomic(
     constexpr int target_pe = 1;
     auto target = reinterpret_cast<__gm__ T*>(target_gva);
     auto results = reinterpret_cast<__gm__ rdma_atomic_result_t*>(result_gva);
-    auto ub = reinterpret_cast<__ubuf__ char*>(aclshmemi_get_state()->rdma_config.aclshmem_ub);
+    // Sample-owned UB staging buffer (public API only, no internal rdma_config access).
+    constexpr uint32_t ATOMIC_UB_BYTES = 256;
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> ub_buf;
+    pipe.InitBuffer(ub_buf, ATOMIC_UB_BYTES);
+    AscendC::LocalTensor<uint8_t> ub_local = ub_buf.GetWithOffset<uint8_t>(ATOMIC_UB_BYTES, 0);
+    auto ub = reinterpret_cast<__ubuf__ char*>(ub_local.GetPhyAddr());
     const bool fetching = atomic_has_fetch(op);
     const T operand = atomic_operand<T>(op);
 

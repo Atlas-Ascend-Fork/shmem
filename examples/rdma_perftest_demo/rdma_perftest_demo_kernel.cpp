@@ -91,10 +91,17 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void rdma_postsen
     }
     AscendC::TPipe pipe;
     AscendC::TBuf<AscendC::TPosition::VECOUT> buf;
-    pipe.InitBuffer(buf, UB_ALIGN_SIZE_64 * 2);
-    AscendC::LocalTensor<uint32_t> ubLocal32 = buf.GetWithOffset<uint32_t>(UB_ALIGN_SIZE / sizeof(uint32_t), 0);
+    // aclshmemx_roce_put_nbi requires at least 128 B of staging from the pointer it
+    // receives (public contract in shmem_device_rdma.h). The staging area therefore
+    // starts at offset 0; the small scratch tensors sit above it, so the pointer handed
+    // to the engine keeps the full 128 B instead of the former 96 B tail.
+    constexpr uint32_t roce_staging_bytes = 128;
+    pipe.InitBuffer(buf, roce_staging_bytes + UB_ALIGN_SIZE_64 * 2);
+    AscendC::LocalTensor<uint8_t> ubStaging = buf.GetWithOffset<uint8_t>(roce_staging_bytes, 0);
+    AscendC::LocalTensor<uint32_t> ubLocal32 =
+        buf.GetWithOffset<uint32_t>(UB_ALIGN_SIZE / sizeof(uint32_t), roce_staging_bytes);
     AscendC::LocalTensor<uint64_t> ubLocal64 =
-        buf.GetWithOffset<uint64_t>(UB_ALIGN_SIZE / sizeof(uint64_t), UB_ALIGN_SIZE);
+        buf.GetWithOffset<uint64_t>(UB_ALIGN_SIZE / sizeof(uint64_t), roce_staging_bytes + UB_ALIGN_SIZE);
 
     int64_t rank = aclshmem_my_pe();
     int64_t rank_size = aclshmem_n_pes();
@@ -107,7 +114,8 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void rdma_postsen
         peer = 1;
         int64_t start = AscendC::GetSystemCycle();
         for (uint32_t i = 0; i < 500; i++) {
-            aclshmemi_roce_write(src_addr, src_addr, peer, 0, message_length, ubLocal64, ubLocal32, 0);
+            aclshmemx_roce_put_nbi(
+                src_addr, src_addr, (__ubuf__ uint8_t*)ubStaging.GetPhyAddr(), message_length, peer, 0);
         }
         AscendC::PipeBarrier<PIPE_ALL>();
         int64_t end = AscendC::GetSystemCycle();
@@ -182,6 +190,14 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void rdma_mte_put
     int64_t rank_size = aclshmem_n_pes();
     uint32_t peer;
 
+    // RoCE barrier_all is a WORLD collective: only block 0 issues it, then both
+    // AIV blocks rendezvous locally. Calling it from both blocks would make two
+    // AIVs of the same PE race on the same RoCE team counters.
+    if (AscendC::GetBlockIdx() == 0) {
+        aclshmemx_roce_barrier_all();
+    }
+    AscendC::SyncAll<true>();
+
     // Core 0, RDMA
     if (AscendC::GetBlockIdx() == 0) {
         GM_ADDR src_addr = gva + rank * message_length;
@@ -216,23 +232,27 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void rdma_mte_put
         }
     } else { // core 1, MTE
         GM_ADDR src_addr = gva + (rank + rank_size) * message_length;
-        __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
-        /* CopyUB Config Set */
-        uint64_t copy_ub = device_state->mte_config.aclshmem_ub;
-        uint32_t copy_ub_size = device_state->mte_config.ub_size;
-        AscendC::TEventID copy_event_id = (AscendC::TEventID)device_state->mte_config.sync_id;
+        // Force the MTE engine and provide the sample-owned UB buffer explicitly;
+        // the high-level putmem API would follow data_op_engine_type (ROCE here).
+        // Staging is 16 KiB (the engine's previous default): 128 B is only the
+        // public-API minimum, and using it would split a 128 KiB message into
+        // 1024 chunks and change the benchmark.
+        AscendC::TPipe mtePipe;
+        AscendC::TBuf<AscendC::TPosition::VECOUT> mteBuf;
+        mtePipe.InitBuffer(mteBuf, 16 * 1024);
+        AscendC::LocalTensor<uint8_t> mteUb = mteBuf.GetWithOffset<uint8_t>(16 * 1024, 0);
+        auto* ub_buf = (__ubuf__ uint8_t*)mteUb.GetPhyAddr();
+        constexpr uint32_t ub_buf_bytes = 16 * 1024;
         if (rank == 0) {
             peer = 1;
             int64_t start = AscendC::GetSystemCycle();
             for (int i = 0; i < 10000; i++) {
-                aclshmemx_mte_put_nbi(
-                    src_addr, src_addr, reinterpret_cast<__ubuf__ uint8_t*>(copy_ub), copy_ub_size, message_length,
-                    peer, copy_event_id);
+                aclshmemx_mte_put_nbi(src_addr, src_addr, ub_buf, ub_buf_bytes, message_length, peer, 0);
             }
+            aclshmemx_mte_quiet();
             AscendC::PipeBarrier<PIPE_ALL>();
             aclshmemx_mte_put_nbi(
-                gva + rank_size * message_length * 2 + 24, src_addr, reinterpret_cast<__ubuf__ uint8_t*>(copy_ub),
-                copy_ub_size, sizeof(uint32_t), peer, copy_event_id);
+                gva + rank_size * message_length * 2 + 24, src_addr, ub_buf, ub_buf_bytes, sizeof(uint32_t), peer, 0);
             while (*(__gm__ uint32_t*)(gva + message_length * rank_size * 2 + 32) != peer + MAGIC_VAL + iter) {
                 dcci_cachelines(gva + message_length * rank_size * 2 + 32, 8);
                 AscendC::GetSystemCycle();
@@ -248,8 +268,7 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void rdma_mte_put
             }
             AscendC::PipeBarrier<PIPE_ALL>();
             aclshmemx_mte_put_nbi(
-                gva + rank_size * message_length * 2 + 32, src_addr, reinterpret_cast<__ubuf__ uint8_t*>(copy_ub),
-                copy_ub_size, sizeof(uint32_t), peer, copy_event_id);
+                gva + rank_size * message_length * 2 + 32, src_addr, ub_buf, ub_buf_bytes, sizeof(uint32_t), peer, 0);
         }
     }
 }

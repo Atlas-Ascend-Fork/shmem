@@ -12,7 +12,6 @@
 #include "hccs_sio_link_config.h"
 #include "kernel_operator.h"
 #include "shmem.h"
-#include "host_device/shmem_common_types.h"
 
 template <typename T>
 __aicore__ inline void perf_local_copy_gm2ub(__ubuf__ T* dst_ub, __gm__ T* src_gm, uint32_t size)
@@ -76,8 +75,8 @@ __aicore__ inline void perf_local_mte_get_hccs(
 template <typename T>
 [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void mte_get_mixed_perf_kernel(
     GM_ADDR sio_dst_gva, GM_ADDR sio_src_gva, int sio_elements, int peer_pe, GM_ADDR hccs_dst_gva,
-    GM_ADDR hccs_remote_gva, int hccs_elements, int ub_size_kb, int32_t frame_id, int64_t prof_pe_val, int warmup,
-    int loop_count, bool is_unilateral)
+    GM_ADDR hccs_remote_gva, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup, int loop_count,
+    GM_ADDR prof_cycles_gva, GM_ADDR prof_counts_gva, bool is_unilateral)
 {
     int64_t pe = aclshmem_my_pe();
     if (is_unilateral && pe != prof_pe_val) {
@@ -98,11 +97,10 @@ template <typename T>
 
     constexpr uint32_t sync_id = 0;
 
-    __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
     int32_t block_idx = AscendC::GetBlockIdx();
-    bool do_prof =
-        (device_state != nullptr && device_state->profs != nullptr && frame_id < ACLSHMEM_CYCLE_PROF_FRAME_CNT &&
-         block_idx < ACLSHMEM_CYCLE_PROF_MAX_BLOCK && device_state->profs->pe_id == pe);
+    // Sample-owned profiling: only the profiling PE accumulates, and totals go to the
+    // sample-provided GM stats buffer instead of the library's internal device state.
+    bool do_prof = (pe == prof_pe_val);
 
     AscendC::PipeBarrier<PIPE_ALL>();
 
@@ -168,9 +166,12 @@ template <typename T>
         }
     }
 
-    if (do_prof) {
-        device_state->profs->block_prof[block_idx].cycles[frame_id] += total_cycles;
-        device_state->profs->block_prof[block_idx].ccount[frame_id] += total_count;
+    if (do_prof && prof_cycles_gva != nullptr && prof_counts_gva != nullptr) {
+        __gm__ uint64_t* prof_cycles = (__gm__ uint64_t*)prof_cycles_gva;
+        __gm__ uint64_t* prof_counts = (__gm__ uint64_t*)prof_counts_gva;
+        const auto prof_slot = static_cast<uint64_t>(block_idx) * HCCS_SIO_PROF_SLOT_U64;
+        prof_cycles[prof_slot] += static_cast<uint64_t>(total_cycles);
+        prof_counts[prof_slot] += static_cast<uint64_t>(total_count);
     }
 
     aclshmemx_sync_vec_all();
@@ -179,20 +180,23 @@ template <typename T>
 template <typename T>
 void launch_mte_get_mixed_perf(
     uint32_t block_dim, void* stream, uint8_t* sio_dst, uint8_t* sio_src, int sio_elements, int peer_pe,
-    uint8_t* hccs_dst, uint8_t* hccs_remote, int hccs_elements, int ub_size_kb, int32_t frame_id, int64_t prof_pe_val,
-    int warmup, int loop_count, bool is_unilateral)
+    uint8_t* hccs_dst, uint8_t* hccs_remote, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup,
+    int loop_count, uint8_t* prof_cycles, uint8_t* prof_counts, bool is_unilateral)
 {
     mte_get_mixed_perf_kernel<T><<<block_dim, nullptr, stream>>>(
-        sio_dst, sio_src, sio_elements, peer_pe, hccs_dst, hccs_remote, hccs_elements, ub_size_kb, frame_id,
-        prof_pe_val, warmup, loop_count, is_unilateral);
+        sio_dst, sio_src, sio_elements, peer_pe, hccs_dst, hccs_remote, hccs_elements, ub_size_kb, prof_pe_val, warmup,
+        loop_count, prof_cycles, prof_counts, is_unilateral);
 }
 
 template void launch_mte_get_mixed_perf<int>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
 template void launch_mte_get_mixed_perf<int64_t>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
 template void launch_mte_get_mixed_perf<float>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
 
 template <typename T>
 __aicore__ inline void perf_local_mte_put_hccs(
@@ -231,8 +235,8 @@ __aicore__ inline void perf_local_mte_put_hccs(
 template <typename T>
 [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void mte_put_mixed_perf_kernel(
     GM_ADDR sio_dst_gva, GM_ADDR sio_src_gva, int sio_elements, int peer_pe, GM_ADDR hccs_remote_gva,
-    GM_ADDR hccs_src_gva, int hccs_elements, int ub_size_kb, int32_t frame_id, int64_t prof_pe_val, int warmup,
-    int loop_count, bool is_unilateral)
+    GM_ADDR hccs_src_gva, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup, int loop_count,
+    GM_ADDR prof_cycles_gva, GM_ADDR prof_counts_gva, bool is_unilateral)
 {
     int64_t pe = aclshmem_my_pe();
     if (is_unilateral && pe != prof_pe_val) {
@@ -253,11 +257,10 @@ template <typename T>
 
     constexpr uint32_t sync_id = 0;
 
-    __gm__ aclshmem_device_host_state_t* device_state = aclshmemi_get_state();
     int32_t block_idx = AscendC::GetBlockIdx();
-    bool do_prof =
-        (device_state != nullptr && device_state->profs != nullptr && frame_id < ACLSHMEM_CYCLE_PROF_FRAME_CNT &&
-         block_idx < ACLSHMEM_CYCLE_PROF_MAX_BLOCK && device_state->profs->pe_id == pe);
+    // Sample-owned profiling: only the profiling PE accumulates, and totals go to the
+    // sample-provided GM stats buffer instead of the library's internal device state.
+    bool do_prof = (pe == prof_pe_val);
 
     AscendC::PipeBarrier<PIPE_ALL>();
 
@@ -323,9 +326,12 @@ template <typename T>
         }
     }
 
-    if (do_prof) {
-        device_state->profs->block_prof[block_idx].cycles[frame_id] += total_cycles;
-        device_state->profs->block_prof[block_idx].ccount[frame_id] += total_count;
+    if (do_prof && prof_cycles_gva != nullptr && prof_counts_gva != nullptr) {
+        __gm__ uint64_t* prof_cycles = (__gm__ uint64_t*)prof_cycles_gva;
+        __gm__ uint64_t* prof_counts = (__gm__ uint64_t*)prof_counts_gva;
+        const auto prof_slot = static_cast<uint64_t>(block_idx) * HCCS_SIO_PROF_SLOT_U64;
+        prof_cycles[prof_slot] += static_cast<uint64_t>(total_cycles);
+        prof_counts[prof_slot] += static_cast<uint64_t>(total_count);
     }
 
     aclshmemx_sync_vec_all();
@@ -334,17 +340,20 @@ template <typename T>
 template <typename T>
 void launch_mte_put_mixed_perf(
     uint32_t block_dim, void* stream, uint8_t* sio_dst, uint8_t* sio_src, int sio_elements, int peer_pe,
-    uint8_t* hccs_remote, uint8_t* hccs_src, int hccs_elements, int ub_size_kb, int32_t frame_id, int64_t prof_pe_val,
-    int warmup, int loop_count, bool is_unilateral)
+    uint8_t* hccs_remote, uint8_t* hccs_src, int hccs_elements, int ub_size_kb, int64_t prof_pe_val, int warmup,
+    int loop_count, uint8_t* prof_cycles, uint8_t* prof_counts, bool is_unilateral)
 {
     mte_put_mixed_perf_kernel<T><<<block_dim, nullptr, stream>>>(
-        sio_dst, sio_src, sio_elements, peer_pe, hccs_remote, hccs_src, hccs_elements, ub_size_kb, frame_id,
-        prof_pe_val, warmup, loop_count, is_unilateral);
+        sio_dst, sio_src, sio_elements, peer_pe, hccs_remote, hccs_src, hccs_elements, ub_size_kb, prof_pe_val, warmup,
+        loop_count, prof_cycles, prof_counts, is_unilateral);
 }
 
 template void launch_mte_put_mixed_perf<int>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
 template void launch_mte_put_mixed_perf<int64_t>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
 template void launch_mte_put_mixed_perf<float>(
-    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int32_t, int64_t, int, int, bool);
+    uint32_t, void*, uint8_t*, uint8_t*, int, int, uint8_t*, uint8_t*, int, int, int64_t, int, int, uint8_t*, uint8_t*,
+    bool);
