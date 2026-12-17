@@ -123,7 +123,7 @@ Length: 32 hexadecimal characters (16 bytes)
 ## Prerequisites
 
 ### System Requirements
-- **SoC type**: Ascend 950PR&950DT products
+- **SoC type**: Ascend950
 - **Platform**: Linux
 - **Dependent libraries**: libdcmi.so driver library and c_sec security library
 
