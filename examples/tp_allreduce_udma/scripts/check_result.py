@@ -30,15 +30,15 @@ def check_rank(rank, case_dir, output_dir, dtype, elements, rtol, atol):
     golden = load_file(case_dir / f"rank_{rank}" / "golden.bin", dtype, elements)
 
     if np.issubdtype(dtype, np.integer):
-        ok = np.array_equal(output, golden)
+        matches = output == golden
     else:
-        ok = np.allclose(output.astype(np.float32), golden.astype(np.float32), rtol=rtol, atol=atol)
+        matches = np.isclose(output.astype(np.float32), golden.astype(np.float32), rtol=rtol, atol=atol)
 
-    if not ok:
-        diff = np.abs(output.astype(np.float32) - golden.astype(np.float32))
-        idx = int(np.argmax(diff))
+    if not np.all(matches):
+        idx = int(np.flatnonzero(~matches)[0])
+        difference = abs(float(output[idx]) - float(golden[idx]))
         raise AssertionError(
-            f"rank {rank} mismatch at {idx}: output={output[idx]}, golden={golden[idx]}, abs_diff={diff[idx]}"
+            f"rank {rank} mismatch at {idx}: output={output[idx]}, golden={golden[idx]}, abs_diff={difference}"
         )
 
 
