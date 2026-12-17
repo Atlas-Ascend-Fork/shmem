@@ -160,6 +160,10 @@ class BuildCppLibs(build_py):
 
         # Copy root_info_generate binary (Ascend950 UDMA tool)
         install_bin = Path("install/shmem") / "bin"
+        if not (install_bin / "root_info_generate").is_file():
+            # Both the source package and build_py output can outlive a backend build.
+            for package_dir in (package_src_dir, Path(self.build_lib) / "shmem"):
+                (package_dir / "bin" / "root_info_generate").unlink(missing_ok=True)
         if install_bin.exists() and install_bin.is_dir():
             dst_bin = package_src_dir / "bin"
             if dst_bin.exists():
