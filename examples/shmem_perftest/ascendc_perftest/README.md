@@ -144,7 +144,7 @@ source /usr/local/Ascend/ascend-toolkit/set_env.sh
 
 ```bash
 # 使用perf_data_process.py -d 传入csv数据存储路径，图形化结果将存储在csv存储路径下picture文件夹下。
-python ../utils/perf_data_process.py -d output
+python ../../utils/perf_data_process.py -d output
 ```
 
 ## 输出说明

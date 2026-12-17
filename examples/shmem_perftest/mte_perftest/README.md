@@ -160,7 +160,7 @@ DRAM测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可�
 
 ```bash
 # 使用perf_data_process.py -d 传入csv数据存储路径，图形化结果将存储在csv存储路径下picture文件夹下。
-python ../utils/perf_data_process.py -d output
+python ../../utils/perf_data_process.py -d output
 ```
 
 ## 输出说明

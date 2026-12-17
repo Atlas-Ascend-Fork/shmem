@@ -144,7 +144,7 @@ source /usr/local/Ascend/ascend-toolkit/set_env.sh
 
 ```bash
 # Use perf_data_process.py -d to pass in the path where the CSV data is stored. The visualized results are stored in the picture folder under the CSV storage path.
-python ../utils/perf_data_process.py -d output
+python ../../utils/perf_data_process.py -d output
 ```
 
 ## Output Description
