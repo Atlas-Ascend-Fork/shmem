@@ -1,0 +1,74 @@
+{
+  "schema_version": "p2p-v1",
+  "case_id": "p2p_udma_multi_qp_3c8q",
+  "case": "p2p",
+  "engine": "udma",
+  "operation": "put",
+  "api_variant": "qp",
+  "launch": {
+    "launcher": "local",
+    "world_size": 2,
+    "rank_map": [
+      {
+        "pe": 0,
+        "host": "localhost",
+        "local_rank": 0,
+        "device_id": 0
+      },
+      {
+        "pe": 1,
+        "host": "localhost",
+        "local_rank": 1,
+        "device_id": 1
+      }
+    ]
+  },
+  "case_config": {
+    "participants_list": [
+      0,
+      1
+    ],
+    "pairs": [
+      [
+        0,
+        1
+      ]
+    ],
+    "direction": "unidirectional",
+    "sizes_bytes": [
+      8192
+    ],
+    "dtype": "float",
+    "source_memory": "HBM",
+    "destination_memory": "HBM",
+    "size_scope": "per_qp"
+  },
+  "resources": {
+    "cores": 3,
+    "ub_bytes_per_owner": 1536,
+    "completion_every": 4
+  },
+  "engine_config": {
+    "mode": "aggregate",
+    "qps_per_peer": 8,
+    "qp_mapping": "rank_qp",
+    "udma_shared_jetty": false,
+    "core_qp_map": [
+      [0, 1, 3],
+      [2, 6],
+      [4, 5, 7]
+    ]
+  },
+  "measurement": {
+    "completion": "engine_complete",
+    "timing_scope": "max_core_duration",
+    "warmup": 3,
+    "iterations": 9,
+    "repetitions": 2
+  },
+  "validation": {
+    "mode": "full",
+    "correctness_iterations": 9,
+    "window_epochs": 4
+  }
+}

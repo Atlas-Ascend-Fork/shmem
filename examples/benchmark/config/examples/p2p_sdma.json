@@ -1,0 +1,55 @@
+{
+  "schema_version": "p2p-v1",
+  "case_id": "p2p_sdma_diagnostic",
+  "case": "p2p",
+  "engine": "sdma",
+  "operation": "get",
+  "api_variant": "qp",
+  "launch": {
+    "launcher": "local",
+    "world_size": 2,
+    "rank_map": [
+      {
+        "pe": 0,
+        "host": "localhost",
+        "local_rank": 0,
+        "device_id": 0
+      },
+      {
+        "pe": 1,
+        "host": "localhost",
+        "local_rank": 1,
+        "device_id": 1
+      }
+    ]
+  },
+  "case_config": {
+    "participants_list": [
+      0,
+      1
+    ],
+    "pairs": [
+      [
+        1,
+        0
+      ]
+    ],
+    "direction": "unidirectional",
+    "sizes_bytes": [
+      4096,
+      8192
+    ],
+    "dtype": "float"
+  },
+  "resources": {},
+  "engine_config": {
+    "local_qps": 1
+  },
+  "measurement": {
+    "completion": "engine_complete",
+    "timing_scope": "max_core_duration"
+  },
+  "validation": {
+    "mode": "none"
+  }
+}

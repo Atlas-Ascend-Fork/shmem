@@ -1,0 +1,53 @@
+{
+  "schema_version": "p2p-v1",
+  "case_id": "p2p_mte_diagnostic",
+  "case": "p2p",
+  "engine": "mte",
+  "operation": "put",
+  "api_variant": "default",
+  "launch": {
+    "launcher": "local",
+    "world_size": 2,
+    "rank_map": [
+      {
+        "pe": 0,
+        "host": "localhost",
+        "local_rank": 0,
+        "device_id": 0
+      },
+      {
+        "pe": 1,
+        "host": "localhost",
+        "local_rank": 1,
+        "device_id": 1
+      }
+    ]
+  },
+  "case_config": {
+    "participants_list": [
+      0,
+      1
+    ],
+    "pairs": [
+      [
+        0,
+        1
+      ]
+    ],
+    "direction": "unidirectional",
+    "sizes_bytes": [
+      4096,
+      8192
+    ],
+    "dtype": "float"
+  },
+  "resources": {},
+  "engine_config": {},
+  "measurement": {
+    "completion": "engine_complete",
+    "timing_scope": "max_core_duration"
+  },
+  "validation": {
+    "mode": "none"
+  }
+}

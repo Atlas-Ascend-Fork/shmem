@@ -108,13 +108,20 @@ if [[ "$SOC_TYPE" == Ascend950 ]]; then
     JSON_DIR="${PROJECT_ROOT}/3rdparty/json"
     JSON_HEADER="${JSON_DIR}/single_include/nlohmann/json.hpp"
     if [[ ! -f "$JSON_HEADER" ]]; then
-        [[ ! -e "$JSON_DIR" && ! -L "$JSON_DIR" ]] || die "Missing $JSON_HEADER; complete the existing JSON dependency (v3.11.3) before retrying"
-        command -v git >/dev/null || die "git is required to prepare nlohmann/json v3.11.3"
-        mkdir -p "${PROJECT_ROOT}/3rdparty"
-        echo "[INFO] Preparing nlohmann/json v3.11.3"
-        git clone --branch v3.11.3 --depth 1 https://gitcode.com/GitHub_Trending/js/json.git "$JSON_DIR" ||
-            die "Could not prepare nlohmann/json; for offline builds, provide $JSON_HEADER"
-        [[ -f "$JSON_HEADER" ]] || die "Dependency preparation did not provide $JSON_HEADER"
+        mkdir -p "$PROJECT_ROOT/3rdparty"
+        (
+            flock -x 9
+            [[ ! -f "$JSON_HEADER" ]] || exit 0
+            [[ ! -e "$JSON_DIR" && ! -L "$JSON_DIR" ]] || die "Missing $JSON_HEADER; complete the existing JSON dependency (v3.11.3) before retrying"
+            command -v git >/dev/null || die "git is required to prepare nlohmann/json v3.11.3"
+            staging=$(mktemp -d "$PROJECT_ROOT/3rdparty/.benchmark-json.XXXXXX")
+            trap 'rm -rf -- "$staging"' EXIT
+            echo "[INFO] Preparing nlohmann/json v3.11.3"
+            git clone --branch v3.11.3 --depth 1 https://gitcode.com/GitHub_Trending/js/json.git "$staging" ||
+                die "Could not prepare nlohmann/json; for offline builds, provide $JSON_HEADER"
+            (cd "$staging" && sha256sum -c "$SCRIPT_DIR/config/json.sha256") || die "Unexpected json.hpp content"
+            mv -T "$staging" "$JSON_DIR"
+        ) 9<"$PROJECT_ROOT/3rdparty"
     fi
 fi
 

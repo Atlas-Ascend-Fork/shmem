@@ -1,0 +1,635 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layered single benchmark request (p2p-v1)",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "p2p-v1"
+      ]
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case": {"const": "p2p"},
+    "engine": {
+      "enum": [
+        "mte",
+        "sdma",
+        "udma",
+        "rdma"
+      ]
+    },
+    "operation": {"enum": ["put", "get", "put_signal"]},
+    "api_variant": {
+      "enum": [
+        "default",
+        "qp"
+      ]
+    },
+    "launch": {
+      "$ref": "#/definitions/launch"
+    },
+    "case_config": {
+      "$ref": "#/definitions/case_p2p"
+    },
+    "resources": {
+      "$ref": "#/definitions/resources"
+    },
+    "engine_config": {
+      "type": "object"
+    },
+    "measurement": {
+      "$ref": "#/definitions/measurement"
+    },
+    "validation": {
+      "$ref": "#/definitions/validation"
+    }
+  },
+  "required": [
+    "schema_version",
+    "case_id",
+    "case",
+    "engine",
+    "operation",
+    "api_variant",
+    "launch",
+    "case_config",
+    "resources",
+    "engine_config",
+    "measurement",
+    "validation"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+      "participants_list": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minItems": 2,
+        "uniqueItems": true
+      },
+      "sizes_bytes": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      },
+      "legacy_chunk_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 18446744073709551615,
+        "description": "Deprecated legacy input. Ignored when resolving data requests."
+      },
+      "engine_mode": {
+        "enum": [
+          "plain",
+          "aggregate"
+        ],
+        "default": "plain",
+        "description": "Engine submission mode: ordinary calls or defer/submit aggregation."
+      },
+      "warmup": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "default": 20
+      },
+      "iterations": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4294967295,
+        "default": 1000
+      },
+      "repetitions": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4294967295,
+        "default": 1
+      },
+      "qp_mapping": {
+        "enum": [
+          "fixed_owner",
+          "chunk_mod_q",
+          "rank_qp"
+        ]
+      },
+    "launch": {
+      "type": "object",
+      "properties": {
+        "launcher": {
+          "enum": [
+            "local",
+            "mpi",
+            "external"
+          ]
+        },
+        "world_size": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "rank_map": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pe": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "local_rank": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "device_id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "pe",
+              "host",
+              "local_rank",
+              "device_id"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "bootstrap": {
+          "enum": [
+            "default",
+            "uid",
+            "mpi"
+          ]
+        },
+        "control_transport": {
+          "enum": [
+            "parent_ipc",
+            "mpi",
+            "tcp"
+          ]
+        },
+        "coordinator_endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "launcher",
+        "world_size",
+        "rank_map"
+      ],
+      "additionalProperties": false
+    },
+    "case_p2p": {
+      "type": "object",
+      "properties": {
+        "participants_list": {"$ref": "#/definitions/participants_list"},
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "uniqueItems": true,
+            "maxItems": 2
+          },
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true
+        },
+        "direction": {
+          "enum": [
+            "unidirectional",
+            "bidirectional"
+          ]
+        },
+        "size_scope": {
+          "enum": ["total", "per_qp"],
+          "default": "total"
+        },
+        "sizes_bytes": {"$ref": "#/definitions/sizes_bytes"},
+        "dtype": {
+          "enum": [
+            "float",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64"
+          ]
+        },
+        "chunk_bytes": {"$ref": "#/definitions/legacy_chunk_bytes"},
+        "core_min_stride_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Minimum per-core start-address stride in bytes for ordinary contiguous HBM-to-HBM AIV P2P PUT/GET, with a uniform gap after each core. For multiple queues per core, the smallest core payload determines the gap. Omit or use 0 for the default layout."
+        },
+        "source_memory": {
+          "enum": [
+            "HBM",
+            "UB"
+          ],
+          "default": "HBM"
+        },
+        "destination_memory": {
+          "enum": [
+            "HBM",
+            "UB"
+          ],
+          "default": "HBM"
+        },
+        "layout": {
+          "type": "object",
+          "description": "MTE row layout in elements: repeat rows of length elements, with source/destination row pitches.",
+          "properties": {
+            "repeat": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "src_ld": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "dst_ld": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "repeat",
+            "length",
+            "src_ld",
+            "dst_ld"
+          ],
+          "additionalProperties": false
+        },
+        "enable_l2": {
+          "type": "boolean"
+        },
+        "algorithm": {
+          "enum": [
+            "direct",
+            "relay"
+          ]
+        }
+      },
+      "required": [
+        "participants_list",
+        "pairs",
+        "direction",
+        "sizes_bytes",
+        "dtype"
+      ],
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "cores": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 1
+        },
+        "completion_every": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 1,
+          "description": "Maximum submitted data RMA calls per owner/queue before a matching completion wait."
+        },
+        "ub_bytes_per_owner": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 256
+        },
+        "max_arena_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615,
+          "default": 1073741824
+        },
+        "max_ub_bytes_per_owner": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 65536
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "engine_mte": {
+      "type": "object",
+      "properties": {
+        "mode": {"$ref": "#/definitions/engine_mode"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "core_qp_map": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array", "minItems": 1, "uniqueItems": true,
+        "items": {"type": "integer", "minimum": 0}
+      }
+    },
+    "explicit_qp_p2p": {
+      "properties": {
+        "api_variant": {"const": "qp"},
+        "operation": {"enum": ["get", "put"]},
+        "engine": {"enum": ["sdma", "udma", "rdma"]},
+        "launch": {"properties": {"world_size": {"const": 2}}},
+        "case_config": {
+          "properties": {
+            "source_memory": {"const": "HBM"}, "destination_memory": {"const": "HBM"},
+            "algorithm": {"const": "direct"}
+          },
+          "not": {"anyOf": [{"required": ["layout"]}, {"required": ["enable_l2"]}]}
+        }
+      }
+    },
+    "engine_sdma": {
+      "type": "object",
+      "properties": {
+        "mode": {"$ref": "#/definitions/engine_mode"},
+        "core_qp_map": {"$ref": "#/definitions/core_qp_map"},
+        "local_qps": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "engine_udma": {
+      "type": "object",
+      "properties": {
+        "mode": {"$ref": "#/definitions/engine_mode"},
+        "core_qp_map": {"$ref": "#/definitions/core_qp_map"},
+        "qps_per_peer": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "qp_mapping": {"$ref": "#/definitions/qp_mapping"},
+        "udma_shared_jetty": {
+          "type": "boolean",
+          "default": false
+        },
+        "udma_wqe_pipe": {
+          "type": "string",
+          "enum": ["s", "mte3"],
+          "default": "mte3"
+        },
+        "udma_order": {
+          "type": "string",
+          "enum": ["no", "ro", "so"],
+          "default": "no"
+        },
+        "udma_fence": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "engine_rdma": {
+      "type": "object",
+      "properties": {
+        "mode": {"$ref": "#/definitions/engine_mode"},
+        "core_qp_map": {"$ref": "#/definitions/core_qp_map"},
+        "qps_per_peer": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "qp_mapping": {"$ref": "#/definitions/qp_mapping"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "measurement": {
+      "type": "object",
+      "properties": {
+        "mode": {"enum": ["latency", "bandwidth"]},
+        "completion": {"const": "engine_complete"},
+        "timing_scope": {"const": "max_core_duration"},
+        "warmup": {"$ref": "#/definitions/warmup"},
+        "iterations": {"$ref": "#/definitions/iterations"},
+        "repetitions": {"$ref": "#/definitions/repetitions"}
+      },
+      "required": [
+        "completion",
+        "timing_scope"
+      ],
+      "additionalProperties": false
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "full",
+            "none"
+          ],
+          "default": "full"
+        },
+        "correctness_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 17
+        },
+        "window_epochs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "if": {
+        "required": ["mode"],
+        "properties": {
+          "mode": {"const": "none"}
+        }
+      },
+      "then": {
+        "not": {"required": ["window_epochs"]}
+      },
+      "else": {
+        "required": ["window_epochs"]
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {"$ref": "#/definitions/explicit_qp_p2p"},
+      "else": {
+        "properties": {"engine_config": {"not": {"required": ["core_qp_map"]}}},
+        "allOf": [
+          {
+            "if": {"properties": {"engine": {"const": "sdma"}}},
+            "then": {"properties": {"engine_config": {"required": ["local_qps"]}}}
+          },
+          {
+            "if": {"properties": {"engine": {"enum": ["udma", "rdma"]}}},
+            "then": {"properties": {"engine_config": {"required": ["qps_per_peer", "qp_mapping"]}}}
+          },
+          {
+            "if": {"properties": {"engine": {"const": "rdma"}}},
+            "then": {"properties": {"engine_config": {"properties": {"qp_mapping": {"enum": ["fixed_owner", "chunk_mod_q"]}}}}}
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "mte"
+          }
+        },
+        "required": [
+          "engine"
+        ]
+      },
+      "then": {
+        "properties": {
+          "engine_config": {
+            "$ref": "#/definitions/engine_mte"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "sdma"
+          }
+        },
+        "required": [
+          "engine"
+        ]
+      },
+      "then": {
+        "properties": {
+          "engine_config": {
+            "$ref": "#/definitions/engine_sdma"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "udma"
+          }
+        },
+        "required": [
+          "engine"
+        ]
+      },
+      "then": {
+        "properties": {
+          "engine_config": {
+            "$ref": "#/definitions/engine_udma"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engine": {
+            "const": "rdma"
+          }
+        },
+        "required": [
+          "engine"
+        ]
+      },
+      "then": {
+        "properties": {
+          "engine_config": {
+            "$ref": "#/definitions/engine_rdma"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "case_config": {
+            "required": [
+              "algorithm"
+            ],
+            "properties": {
+              "algorithm": {
+                "const": "relay"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "launch": {
+            "properties": {
+              "world_size": {
+                "const": 3
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "launch": {
+            "properties": {
+              "world_size": {
+                "const": 2
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
