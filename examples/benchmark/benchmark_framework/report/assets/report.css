@@ -1,0 +1,90 @@
+/* Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * Licensed under CANN Open Software License Agreement Version 2.0. */
+:root {
+  color-scheme: light dark;
+  --paper:light-dark(#fff,#161f2b);
+  --ink:light-dark(#16283d,#e1eaf6);
+  --dim:light-dark(#51657b,#a8b8ca);
+  --line:light-dark(#dce4ed,#384858);
+  --soft:light-dark(#f4f7fa,#202d3a);
+  --blue:light-dark(#2453be,#94b8ff);
+  --good:light-dark(#007467,#56d4b1);
+  --warn:light-dark(#935309,#ffc277);
+  --bad:light-dark(#b4263e,#ff939f);
+}
+* {box-sizing:border-box}
+body {margin:0;background:var(--soft);color:var(--ink);font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main {max-width:1180px;margin:24px auto;background:var(--paper);border-top:4px solid var(--blue);box-shadow:0 3px 18px #182d4610}
+header,section,main>details,footer {padding:18px 30px;border-bottom:1px solid var(--line)}
+.line,#filters,#outcome,#legend {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.line {justify-content:space-between}
+header strong {font-size:13px;letter-spacing:.09em}
+header strong span,#summary-table td b {color:var(--blue)}
+h1 {font-size:26px;margin:12px 0 2px;line-height:1.25}
+h2,h3,p {margin:0}
+h2 {font-size:18px}
+h3 {font-size:15px}
+p,footer,#scope,#legend,label {color:var(--dim);font-size:13px}
+#outcome {margin-top:14px}
+#outcome b {font-size:16px;margin-left:6px}
+.good {color:var(--good)}
+.warn,#notice {color:var(--warn)}
+.bad {color:var(--bad)}
+#notice:not(:empty) {font-size:13px;margin-top:6px}
+#notice a {display:block;color:var(--bad);font-weight:600}
+label {display:flex;align-items:center;gap:7px;max-width:100%;white-space:nowrap}
+#filters label {margin-top:8px}
+#filters {margin-top:6px;gap:6px 12px}
+#detail h2 {font-size:16px}
+#detail {border-left:3px solid var(--blue)}
+#detail pre {margin:6px 0}
+#environment td {font-size:13px}
+#trend[open] {margin-bottom:16px}
+#chart-title {color:var(--dim);font-weight:500}
+#bandwidth-unit {display:inline-flex;gap:2px;padding:2px;margin-top:8px;color:var(--dim)}
+#bandwidth-unit span {padding:3px 10px;border-radius:3px}
+#bandwidth-unit[aria-pressed=false] span:first-child,#bandwidth-unit[aria-pressed=true] span:last-child {background:var(--blue);color:var(--paper)}
+#bandwidth-unit[hidden] {display:none}
+#core-times {border-top:1px solid var(--line);padding-top:12px}
+.core-time {display:flex;align-items:center;gap:12px;justify-content:flex-end}
+.core-time div {width:clamp(55px,12vw,180px)}
+.core-time i {display:block;background:var(--blue);opacity:.65;height:6px;border-radius:2px}
+.core-time span {min-width:6em}
+button,select {font:inherit;font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:5px 10px;cursor:pointer}
+select {min-width:0;max-width:min(60vw,540px)}
+button,summary {color:var(--blue);font-weight:600}
+button:hover,summary:hover {background:var(--soft)}
+:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+summary {cursor:pointer;width:fit-content}
+details[open]>summary {margin-bottom:10px}
+details details,section details,section p,#legend {margin-top:12px}
+#trend {padding-top:12px;border-top:1px solid var(--line)}
+main>details>summary {color:var(--ink);font-size:15px}
+#legend button {border:0;padding:1px 0;color:var(--ink)}
+#legend button[aria-pressed=false] {text-decoration:line-through;opacity:.6}
+svg {display:block;width:100%;height:auto}
+.scroll {overflow:auto;max-height:360px;margin-top:12px}
+table {width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+td,th {padding:9px 12px;border-bottom:1px solid var(--line)}
+th {position:sticky;top:0;background:var(--soft);color:var(--dim);font-size:13px;font-weight:500}
+th:first-child,td:first-child,.reason {text-align:left}
+td b {font-size:16px}
+td button {padding:3px 8px}
+tr:hover {background:var(--soft)}
+.reason {white-space:normal;min-width:200px;font-size:13px}
+pre {max-height:360px;overflow:auto;padding:14px;background:var(--soft);font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+header,details,section {overflow-wrap:anywhere}
+[hidden] {display:none}
+@media(max-width:700px) {
+  main {margin:0}
+  header,section,main>details,footer {padding:14px}
+  td,th {padding:7px}
+  h1 {font-size:21px}
+}
+@media print {
+  :root {color-scheme:light}
+  main {margin:0;box-shadow:none}
+  button,#filters {display:none}
+  pre,.scroll {max-height:none;overflow:visible}
+  svg,tr {break-inside:avoid}
+}

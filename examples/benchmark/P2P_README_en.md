@@ -1,7 +1,5 @@
 # SHMEM Native P2P Benchmark Guide
 
-[中文](P2P_README.md)
-
 ## 1. Overview
 
 The P2P Suite checks the correctness of Put/Get transfers between Ascend devices and uses device cycles to measure latency and effective bandwidth.
@@ -176,20 +174,18 @@ Useful payload excludes gaps, guards, warmup traffic and control transfers.
 
 ### 5.4 Metrics by Core/QP configuration
 
-| Resource configuration | Metrics based on the longest core time | Sum of core bandwidths |
+| Resource configuration | Overall direction bandwidth | Sum of core bandwidths |
 |---|---|---|
 | 1 core, 1 QP | Supported | — |
 | N cores, N QPs | Supported | — |
-| N cores, M QPs (M > N) | Supported | Supported |
+| N cores, M QPs (M > N) | — | Supported |
 | MTE and default QP paths | Supported | — |
 
-With N cores and N QPs, both identity and crossed mappings use the existing direction bandwidth and average latency per round.
+N cores and N QPs include both identity and crossed mappings. All configurations retain average latency per round.
 
-With N cores and M QPs (M > N), the existing metrics still apply. The additional metric sums the per-core bandwidths, each calculated from that core's useful payload and independently measured time.
+When QPs outnumber cores (for example, 1 core with 3 QPs or 3 cores with 8 QPs), Results sum the rates calculated from each core's own payload and duration. Results omit overall direction bandwidth and its bidirectional sum.
 
 For bidirectional traffic, calculate bandwidth independently in each direction, then add the two rates using the same metric. For whole-measurement throughput, divide the total useful bytes in both directions by the longer direction time.
-
-The sum of core bandwidths and the direction bandwidth based on the longest core time measure different quantities. They can differ when cores finish at different times and should be interpreted separately.
 
 The native worker reports raw cycle counts, resource mappings and useful payload. The upper-level Framework calculates derived performance metrics.
 

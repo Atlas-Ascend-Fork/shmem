@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>SHMEM Benchmark · 离线结果报告</title>
+<style>/* REPORT_STYLE */</style></head>
+<body><main id="benchmark-report">
+<header>
+  <div class="line"><strong>SHMEM <span>BENCHMARK</span></strong><span id="scope"></span></div>
+  <div id="outcome"></div><div id="notice"></div>
+  <h1 id="heading"></h1><p id="conditions"></p>
+</header>
+<section id="results">
+  <div class="line"><h2>测试结果</h2><button id="export-csv">当前条件组统计 CSV</button></div>
+  <div id="filters">
+    <label>引擎<select id="engine"></select></label>
+    <label>横轴<select id="axis"></select></label>
+    <label>条件组<select id="facet"></select></label>
+    <label>指标<select id="metric"></select></label>
+    <button type="button" id="bandwidth-unit" aria-label="以 GiB/s 显示带宽" aria-pressed="false"><span>GB/s</span><span>GiB/s</span></button>
+  </div>
+  <details id="trend"><summary>趋势图</summary>
+    <div class="line"><h3 id="chart-title"></h3><div><button id="export-svg">SVG</button> <button id="export-png">PNG</button></div></div>
+    <div id="legend"></div><svg id="plot" role="img" aria-labelledby="chart-title"></svg>
+  </details>
+  <div class="scroll" id="summary-table" aria-live="polite"></div>
+  <p id="note"></p>
+  <details id="core-times"><summary>各核耗时（µs）</summary>
+    <div class="line">
+      <label>测试点<select id="core-point"></select></label>
+      <div><button id="core-detail">本测试点测量明细</button> <button id="core-csv">当前条件组各核 CSV</button></div>
+    </div>
+    <div class="scroll" id="core-table" aria-live="polite"></div>
+    <p>每次计时覆盖全部正式轮次，不含预热。仅统计所选测试点通过的测量。</p>
+  </details>
+</section>
+<details id="coverage">
+  <summary>执行覆盖与异常</summary>
+  <div class="line"><label>状态<select id="status-filter"><option value="all">全部</option><option value="pass">通过</option><option value="open">失败或未完成</option></select></label>
+    <div><button id="coverage-csv"></button> <button id="raw-csv">全部原始记录 CSV</button></div></div>
+  <p>每组测试条件可重复测量多次，每次测量包含配置的正式轮数。</p>
+  <div class="scroll" id="coverage-table"></div>
+</details>
+<section id="detail" hidden tabindex="-1"></section>
+<details id="runs"><summary>运行环境</summary><p id="run-hint"></p><div class="scroll" id="environment"></div></details>
+<footer id="notes"></footer>
+</main><script type="application/json" id="benchmark-report-data">__REPORT_DATA_JSON__</script><script type="text/javascript">/* REPORT_SCRIPT */</script></body></html>
