@@ -94,7 +94,7 @@ Result DlApi::LoadExtendLibrary(DlApiExtendLibraryType libraryType)
 #if defined(ACLSHMEM_RDMA_V2_SUPPORT)
         return DlHcommApi::LoadLibrary();
 #else
-        return DlHccpApi::LoadLibrary();
+        return UseHcommForInDieRdma() ? DlHcommApi::LoadLibrary() : DlHccpApi::LoadLibrary();
 #endif
     }
     if (libraryType == DL_EXT_LIB_DEVICE_SDMA) {
@@ -112,6 +112,16 @@ Result DlApi::LoadExtendLibrary(DlApiExtendLibraryType libraryType)
         return DlHcommApi::LoadLibrary();
     }
     return ACLSHMEM_SUCCESS;
+}
+
+bool DlApi::UseHcommForInDieRdma()
+{
+#if defined(ACLSHMEM_IN_DIE_HCOMM_SUPPORT)
+    const auto soc = GetAscendSocType();
+    return (soc == ASCEND_910B || soc == ASCEND_910C) && SupportsInDieRdmaHcomm(GetHcommVersion());
+#else
+    return false;
+#endif
 }
 
 AscendSocType DlApi::GetAscendSocType()

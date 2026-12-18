@@ -238,11 +238,17 @@ status = aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attributes);
 
 ### RDMA 端口管理规则
 
-Ascend 950PR&950DT系列产品 RDMA V2 建链监听端口由系统自动分配，用户无需配置 RDMA 建链端口。
+Atlas A2/A3 的 IN_DIE RDMA 传输每个对端仅支持一个队列对（QP），请将 RDMA QP 数量设置为 `1`。
 
-- 同一 RDMA IP 上启动多个进程或多个 SHMEM instance 时，无需为每个进程手工分配 RDMA 建链端口。
-- RDMA 建链端口与初始化通信端口不同；初始化通信端口仍按初始化方式配置，例如 default 模式下的实例端口或 unique id 模式下的 `SHMEM_UID_SESSION_ID`。
-- 若建链失败，请优先检查 RDMA 网卡连通性、GID index、交换机 PFC/ECN 等网络配置。
+RDMA 监听端口用于设备之间建链。并发作业还要分别配置主机侧初始化端口，例如 `tcp://127.0.0.1:8839` 和 `tcp://127.0.0.1:8849`。
+
+| 平台与建链路径 | 监听端口选择与排查 |
+| --- | --- |
+| Atlas A2/A3，HCOMM 9.3 及以上 | 使用支持 AIV Device RoCE 和 `HcommEndpointGetListenPort` 的配套 HCOMM 库。未设置 `HCCL_NPU_SOCKET_PORT_RANGE` 或设为 `auto` 时，由设备分配端口；指定范围时，检查同一设备 IP 上该范围是否仍有可用端口。在 SHMEM 日志中搜索 `actual rdma listen port` 查看实际值。 |
+| Atlas A2/A3，旧版 HCCP 路径 | SHMEM 默认从 10002 开始监听，失败后逐个递增重试。在日志中搜索 `start to listen on port` 查看实际值。 |
+| Ascend 950PR/950DT，RDMA V2 | 系统自动分配监听端口，并发进程或 SHMEM 实例无需逐个指定。 |
+
+若主机侧 bootstrap 绑定失败，检查初始化地址和端口占用。若设备监听已成功而 RDMA 建链失败，检查 RDMA 网卡连通性、GID index 和交换机 PFC/ECN 配置。
 
 ### 建链失败检查
 

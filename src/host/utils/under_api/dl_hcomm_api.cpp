@@ -22,6 +22,8 @@ bool DlHcommApi::gLoaded = false;
 void* DlHcommApi::gHcommHandle = nullptr;
 const char* DlHcommApi::gHcommLibName = "libhcomm.so";
 
+HcommEndpointGetDescNumFunc DlHcommApi::gHcommEndpointGetDescNum = nullptr;
+HcommEndpointGetDescsFunc DlHcommApi::gHcommEndpointGetDescs = nullptr;
 HcommEndpointCreateFunc DlHcommApi::gHcommEndpointCreate = nullptr;
 HcommEndpointDestroyFunc DlHcommApi::gHcommEndpointDestroy = nullptr;
 HcommEndpointGetListenPortFunc DlHcommApi::gHcommEndpointGetListenPort = nullptr;
@@ -36,16 +38,13 @@ HcommChannelConfigSetIntFunc DlHcommApi::gHcommChannelConfigSetInt = nullptr;
 HcommChannelCreateWithConfigFunc DlHcommApi::gHcommChannelCreateWithConfig = nullptr;
 
 namespace {
-// Soft symbol load: a missing symbol only means the running libhcomm.so predates the channel config
-// API. Leave the pointer null and warn; the caller falls back to the legacy HcommChannelCreate path.
+// Resolve APIs used only by specific transports without requiring them for every HCOMM caller.
 template <typename FuncType>
 void LoadOptionalSym(FuncType& target, void* handle, const char* symbolName)
 {
     target = reinterpret_cast<FuncType>(dlsym(handle, symbolName));
     if (target == nullptr) {
-        SHM_LOG_DEBUG(
-            "Optional symbol [" << symbolName << "] not found in libhcomm.so, shared jetty channel config "
-                                << "is unavailable and channel creation falls back to HcommChannelCreate");
+        SHM_LOG_DEBUG("Optional symbol [" << symbolName << "] not found in libhcomm.so");
     }
 }
 } // namespace
@@ -67,6 +66,8 @@ Result DlHcommApi::LoadLibrary()
         return ACLSHMEM_DL_FUNC_FAILED;
     }
 
+    LoadOptionalSym(gHcommEndpointGetDescNum, gHcommHandle, "HcommEndpointGetDescNum");
+    LoadOptionalSym(gHcommEndpointGetDescs, gHcommHandle, "HcommEndpointGetDescs");
     DL_LOAD_SYM(gHcommEndpointCreate, HcommEndpointCreateFunc, gHcommHandle, "HcommEndpointCreate");
     DL_LOAD_SYM(gHcommEndpointDestroy, HcommEndpointDestroyFunc, gHcommHandle, "HcommEndpointDestroy");
     DL_LOAD_SYM(
@@ -115,6 +116,8 @@ void DlHcommApi::CleanupLibrary()
         return;
     }
 
+    gHcommEndpointGetDescNum = nullptr;
+    gHcommEndpointGetDescs = nullptr;
     gHcommEndpointCreate = nullptr;
     gHcommEndpointDestroy = nullptr;
     gHcommEndpointGetListenPort = nullptr;

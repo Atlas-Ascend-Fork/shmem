@@ -19,6 +19,8 @@
 
 namespace shm {
 
+using HcommEndpointGetDescNumFunc = HcommResult (*)(int32_t, uint32_t*);
+using HcommEndpointGetDescsFunc = HcommResult (*)(int32_t, uint32_t*, EndpointDesc*);
 using HcommEndpointCreateFunc = HcommResult (*)(const EndpointDesc*, EndpointHandle*);
 using HcommEndpointDestroyFunc = HcommResult (*)(EndpointHandle);
 using HcommEndpointGetListenPortFunc = HcommResult (*)(EndpointHandle, uint32_t*);
@@ -49,6 +51,18 @@ class DlHcommApi {
 public:
     static Result LoadLibrary();
     static void CleanupLibrary();
+
+    static inline HcommResult HcommEndpointGetDescNum(int32_t userDevId, uint32_t* count)
+    {
+        return gHcommEndpointGetDescNum == nullptr ? HCOMM_RESULT_SYMBOL_UNAVAILABLE :
+                                                     gHcommEndpointGetDescNum(userDevId, count);
+    }
+
+    static inline HcommResult HcommEndpointGetDescs(int32_t userDevId, uint32_t* count, EndpointDesc* descs)
+    {
+        return gHcommEndpointGetDescs == nullptr ? HCOMM_RESULT_SYMBOL_UNAVAILABLE :
+                                                   gHcommEndpointGetDescs(userDevId, count, descs);
+    }
 
     static inline HcommResult HcommEndpointCreate(const EndpointDesc* endpoint, EndpointHandle* endpointHandle)
     {
@@ -139,6 +153,8 @@ private:
     static void* gHcommHandle;
     static const char* gHcommLibName;
 
+    static HcommEndpointGetDescNumFunc gHcommEndpointGetDescNum;
+    static HcommEndpointGetDescsFunc gHcommEndpointGetDescs;
     static HcommEndpointCreateFunc gHcommEndpointCreate;
     static HcommEndpointDestroyFunc gHcommEndpointDestroy;
     static HcommEndpointGetListenPortFunc gHcommEndpointGetListenPort;

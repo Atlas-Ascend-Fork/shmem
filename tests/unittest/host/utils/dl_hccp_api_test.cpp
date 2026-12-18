@@ -10,7 +10,19 @@
 
 #include <gtest/gtest.h>
 
+#include "utils/under_api/dl_comm_def.h"
 #include "utils/under_api/dl_hccp_api.h"
+
+TEST(InDieRdmaVersionTest, UsesHcommStartingAtHcomm93)
+{
+    for (const char* version :
+         {"9.3", "9.3.0", "9.3.0-beta.1", "9.3.T101", "9.3.0-T530", "9.3.1\r", "9.4.T101", "9.10.0", "10.0.0"}) {
+        EXPECT_TRUE(SupportsInDieRdmaHcomm(version)) << version;
+    }
+    for (const char* version : {"", "invalid", "9.3garbage", "9.3.", "8.5.0", "9.2.99", "9.2.T530"}) {
+        EXPECT_FALSE(SupportsInDieRdmaHcomm(version)) << version;
+    }
+}
 
 TEST(HccpSocketLayoutTest, CannFallbackUsesLegacyLayoutFor920BetaReleases)
 {

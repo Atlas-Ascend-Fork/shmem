@@ -54,18 +54,16 @@ ACLSHMEM_DEVICE uint32_t aclshmemi_roce_fill_wqe_write_read(
     aclshmemi_rdma_send_wr& wr, __gm__ aclshmemi_rdma_sq_ctx*& sq_context, __gm__ uint8_t* wqe_addr, uint32_t cur_head,
     aclshmemi_rdma_in_die_opcode_t opcode)
 {
-    constexpr uint32_t shift = 13;
     // Write WQE to HBM
-    uint64_t owner_bit = (cur_head >> shift) & 0x1;
-    uint32_t byte4 = (uint32_t)opcode & 0x1F;           // [0:4] opcode
-    byte4 |= ((~owner_bit) << 7) & (1 << 7);            // [7] owner_bit
-    byte4 |= 1 << 8;                                    // [8] IBV_SEND_SINGNALED
-    *(__gm__ uint32_t*)(wqe_addr) = byte4;              // control set by local parameter, see above lines
-    *(__gm__ uint32_t*)(wqe_addr + 4) = wr.message_len; // message size in bytes
-    *(__gm__ uint32_t*)(wqe_addr + 8) = 0;              // immt_data is always 0 till we provide poll CQ flow in AIV
-    *(__gm__ uint32_t*)(wqe_addr + 12) = 1 << 24;       // [120:127] num_sge = 1
-    *(__gm__ uint32_t*)(wqe_addr + 16) = 0;             // [128:151] start_sge_index = 0
-    *(__gm__ uint32_t*)(wqe_addr + 20) = wr.rkey;       // rkey
+    uint32_t byte4 = (uint32_t)opcode & 0x1F;             // [0:4] opcode
+    byte4 |= ((cur_head & sq_context->depth) == 0U) << 7; // [7] owner_bit
+    byte4 |= 1 << 8;                                      // [8] IBV_SEND_SINGNALED
+    *(__gm__ uint32_t*)(wqe_addr) = byte4;                // control set by local parameter, see above lines
+    *(__gm__ uint32_t*)(wqe_addr + 4) = wr.message_len;   // message size in bytes
+    *(__gm__ uint32_t*)(wqe_addr + 8) = 0;                // immt_data is always 0 till we provide poll CQ flow in AIV
+    *(__gm__ uint32_t*)(wqe_addr + 12) = 1 << 24;         // [120:127] num_sge = 1
+    *(__gm__ uint32_t*)(wqe_addr + 16) = 0;               // [128:151] start_sge_index = 0
+    *(__gm__ uint32_t*)(wqe_addr + 20) = wr.rkey;         // rkey
     *(__gm__ uint64_t*)(wqe_addr + 24) = (uint64_t)wr.remote_addr; // remote VA
 
     // Write SGE to HBM
@@ -139,23 +137,24 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell<aclshmemi_rdma_backend_t::I
  * mirroring aclshmemi_roce_xscale_fill_wqe_ub_write_read.
  *
  * @param wqe_addr           [in] Start address of the WQE in UB buffer.
- * @param wqe_head           [in] WQE head index (owner bit derived from head >> 13).
+ * @param wqe_head           [in] Monotonic WQE head index.
  * @param message_len        [in] Message length in bytes.
  * @param opcode             [in] IN_DIE RDMA opcode (WRITE / READ).
  * @param rkey               [in] Remote memory key.
  * @param remote_addr        [in] Remote GM address.
  * @param lkey               [in] Local memory key.
  * @param local_addr         [in] Local GM address.
+ * @param depth              [in] Actual SQ depth in entries.
  * @param isSubmit           [in] Request a CQE for submit; deferred WQEs do not request a CQE.
  * @return                   [out] WQE size in bytes (sizeof(aclshmemi_wqe_ctx) + sizeof(aclshmemi_sge_ctx)).
  */
 ACLSHMEM_DEVICE uint32_t aclshmemi_roce_in_die_fill_wqe_ub_write_read(
     __ubuf__ uint8_t* wqe_addr, uint32_t wqe_head, uint32_t message_len, aclshmemi_rdma_in_die_opcode_t opcode,
-    uint32_t rkey, __gm__ uint8_t* remote_addr, uint32_t lkey, __gm__ uint8_t* local_addr, bool isSubmit)
+    uint32_t rkey, __gm__ uint8_t* remote_addr, uint32_t lkey, __gm__ uint8_t* local_addr, uint32_t depth,
+    bool isSubmit)
 {
-    uint32_t owner = (wqe_head >> 13) & 1;
-    uint32_t byte4 =
-        static_cast<uint32_t>(opcode) | ((~owner << 7) & (1u << 7)) | (static_cast<uint32_t>(isSubmit) << 8);
+    const uint32_t owner = (wqe_head & depth) == 0U;
+    uint32_t byte4 = static_cast<uint32_t>(opcode) | (owner << 7) | (static_cast<uint32_t>(isSubmit) << 8);
     *(__ubuf__ uint32_t*)wqe_addr = byte4;
     *(__ubuf__ uint32_t*)(wqe_addr + 4) = message_len;
     *(__ubuf__ uint32_t*)(wqe_addr + 8) = 0;
@@ -176,10 +175,9 @@ aclshmemi_roce_fill_wqe_ub<aclshmemi_rdma_backend_t::IN_DIE, aclshmemi_rdma_opco
     __ubuf__ uint8_t* wqe_addr, uint32_t wqe_head, uint32_t message_len, uint32_t rkey, __gm__ uint8_t* remote_addr,
     uint32_t lkey, __gm__ uint8_t* local_addr, uint32_t depth, bool isSubmit)
 {
-    (void)depth;
     return aclshmemi_roce_in_die_fill_wqe_ub_write_read(
         wqe_addr, wqe_head, message_len, aclshmemi_rdma_in_die_opcode_t::OP_RDMA_WRITE, rkey, remote_addr, lkey,
-        local_addr, isSubmit);
+        local_addr, depth, isSubmit);
 }
 
 template <>
@@ -188,10 +186,9 @@ aclshmemi_roce_fill_wqe_ub<aclshmemi_rdma_backend_t::IN_DIE, aclshmemi_rdma_opco
     __ubuf__ uint8_t* wqe_addr, uint32_t wqe_head, uint32_t message_len, uint32_t rkey, __gm__ uint8_t* remote_addr,
     uint32_t lkey, __gm__ uint8_t* local_addr, uint32_t depth, bool isSubmit)
 {
-    (void)depth;
     return aclshmemi_roce_in_die_fill_wqe_ub_write_read(
         wqe_addr, wqe_head, message_len, aclshmemi_rdma_in_die_opcode_t::OP_RDMA_READ, rkey, remote_addr, lkey,
-        local_addr, isSubmit);
+        local_addr, depth, isSubmit);
 }
 
 template <>

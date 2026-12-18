@@ -17,6 +17,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <regex>
 #include "shmemi_file_util.h"
 #include "dl_comm_def.h"
 #include "utils/shmemi_logger.h"
@@ -165,6 +166,13 @@ std::string GetHcommVersion()
         }
     });
     return cachedHcommVersion;
+}
+
+bool SupportsInDieRdmaHcomm(const std::string& hcommVersion)
+{
+    static const std::regex pattern(R"(^([0-9]+\.[0-9]+)(?:\.[0-9]+)*(?:[.-][A-Za-z][A-Za-z0-9.-]*)?[[:space:]]*$)");
+    std::smatch match;
+    return std::regex_match(hcommVersion, match, pattern) && VersionGreaterOrEqual(match[1].str(), "9.3");
 }
 
 bool CannVersionCheck(const std::string& requiredVer)

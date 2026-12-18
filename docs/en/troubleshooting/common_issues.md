@@ -238,11 +238,17 @@ After the configuration is complete, run `rdma_demo` on the NPU cards using the 
 
 ### RDMA port management rules
 
-The RDMA V2 connection setup listening port of Ascend 950PR&950DT products is automatically allocated by the system. You do not need to configure the RDMA connection setup port.
+On Atlas A2/A3, the IN_DIE RDMA transport supports one queue pair (QP) per peer. Configure the RDMA QP count as `1`.
 
-- When multiple processes or multiple SHMEM instances are started on the same RDMA IP address, you do not need to manually allocate an RDMA connection setup port for each process.
-- The RDMA connection setup port is different from the initialization communication port. The initialization communication port is still configured by the initialization mode, for example, the instance port in default mode or `SHMEM_UID_SESSION_ID` in unique id mode.
-- If connection setup fails, check the RDMA NIC connectivity, GID index, and switch PFC/ECN network configurations first.
+The RDMA listener connects devices. Concurrent jobs also need separate host bootstrap ports, for example `tcp://127.0.0.1:8839` and `tcp://127.0.0.1:8849`.
+
+| Platform and transport | Listener port selection and troubleshooting |
+| --- | --- |
+| Atlas A2/A3, HCOMM 9.3 or later | Use an HCOMM build that supports AIV Device RoCE and `HcommEndpointGetListenPort`. When `HCCL_NPU_SOCKET_PORT_RANGE` is unset or set to `auto`, the device allocates the port. If you specify a range, check for available ports on the same device IP. Search the SHMEM log for `actual rdma listen port` to find the selected port. |
+| Atlas A2/A3, legacy HCCP | SHMEM starts at port 10002 by default and tries successive ports if listening fails. Search the log for `start to listen on port` to find the selected port. |
+| Ascend 950PR/950DT, RDMA V2 | The system allocates listener ports automatically for concurrent processes or SHMEM instances. |
+
+If host bootstrap fails to bind, check the initialization address and port availability. If device listening succeeds but RDMA connection setup fails, check RDMA NIC connectivity, the GID index, and the switch PFC/ECN settings.
 
 ### Connection setup failure check
 

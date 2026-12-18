@@ -30,6 +30,7 @@ public:
     static void CleanupLibrary();
     static Result LoadExtendLibrary(DlApiExtendLibraryType libraryType);
     static AscendSocType GetAscendSocType();
+    static bool UseHcommForInDieRdma();
 };
 } // namespace shm
 

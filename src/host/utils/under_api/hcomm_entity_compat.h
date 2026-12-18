@@ -27,6 +27,7 @@ constexpr uint32_t COMM_ADDR_EID_LEN = 16U;
 constexpr uint32_t HCOMM_CHANNEL_MAGIC_WORD = 0x0fcf0f0fU;
 constexpr uint32_t HCOMM_CHANNEL_VERSION_ONE = 1U;
 constexpr uint32_t HCOMM_CHANNEL_VERSION = 3U;
+constexpr uint32_t HCOMM_CHANNEL_VERSION_ROCE_QUEUE_DEPTH = 4U;
 constexpr uint32_t HCOMM_CHANNEL_NAME_MAX_LEN = 191U;
 
 enum class CommEngine : int32_t {
@@ -198,6 +199,10 @@ struct HcommChannelDesc {
             uint8_t tc;
             uint8_t sl;
             uint32_t qpThreshold;
+            uint32_t cqAttrFlags;
+            uint16_t* srcPortList;
+            uint32_t sqDepth;
+            uint32_t scqDepth;
         } roceAttr;
         struct {
             uint32_t qos;

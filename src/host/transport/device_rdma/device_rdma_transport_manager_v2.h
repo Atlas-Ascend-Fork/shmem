@@ -17,6 +17,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,11 +60,16 @@ public:
     TransportDeviceInfo GetDeviceInfo() const override;
 
 private:
-    Result CreateEndpoint();
+    Result OpenInDieEndpoint(int32_t userId, const TransportOptions& options);
+    Result ResolveInDieEndpoint(
+        int32_t userId, const TransportOptions& options, const std::vector<EndpointDesc>& endpoints,
+        EndpointDesc& desc);
+    Result ResolveHostEndpoint(const TransportOptions& options, EndpointDesc& desc);
+    Result CreateEndpoint(const EndpointDesc& endpointDesc);
     Result InitActualListenPort();
+    Result DestroyChannels();
     Result DestroyEndpoint();
     Result BuildEndpointDesc(EndpointDesc& desc);
-    void ClearAllRegisterMRs();
     int CheckPrepareOptions(const HybmTransPrepareOptions& options);
     void PrintHostInfo(AiQpRMAQueueInfo& copyInfo);
     Result FillRdmaInfo();
@@ -78,6 +84,15 @@ private:
     Result GetRdmaInfoFromChannelEntity(AiQpRMAQueueInfo* copyInfo, const std::vector<ChannelHandle>& channelPtrs);
 
 private:
+    // Enumerating an A2/A3 device releases its HDC session. Keep its descriptors
+    // until the last SHMEM endpoint on that physical device has been destroyed.
+    struct InDieDeviceEndpoints {
+        std::vector<EndpointDesc> descriptors;
+        size_t endpointCount{0};
+    };
+    static std::mutex inDieEndpointsMutex_;
+    static std::map<uint32_t, InDieDeviceEndpoints> inDieEndpoints_;
+
     uint32_t rankId_{0};
     uint32_t rankCount_{1};
     uint32_t qpNum_{1};

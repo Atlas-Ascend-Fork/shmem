@@ -14,8 +14,9 @@
 #include "composite_transport_manager.h"
 #include "transport_def.h"
 #include "device_rdma_transport_manager.h"
-#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT) || defined(ACLSHMEM_IN_DIE_HCOMM_SUPPORT)
 #include "device_rdma_transport_manager_v2.h"
+#include "dl_api.h"
 #endif
 #include "device_sdma_transport_manager.h"
 #if defined(ACLSHMEM_SOC_950)
@@ -81,9 +82,12 @@ std::shared_ptr<TransportManager> TransportManager::Create(TransportType type)
         case TT_HCCP:
 #if defined(ACLSHMEM_RDMA_V2_SUPPORT)
             return std::make_shared<device::RdmaTransportManagerV2>();
-#else
-            return std::make_shared<device::RdmaTransportManager>();
+#elif defined(ACLSHMEM_IN_DIE_HCOMM_SUPPORT)
+            if (DlApi::UseHcommForInDieRdma()) {
+                return std::make_shared<device::RdmaTransportManagerV2>();
+            }
 #endif
+            return std::make_shared<device::RdmaTransportManager>();
         case TT_SDMA:
             return std::make_shared<device::SdmaTransportManager>();
 #if defined(ACLSHMEM_SOC_950)

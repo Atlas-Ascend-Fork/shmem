@@ -17,7 +17,9 @@
 #include "device_rdma_common.h"
 #include "device_rdma_helper.h"
 #include "init/shmemi_init.h"
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
 #include "transport/topo/topo_reader.h"
+#endif
 #include "device_rdma_transport_manager_v2.h"
 
 #include <chrono>
@@ -33,8 +35,17 @@ namespace transport {
 namespace device {
 namespace {
 
+#if defined(ACLSHMEM_IN_DIE_HCOMM_SUPPORT)
+constexpr bool IN_DIE_RDMA = true;
+#else
+constexpr bool IN_DIE_RDMA = false;
+#endif
+
 constexpr uint32_t ATOMIC_MAX_NUM = 128;
-constexpr uint32_t RDMA_CHANNEL_MEM_HANDLE_NUM = 2;
+// Request the same send queue depths as the legacy HCCP transport.
+constexpr uint32_t IN_DIE_QUEUE_DEPTH = 8192U;
+// IN_DIE channels exchange only the user MR. Ascend950 also exchanges the atomic buffer.
+constexpr uint32_t RDMA_CHANNEL_MEM_HANDLE_NUM = IN_DIE_RDMA ? 1U : 2U;
 // 非阻塞建链状态轮询参数(按通道个数缩放)
 constexpr uint32_t CHANNEL_STATUS_POLL_INTERVAL_PER_CH_MS = 10;   // 单通道单次轮询间隔(ms)
 constexpr uint32_t CHANNEL_STATUS_POLL_TIMEOUT_PER_CH_MS = 60000; // 单通道建链就绪等待超时(ms) = 1min
@@ -165,7 +176,8 @@ void DecodePackedDbVendorSpecified(uint64_t dbVendorSpecified, uint8_t& mtuShift
 
 DecodedRoceSqContext DecodeRoceSqContext(const SqContext& context) noexcept
 {
-    if (LooksLikeInitialSqContext(context)) {
+    // A2/A3 AIV exports separate hardware and software doorbell addresses.
+    if (!IN_DIE_RDMA && LooksLikeInitialSqContext(context)) {
         const auto initial = ExtractSqContextRoceInitial(context);
         return {
             "initial",
@@ -193,14 +205,16 @@ DecodedRoceSqContext DecodeRoceSqContext(const SqContext& context) noexcept
         DecodePackedDbVendorSpecified(vendor.DbVendorSpecified, mtuShift, dbCos);
     }
 
+    const auto dbMode = IN_DIE_RDMA && splitDb.dbHwVa != 0 ? DBMode::HW_DB : DBMode::SW_DB;
     return {abiName,          splitDb.qpn,      splitDb.sqVa,   splitDb.wqeSize, splitDb.depth,
-            splitDb.headAddr, splitDb.tailAddr, splitDb.dbHwVa, splitDb.dbSwVa,  DBMode::SW_DB,
+            splitDb.headAddr, splitDb.tailAddr, splitDb.dbHwVa, splitDb.dbSwVa,  dbMode,
             splitDb.sl,       mtuShift,         dbCos};
 }
 
 DecodedRoceCqContext DecodeRoceCqContext(const CqContext& context) noexcept
 {
-    if (LooksLikeInitialCqContext(context)) {
+    // A2/A3 AIV exports separate hardware and software doorbell addresses.
+    if (!IN_DIE_RDMA && LooksLikeInitialCqContext(context)) {
         const auto initial = ExtractCqContextRoceInitial(context);
         return {
             "initial",
@@ -218,28 +232,30 @@ DecodedRoceCqContext DecodeRoceCqContext(const CqContext& context) noexcept
     const auto splitDb = ExtractCqContextRoceSplitDb(context);
     const auto vendor = ExtractCqContextRoceVendorSpecified(context);
     return {
-        IsDbVendorSpecifiedValid(vendor.DbVendorSpecified) ? "db-vendor-specified" : "split-db",
-        splitDb.cqn,
-        splitDb.cqVa,
-        splitDb.cqeSize,
-        splitDb.cqDepth,
-        splitDb.headAddr,
-        splitDb.tailAddr,
-        splitDb.dbHwVa,
-        splitDb.dbSwVa,
-        DBMode::SW_DB};
+        IsDbVendorSpecifiedValid(vendor.DbVendorSpecified) ? "db-vendor-specified" : "split-db", splitDb.cqn,
+        splitDb.cqVa, splitDb.cqeSize, splitDb.cqDepth, splitDb.headAddr, splitDb.tailAddr,
+        // A2/A3 AIV exports the SCQ software doorbell in dbHwVa (HCOMM !7200).
+        splitDb.dbHwVa, splitDb.dbSwVa, DBMode::SW_DB};
 }
 } // namespace
 
+std::mutex RdmaTransportManagerV2::inDieEndpointsMutex_;
+std::map<uint32_t, RdmaTransportManagerV2::InDieDeviceEndpoints> RdmaTransportManagerV2::inDieEndpoints_;
+
 RdmaTransportManagerV2::~RdmaTransportManagerV2()
 {
-    ReleaseActiveQpList(activeQpOffsetsAddress_, activeQpIndicesAddress_);
-    ClearAllRegisterMRs();
-    DestroyEndpoint();
+    const auto ret = CloseDevice();
+    if (ret != ACLSHMEM_SUCCESS) {
+        SHM_LOG_ERROR("rank[" << rankId_ << "] CloseDevice failed during RDMA manager destruction: " << ret);
+    }
 }
 
 Result RdmaTransportManagerV2::OpenDevice(const TransportOptions& options)
 {
+    if (endpointHandle_ != nullptr) {
+        SHM_LOG_ERROR("RDMA endpoint is already open");
+        return ACLSHMEM_INVALID_PARAM;
+    }
     int32_t userId = -1;
     int32_t logicId = -1;
 
@@ -278,40 +294,130 @@ Result RdmaTransportManagerV2::OpenDevice(const TransportOptions& options)
         SHM_LOG_ERROR("rank[" << rankId_ << "] invalid rdma qp num: " << qpNum_);
         return ACLSHMEM_INVALID_PARAM;
     }
-    if (options.type == IpV4) {
-        deviceIp_.type = IpV4;
-    } else if (options.type == IpV6) {
-        deviceIp_.type = IpV6;
+    if (IN_DIE_RDMA && (qpNum_ != 1 || rankCount_ == 0 || rankId_ >= rankCount_)) {
+        SHM_LOG_ERROR("rank[" << rankId_ << "] invalid IN_DIE RDMA rank or QP count.");
+        return ACLSHMEM_INVALID_PARAM;
     }
-
-    if (!TopoReader::ParseRdmaNetAddr(phyId_, deviceIp_)) {
-        SHM_LOG_ERROR("rank[" << rankId_ << "] ParseRdmaNetAddr failed for phyId " << phyId_);
-        return ACLSHMEM_INNER_ERROR;
+    if constexpr (IN_DIE_RDMA) {
+        ret = OpenInDieEndpoint(userId, options);
+    } else {
+        EndpointDesc desc{};
+        ret = ResolveHostEndpoint(options, desc);
+        if (ret == ACLSHMEM_SUCCESS) {
+            ret = CreateEndpoint(desc);
+        }
     }
-
-    ret = CreateEndpoint();
     if (ret != ACLSHMEM_SUCCESS) {
-        SHM_LOG_ERROR("rank[" << rankId_ << "] CreateEndpoint failed: " << ret);
         return ret;
     }
-
     ret = InitActualListenPort();
-    if (ret != ACLSHMEM_SUCCESS) {
-        DestroyEndpoint();
-        return ret;
+    if (ret == ACLSHMEM_SUCCESS) {
+        nicInfo_ = GenerateDeviceNic(deviceIp_, devicePort_);
+        SHM_LOG_DEBUG("rank[" << rankId_ << "] nicInfo_=" << nicInfo_);
+        if (!ReserveRdmaInfoSpace()) {
+            SHM_LOG_ERROR("rank[" << rankId_ << "] reserve rdma info space failed.");
+            ret = ACLSHMEM_INNER_ERROR;
+        }
     }
-
-    nicInfo_ = GenerateDeviceNic(deviceIp_, devicePort_);
-    SHM_LOG_DEBUG("rank[" << rankId_ << "] nicInfo_=" << nicInfo_);
-
-    if (!ReserveRdmaInfoSpace()) {
-        SHM_LOG_ERROR("rank[" << rankId_ << "] reserve rdma info space failed.");
-        DestroyEndpoint();
-        return ACLSHMEM_INNER_ERROR;
+    if (ret != ACLSHMEM_SUCCESS) {
+        const auto cleanupRet = DestroyEndpoint();
+        if (cleanupRet != ACLSHMEM_SUCCESS) {
+            SHM_LOG_ERROR(
+                "rank[" << rankId_ << "] OpenDevice failed: " << ret
+                        << ", DestroyEndpoint during rollback also failed: " << cleanupRet);
+        }
+        return ret;
     }
 
     SHM_LOG_INFO("rank[" << rankId_ << "] open device with " << options << " success.");
     return ACLSHMEM_SUCCESS;
+}
+
+static Result QueryInDieEndpoints(int32_t userId, std::vector<EndpointDesc>& endpoints)
+{
+    uint32_t count = 0;
+    auto ret = DlHcommApi::HcommEndpointGetDescNum(userId, &count);
+    if (ret != 0 || count == 0) {
+        SHM_LOG_ERROR("HcommEndpointGetDescNum userId=" << userId << ", ret=" << ret << ", count=" << count);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    endpoints.resize(count);
+    if (EndpointDescInit(endpoints.data(), count) != 0) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    ret = DlHcommApi::HcommEndpointGetDescs(userId, &count, endpoints.data());
+    if (ret != 0 || count > endpoints.size()) {
+        SHM_LOG_ERROR("HcommEndpointGetDescs userId=" << userId << ", ret=" << ret << ", count=" << count);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    endpoints.resize(count);
+    return ACLSHMEM_SUCCESS;
+}
+
+Result RdmaTransportManagerV2::ResolveInDieEndpoint(
+    int32_t userId, const TransportOptions& options, const std::vector<EndpointDesc>& endpoints, EndpointDesc& desc)
+{
+    for (const auto family : {IpV4, IpV6}) {
+        if (options.type != IPNONE && options.type != family) {
+            continue;
+        }
+        for (const auto& endpoint : endpoints) {
+            if (endpoint.protocol != COMM_PROTOCOL_ROCE || endpoint.loc.locType != ENDPOINT_LOC_TYPE_DEVICE) {
+                continue;
+            }
+            const auto& addr = endpoint.commAddr;
+            if (family == IpV4 && addr.type == COMM_ADDR_TYPE_IP_V4 && addr.addr.s_addr != INADDR_ANY) {
+                deviceIp_.ip.ipv4 = addr.addr;
+            } else if (family == IpV6 && addr.type == COMM_ADDR_TYPE_IP_V6 && !IN6_IS_ADDR_UNSPECIFIED(&addr.addr6)) {
+                deviceIp_.ip.ipv6 = addr.addr6;
+            } else {
+                continue;
+            }
+            deviceIp_.type = family;
+            desc = endpoint;
+            return ACLSHMEM_SUCCESS;
+        }
+    }
+    SHM_LOG_ERROR("No matching Device RoCE endpoint for user device " << userId);
+    return ACLSHMEM_INNER_ERROR;
+}
+
+Result RdmaTransportManagerV2::OpenInDieEndpoint(int32_t userId, const TransportOptions& options)
+{
+    std::lock_guard<std::mutex> lock(inDieEndpointsMutex_);
+    auto& device = inDieEndpoints_[phyId_];
+    if (device.descriptors.empty()) {
+        auto ret = QueryInDieEndpoints(userId, device.descriptors);
+        if (ret != ACLSHMEM_SUCCESS) {
+            inDieEndpoints_.erase(phyId_);
+            return ret;
+        }
+    }
+    EndpointDesc desc{};
+    auto ret = ResolveInDieEndpoint(userId, options, device.descriptors, desc);
+    if (ret == ACLSHMEM_SUCCESS) {
+        ret = CreateEndpoint(desc);
+    }
+    if (ret == ACLSHMEM_SUCCESS) {
+        ++device.endpointCount;
+    } else if (device.endpointCount == 0) {
+        inDieEndpoints_.erase(phyId_);
+    }
+    return ret;
+}
+
+Result RdmaTransportManagerV2::ResolveHostEndpoint(const TransportOptions& options, EndpointDesc& desc)
+{
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+    if (options.type == IpV4 || options.type == IpV6) {
+        deviceIp_.type = options.type;
+    }
+    if (TopoReader::ParseRdmaNetAddr(phyId_, deviceIp_)) {
+        return BuildEndpointDesc(desc);
+    }
+    SHM_LOG_ERROR("rank[" << rankId_ << "] ParseRdmaNetAddr failed for phyId " << phyId_);
+#endif
+    return ACLSHMEM_INNER_ERROR;
 }
 
 Result RdmaTransportManagerV2::InitActualListenPort()
@@ -358,23 +464,16 @@ Result RdmaTransportManagerV2::BuildEndpointDesc(EndpointDesc& desc)
     return ACLSHMEM_SUCCESS;
 }
 
-Result RdmaTransportManagerV2::CreateEndpoint()
+Result RdmaTransportManagerV2::CreateEndpoint(const EndpointDesc& endpointDesc)
 {
     if (endpointHandle_ != nullptr) {
         SHM_LOG_INFO("rank[" << rankId_ << "] endpoint already created.");
         return ACLSHMEM_SUCCESS;
     }
 
-    EndpointDesc endpointDesc{};
-    auto ret = BuildEndpointDesc(endpointDesc);
-    if (ret != ACLSHMEM_SUCCESS) {
-        SHM_LOG_ERROR("rank[" << rankId_ << "] build endpoint desc failed: " << ret);
-        return ret;
-    }
-
     SHM_LOG_DEBUG(
-        "rank[" << rankId_ << "] HcommEndpointCreate, protocol=COMM_PROTOCOL_ROCE, locType=ENDPOINT_LOC_TYPE_HOST"
-                << ", devPhyId=" << phyId_);
+        "rank[" << rankId_ << "] HcommEndpointCreate, protocol=COMM_PROTOCOL_ROCE, locType="
+                << static_cast<int>(endpointDesc.loc.locType) << ", devPhyId=" << phyId_);
     HcommResult hret = DlHcommApi::HcommEndpointCreate(&endpointDesc, &endpointHandle_);
     if (hret != 0) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] HcommEndpointCreate failed: " << hret);
@@ -394,7 +493,21 @@ Result RdmaTransportManagerV2::DestroyEndpoint()
     }
 
     if (endpointHandle_ != nullptr) {
-        ACLSHMEM_CHECK_RET(DlHcommApi::HcommEndpointDestroy(endpointHandle_));
+        std::unique_lock<std::mutex> lock(inDieEndpointsMutex_, std::defer_lock);
+        if constexpr (IN_DIE_RDMA) {
+            lock.lock();
+        }
+        HcommResult hret = DlHcommApi::HcommEndpointDestroy(endpointHandle_);
+        if (hret != 0) {
+            SHM_LOG_ERROR("rank[" << rankId_ << "] HcommEndpointDestroy failed: " << hret);
+            return ACLSHMEM_INNER_ERROR;
+        }
+        if constexpr (IN_DIE_RDMA) {
+            auto it = inDieEndpoints_.find(phyId_);
+            if (it != inDieEndpoints_.end() && --it->second.endpointCount == 0) {
+                inDieEndpoints_.erase(it);
+            }
+        }
         endpointHandle_ = nullptr;
     }
 
@@ -419,15 +532,23 @@ TransportDeviceInfo RdmaTransportManagerV2::GetDeviceInfo() const
     return info;
 }
 
-Result RdmaTransportManagerV2::CloseDevice()
+Result RdmaTransportManagerV2::DestroyChannels()
 {
-    if (!channelPtrs_.empty()) {
-        ACLSHMEM_CHECK_RET(DlHcommApi::HcommChannelDestroy(
-            reinterpret_cast<const ChannelHandle*>(channelPtrs_.data()), channelPtrs_.size()));
-        channelPtrs_.clear();
+    while (!channelPtrs_.empty()) {
+        auto ret = DlHcommApi::HcommChannelDestroy(&channelPtrs_.back(), 1);
+        if (ret != 0) {
+            SHM_LOG_ERROR("rank[" << rankId_ << "] HcommChannelDestroy failed: " << ret);
+            return ret;
+        }
+        channelPtrs_.pop_back();
     }
     channelRecords_.clear();
+    return ACLSHMEM_SUCCESS;
+}
 
+Result RdmaTransportManagerV2::CloseDevice()
+{
+    ACLSHMEM_CHECK_RET(DestroyChannels());
     while (!registeredMRs_.empty()) {
         ACLSHMEM_CHECK_RET(UnregisterMemoryRegion(registeredMRs_.begin()->first));
     }
@@ -515,17 +636,6 @@ Result RdmaTransportManagerV2::GetPrimaryMemoryHandle(HcommMemHandle& memHandle)
     return ACLSHMEM_SUCCESS;
 }
 
-void RdmaTransportManagerV2::ClearAllRegisterMRs()
-{
-    for (auto it = registeredMRs_.begin(); it != registeredMRs_.end(); ++it) {
-        HcommResult hret = DlHcommApi::HcommMemUnreg(endpointHandle_, it->second.memHandle);
-        if (hret != 0) {
-            SHM_LOG_WARN("rank[" << rankId_ << "] HcommMemUnreg addr=" << it->first << " failed: " << hret);
-        }
-    }
-    registeredMRs_.clear();
-}
-
 Result RdmaTransportManagerV2::Prepare(const HybmTransPrepareOptions& options)
 {
     SHM_LOG_DEBUG("rank[" << rankId_ << "] RdmaTransportManagerV2 Prepare with : " << options);
@@ -555,14 +665,23 @@ Result RdmaTransportManagerV2::Connect()
 {
     SHM_LOG_DEBUG("rank[" << rankId_ << "] RdmaTransportManagerV2 Connect");
 
+    if (!channelPtrs_.empty()) {
+        SHM_LOG_ERROR("rank[" << rankId_ << "] close existing RDMA channels before reconnecting.");
+        return ACLSHMEM_INVALID_PARAM;
+    }
     if (endpointHandle_ == nullptr) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] endpoint not created, please call Prepare first");
         return ACLSHMEM_INNER_ERROR;
     }
 
-    auto consistencyRet = planConfirmed_ ? ACLSHMEM_SUCCESS : CheckQpNumConsistency();
-    if (consistencyRet != ACLSHMEM_SUCCESS) {
-        return consistencyRet;
+    if (IN_DIE_RDMA && rankCount_ == 1) {
+        return FillRdmaInfo();
+    }
+    if (!IN_DIE_RDMA && !planConfirmed_) {
+        auto consistencyRet = CheckQpNumConsistency();
+        if (consistencyRet != ACLSHMEM_SUCCESS) {
+            return consistencyRet;
+        }
     }
 
     const uint64_t peerCount = static_cast<uint64_t>(rankCount_ - 1);
@@ -581,7 +700,7 @@ Result RdmaTransportManagerV2::Connect()
     }
     uint32_t channelNum = static_cast<uint32_t>(channelNum64);
 
-    if (!RegisterAtomicMemory()) {
+    if (!IN_DIE_RDMA && !RegisterAtomicMemory()) {
         return ACLSHMEM_INNER_ERROR;
     }
 
@@ -634,11 +753,16 @@ Result RdmaTransportManagerV2::Connect()
                 desc.remoteEndpoint.commAddr.type = COMM_ADDR_TYPE_IP_V6;
                 desc.remoteEndpoint.commAddr.addr6 = rankIt->second.network.ip.ipv6.sin6_addr;
             }
+            if (IN_DIE_RDMA) {
+                desc.remoteEndpoint.loc.locType = ENDPOINT_LOC_TYPE_DEVICE;
+            }
             desc.notifyNum = 3;
             desc.exchangeAllMems = false;
             HcommMemHandle* memHandles = channelMemHandles.data() + chIdx * RDMA_CHANNEL_MEM_HANDLE_NUM;
             memHandles[0] = primaryMemHandle;
-            memHandles[1] = atomicMemHandle_;
+            if constexpr (!IN_DIE_RDMA) {
+                memHandles[1] = atomicMemHandle_;
+            }
             desc.memHandles = memHandles;
             desc.memHandleNum = RDMA_CHANNEL_MEM_HANDLE_NUM;
             desc.roceAttr.queueNum = 1;
@@ -646,7 +770,13 @@ Result RdmaTransportManagerV2::Connect()
             desc.roceAttr.sl = roceSl;
             desc.roceAttr.retryCnt = DEFAULT_ROCE_RETRY_CNT;
             desc.roceAttr.retryInterval = DEFAULT_ROCE_RETRY_INTERVAL;
-            SetChannelDescCqAttrFlags(desc, cqAttrFlags_);
+            if constexpr (IN_DIE_RDMA) {
+                desc.header.version = HCOMM_CHANNEL_VERSION_ROCE_QUEUE_DEPTH;
+                desc.roceAttr.srcPortList = nullptr;
+                desc.roceAttr.sqDepth = IN_DIE_QUEUE_DEPTH;
+                desc.roceAttr.scqDepth = IN_DIE_QUEUE_DEPTH;
+                SetChannelDescCqAttrFlags(desc, cqAttrFlags_);
+            }
             desc.socket = nullptr;
             desc.role = isServer ? HCOMM_SOCKET_ROLE_SERVER : HCOMM_SOCKET_ROLE_CLIENT;
             desc.port = isServer ? devicePort_ : remotePort;
@@ -672,10 +802,8 @@ Result RdmaTransportManagerV2::Connect()
     }
     SHM_LOG_DEBUG("rank[" << rankId_ << "] HcommChannelCreate success, channelNum=" << channelNum);
 
-    auto channelGuard = shm::utils::make_scope_guard(channelPtrs_.data(), [this, channelNum](ChannelHandle*) {
-        DlHcommApi::HcommChannelDestroy(reinterpret_cast<const ChannelHandle*>(channelPtrs_.data()), channelNum);
-        channelPtrs_.clear();
-    });
+    auto channelGuard =
+        shm::utils::make_scope_guard(channelPtrs_.data(), [this](ChannelHandle*) { (void)DestroyChannels(); });
 
     const uint32_t pollIntervalMs = channelNum * CHANNEL_STATUS_POLL_INTERVAL_PER_CH_MS;
     const uint32_t pollTimeoutMs = channelNum * CHANNEL_STATUS_POLL_TIMEOUT_PER_CH_MS;
@@ -896,7 +1024,9 @@ Result RdmaTransportManagerV2::FillRdmaInfo()
 
     FillQpPreSettingCopyInfo(copyInfo);
 
-    auto ret = GetRdmaInfoFromChannelEntity(copyInfo, channelPtrs_);
+    // A single-rank IN_DIE instance has no peer channel or remote queue state.
+    auto ret =
+        (IN_DIE_RDMA && rankCount_ == 1) ? ACLSHMEM_SUCCESS : GetRdmaInfoFromChannelEntity(copyInfo, channelPtrs_);
     if (ret != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] GetRdmaInfoFromChannelEntity failed: " << ret);
         return ret;
@@ -957,7 +1087,7 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
                 localInfoRead = true;
             }
         }
-        if (hostEntity.localBufferNum > 1) {
+        if constexpr (!IN_DIE_RDMA) {
             RegedBufferEntity atomicLocalBuffer{};
             aclRet = DlAclApi::AclrtMemcpy(
                 &atomicLocalBuffer, sizeof(RegedBufferEntity),
@@ -1063,7 +1193,23 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
                     return ACLSHMEM_INNER_ERROR;
                 }
 
-                CopyAiWQInfo(copyInfo->sq[static_cast<uint64_t>(remoteRank) * qpNum_ + qpIdx], sqContexts[0]);
+                if (IN_DIE_RDMA && sqContexts[0].type != SQ_CONTEXT_TYPE_ROCE) {
+                    SHM_LOG_ERROR("rank[" << rankId_ << "] expected RoCE SQ context for peer " << remoteRank);
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                auto& queue = copyInfo->sq[static_cast<uint64_t>(remoteRank) * qpNum_ + qpIdx];
+                CopyAiWQInfo(queue, sqContexts[0]);
+                if (IN_DIE_RDMA && (queue.depth == 0 || (queue.depth & (queue.depth - 1U)) != 0)) {
+                    SHM_LOG_ERROR(
+                        "rank[" << rankId_ << "] invalid SQ depth " << queue.depth << ", peer=" << remoteRank);
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                if (IN_DIE_RDMA && queue.dbAddr == 0) {
+                    SHM_LOG_ERROR(
+                        "rank[" << rankId_ << "] empty SQ doorbell address for peer " << remoteRank
+                                << ", qp=" << qpIdx);
+                    return ACLSHMEM_INNER_ERROR;
+                }
             } else {
                 SHM_LOG_ERROR(
                     "rank[" << rankId_ << "] sqNum = 0 || sqContextAddr is null, rank=" << remoteRank
@@ -1083,7 +1229,23 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
                     return ACLSHMEM_INNER_ERROR;
                 }
 
-                CopyAiCQInfo(copyInfo->scq[static_cast<uint64_t>(remoteRank) * qpNum_ + qpIdx], cqContexts[0]);
+                if (IN_DIE_RDMA && cqContexts[0].type != CQ_CONTEXT_TYPE_ROCE) {
+                    SHM_LOG_ERROR("rank[" << rankId_ << "] expected RoCE SCQ context for peer " << remoteRank);
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                auto& queue = copyInfo->scq[static_cast<uint64_t>(remoteRank) * qpNum_ + qpIdx];
+                CopyAiCQInfo(queue, cqContexts[0]);
+                if (IN_DIE_RDMA && (queue.depth == 0 || (queue.depth & (queue.depth - 1U)) != 0)) {
+                    SHM_LOG_ERROR(
+                        "rank[" << rankId_ << "] invalid SCQ depth " << queue.depth << ", peer=" << remoteRank);
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                if (IN_DIE_RDMA && queue.dbAddr == 0) {
+                    SHM_LOG_ERROR(
+                        "rank[" << rankId_ << "] empty SCQ doorbell address for peer " << remoteRank
+                                << ", qp=" << qpIdx);
+                    return ACLSHMEM_INNER_ERROR;
+                }
             } else {
                 SHM_LOG_ERROR(
                     "rank[" << rankId_ << "] cqNum = 0 || cqContextAddr is null, rank=" << remoteRank
@@ -1092,15 +1254,17 @@ Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(
             }
         }
 
-        const size_t atomicSizePerRank = ATOMIC_MAX_NUM * sizeof(uint64_t);
-        const uint64_t atomicAddr =
-            reinterpret_cast<uint64_t>(static_cast<char*>(atomicSharedMemory_) + it->first * atomicSizePerRank);
-        for (uint32_t qpIdx : BuildSelectedQpIndices(qpBitmap_, it->first, qpNum_)) {
-            const uint64_t qpOffset = static_cast<uint64_t>(it->first) * qpNum_ + qpIdx;
-            copyInfo->sq[qpOffset].atomicAddr = atomicAddr;
-            copyInfo->sq[qpOffset].atomicLkey = atomicLkey_;
-            copyInfo->rq[qpOffset].atomicAddr = atomicAddr;
-            copyInfo->rq[qpOffset].atomicLkey = atomicLkey_;
+        if constexpr (!IN_DIE_RDMA) {
+            const size_t atomicSizePerRank = ATOMIC_MAX_NUM * sizeof(uint64_t);
+            const uint64_t atomicAddr =
+                reinterpret_cast<uint64_t>(static_cast<char*>(atomicSharedMemory_) + it->first * atomicSizePerRank);
+            for (uint32_t qpIdx : BuildSelectedQpIndices(qpBitmap_, it->first, qpNum_)) {
+                const uint64_t qpOffset = static_cast<uint64_t>(it->first) * qpNum_ + qpIdx;
+                copyInfo->sq[qpOffset].atomicAddr = atomicAddr;
+                copyInfo->sq[qpOffset].atomicLkey = atomicLkey_;
+                copyInfo->rq[qpOffset].atomicAddr = atomicAddr;
+                copyInfo->rq[qpOffset].atomicLkey = atomicLkey_;
+            }
         }
     }
 
@@ -1142,7 +1306,7 @@ bool RdmaTransportManagerV2::ReserveRdmaInfoSpace() noexcept
     qpInfo_ = (AiQpRMAQueueInfo*)ptr;
 
     // reserve atomic info space
-    if (atomicSharedMemory_ != nullptr) {
+    if (IN_DIE_RDMA || atomicSharedMemory_ != nullptr) {
         return true;
     }
 

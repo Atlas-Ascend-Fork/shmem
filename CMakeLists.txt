@@ -476,6 +476,8 @@ endif()
 
 if(ACLSHMEM_RDMA_SUPPORT AND SOC_TYPE STREQUAL "Ascend950")
     add_compile_definitions(ACLSHMEM_RDMA_V2_SUPPORT)
+elseif(ACLSHMEM_RDMA_SUPPORT)
+    add_compile_definitions(ACLSHMEM_IN_DIE_HCOMM_SUPPORT)
 endif()
 
 add_compile_options(
