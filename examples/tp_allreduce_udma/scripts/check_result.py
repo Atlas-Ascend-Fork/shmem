@@ -19,6 +19,10 @@ from gen_data import add_common_arguments, get_case_id, get_dtype, validate_comm
 def load_file(path, dtype, elements):
     if not path.exists():
         raise FileNotFoundError(path)
+    expected_bytes = elements * np.dtype(dtype).itemsize
+    actual_bytes = path.stat().st_size
+    if actual_bytes != expected_bytes:
+        raise ValueError(f"{path} has {actual_bytes} bytes, expected {expected_bytes}")
     tensor = np.fromfile(path, dtype=dtype)
     if tensor.size != elements:
         raise ValueError(f"{path} has {tensor.size} elements, expected {elements}")
