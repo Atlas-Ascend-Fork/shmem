@@ -137,6 +137,9 @@ install(TARGETS shmem_utils
 
 add_library(shmem SHARED $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet> $<TARGET_OBJECTS:aclshmem_host>)
 aclshmem_target_meta(shmem)
+if(ACLSHMEMI_PCIE_HOST_HEAP_ENABLED)
+    target_link_libraries(shmem PRIVATE rt)
+endif()
 target_include_directories(shmem INTERFACE
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>
     $<INSTALL_INTERFACE:src>

@@ -9,6 +9,7 @@
  */
 #include <random>
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <new>
@@ -22,6 +23,7 @@
 #include "transport_manager.h"
 #include "shmemi_host_common.h"
 #include "host/shmem_host_def.h"
+#include "host/mem/shmem_host_heap.h"
 #include "utils/shmemi_logger.h"
 #include "store_factory.h"
 #include "mem_entity_entry.h"
@@ -465,8 +467,157 @@ int aclshmemi_init_backend::finalize_device_state(bool* ref_released)
     return ACLSHMEM_SUCCESS;
 }
 
+entity_member* aclshmemi_init_backend::current_entity()
+{
+    if (g_instance_ctx == nullptr) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(entity_map_mutex_);
+    auto it = entity_map_.find(g_instance_ctx->id);
+    return it == entity_map_.end() ? nullptr : it->second;
+}
+
+bool aclshmemi_init_backend::uses_pcie_host_heap()
+{
+    auto* elem = current_entity();
+    return elem != nullptr && elem->host_heap_backend == host_heap_backend_t::pcie;
+}
+
+bool aclshmemi_init_backend::supports_host_heap(bool report_unavailable)
+{
+    uint32_t access = ACLSHMEM_MEM_ACCESS_NONE;
+    const auto ret = get_host_heap_access(access);
+    if (ret != ACLSHMEM_SUCCESS) {
+        if (report_unavailable && g_instance_ctx != nullptr) {
+            SHM_LOG_ERROR("HOST_SIDE access query failed for instance " << g_instance_ctx->id << ", ret: " << ret);
+        }
+        return false;
+    }
+    if (report_unavailable && access == ACLSHMEM_MEM_ACCESS_NONE) {
+        if constexpr (!HAS_HOST_HEAP_BACKEND) {
+            SHM_LOG_ERROR(
+                "HOST_SIDE allocation is unavailable. The SHMEM library includes neither Fabric VMM nor PCIe host "
+                "memory "
+                "support. Refer to the SHMEM documentation to check the environment requirements for your platform.");
+        } else {
+            SHM_LOG_ERROR(
+                "HOST_SIDE is unavailable for this instance. Check the HOST_SIDE initialization logs on all PEs and "
+                "verify the platform and environment requirements in the SHMEM documentation.");
+        }
+    }
+    return access != ACLSHMEM_MEM_ACCESS_NONE;
+}
+
+int aclshmemi_init_backend::get_host_heap_access(uint32_t& access)
+{
+    access = ACLSHMEM_MEM_ACCESS_NONE;
+    auto* elem = current_entity();
+    if (elem == nullptr) {
+        SHM_LOG_ERROR("HOST_SIDE heap is unavailable: no entity for the active SHMEM instance");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (elem->pcie_host_heap && elem->pcie_host_heap->allocation_disabled) {
+        return ACLSHMEM_SMEM_ERROR;
+    }
+    if (elem->host_heap_backend == host_heap_backend_t::vmm) {
+        access = ACLSHMEM_MEM_ACCESS_HOST | ACLSHMEM_MEM_ACCESS_DEVICE;
+    } else if (elem->host_heap_backend == host_heap_backend_t::pcie) {
+        access = ACLSHMEM_MEM_ACCESS_DEVICE;
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
+int aclshmemi_init_backend::host_heap_status(int local_status)
+{
+    auto* elem = current_entity();
+    if (elem == nullptr) {
+        SHM_LOG_ERROR("HOST_SIDE status exchange failed: no entity for the active SHMEM instance");
+        return ACLSHMEM_NOT_INITED;
+    }
+    if (elem->entity_host_state == nullptr || elem->entity_boot_handle == nullptr) {
+        SHM_LOG_ERROR("HOST_SIDE status exchange failed: missing host state or bootstrap handle");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    return aclshmemi_collective_status_gate(local_status, elem->entity_host_state->npes, elem->entity_boot_handle);
+}
+
+#ifdef DEBUG_MODE
+bool aclshmemi_init_backend::check_pcie_request(pcie_host_heap_t::request local)
+{
+    auto* elem = current_entity();
+    if (elem == nullptr || !elem->pcie_host_heap || !elem->entity_boot_handle) {
+        SHM_LOG_ERROR("PCIe HOST_SIDE validation requires an active heap and bootstrap");
+        return false;
+    }
+    auto& requests = elem->pcie_host_heap->requests;
+    auto* boot = elem->entity_boot_handle;
+    const auto ret = boot->allgather(&local, requests.data(), sizeof(local), boot);
+    if (ret != ACLSHMEM_SUCCESS || !std::all_of(requests.begin(), requests.end(), [&](const auto& peer) {
+            return peer.op == local.op && peer.size == local.size && peer.argument == local.argument;
+        })) {
+        SHM_LOG_ERROR(
+            "PCIe HOST_SIDE collective request mismatch or exchange failure on PE " << elem->entity_attr_storage.my_pe
+                                                                                    << ", ret: " << ret);
+        return false;
+    }
+    return true;
+}
+#endif
+
+int aclshmemi_init_backend::publish_host_heap(int allocator_status)
+{
+    auto* elem = current_entity();
+    if (elem == nullptr || elem->entity_host_state == nullptr) {
+        SHM_LOG_ERROR("HOST_SIDE publication failed: missing instance state");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (elem->host_heap_backend == host_heap_backend_t::vmm) {
+        ACLSHMEM_CHECK_RET(allocator_status);
+        return update_device_state(elem->entity_host_state, sizeof(aclshmem_device_host_state_t));
+    }
+    if (elem->pcie_host_heap == nullptr) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    auto status = host_heap_status(allocator_status);
+    if (status == ACLSHMEM_SUCCESS) {
+        // A failed update can still leave device references that rollback must revoke.
+        elem->pcie_host_heap->may_be_published = true;
+        status = host_heap_status(update_device_state(elem->entity_host_state, sizeof(aclshmem_device_host_state_t)));
+    }
+    if (status != ACLSHMEM_SUCCESS) {
+        const auto cleanup_status = remove_heap(HOST_SIDE, true);
+        if (cleanup_status != ACLSHMEM_SUCCESS) {
+            SHM_LOG_ERROR("PCIe HOST_SIDE rollback deferred to finalize: " << cleanup_status);
+        }
+    }
+    return status;
+}
+
+void* aclshmemi_init_backend::host_heap_cpu_address(const void* ptr, size_t bytes)
+{
+    auto* elem = current_entity();
+    if (elem == nullptr || elem->pcie_host_heap == nullptr) {
+        return nullptr;
+    }
+    return elem->pcie_host_heap->cpu_address(*elem->entity_host_state, ptr, bytes);
+}
+
 int aclshmemi_init_backend::reserve_heap(aclshmem_mem_type_t mem_type)
 {
+    if (mem_type == HOST_SIDE) {
+        auto* elem = current_entity();
+        if (elem == nullptr) {
+            SHM_LOG_ERROR("reserve_heap(HOST_SIDE) failed: no entity for the active SHMEM instance");
+            return ACLSHMEM_INNER_ERROR;
+        }
+        auto status = prepare_host_heap(*elem);
+        if (status != ACLSHMEM_SUCCESS) {
+            return status;
+        }
+        if (elem->host_heap_backend != host_heap_backend_t::vmm) {
+            return ACLSHMEM_SUCCESS;
+        }
+    }
     auto ret = create_entity(mem_type);
     if (ret != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("create entity failed, result: " << ret << ", mem_type: " << mem_type << ".");
@@ -764,18 +915,20 @@ int aclshmemi_init_backend::exchange_entity(aclshmem_mem_type_t mem_type)
 
 int aclshmemi_init_backend::setup_heap(aclshmem_mem_type_t mem_type)
 {
-    // fetch entity_member
-    entity_member* elem = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(entity_map_mutex_);
-        auto it = entity_map_.find(g_instance_ctx->id);
-        if (it == entity_map_.end() || it->second == nullptr) {
-            SHM_LOG_ERROR("Inner backend find instance context failed !");
-            return ACLSHMEM_INNER_ERROR;
-        }
-        elem = it->second;
+    auto* elem = current_entity();
+    if (elem == nullptr) {
+        SHM_LOG_ERROR("Missing active instance or heap entity");
+        return ACLSHMEM_INNER_ERROR;
     }
-
+    if (mem_type == HOST_SIDE) {
+        if (elem->host_heap_backend == host_heap_backend_t::disabled) {
+            return ACLSHMEM_SMEM_ERROR;
+        }
+        if (elem->host_heap_backend == host_heap_backend_t::pcie) {
+            return elem->pcie_host_heap->setup(
+                *elem->entity_host_state, *elem->entity_device_state, elem->entity_boot_handle);
+        }
+    }
     auto entity = mem_type == HOST_SIDE ? elem->dram_entity : elem->hbm_entity;
     auto mType = mem_type == HOST_SIDE ? hybm_mem_type::HYBM_MEM_TYPE_HOST : hybm_mem_type::HYBM_MEM_TYPE_DEVICE;
 
@@ -872,20 +1025,68 @@ int aclshmemi_init_backend::setup_heap(aclshmem_mem_type_t mem_type)
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemi_init_backend::remove_heap(aclshmem_mem_type_t mem_type)
+int aclshmemi_init_backend::synchronize_host_heap()
 {
-    // fetch entity_member
-    entity_member* elem = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(entity_map_mutex_);
-        auto it = entity_map_.find(g_instance_ctx->id);
-        if (it == entity_map_.end() || it->second == nullptr) {
-            SHM_LOG_ERROR("Inner backend find instance context failed !");
-            return ACLSHMEM_INNER_ERROR;
-        }
-        elem = it->second;
+    if (!uses_pcie_host_heap()) {
+        return ACLSHMEM_SUCCESS;
     }
+    auto stream = g_state_host.default_stream;
+    const auto status = stream == nullptr ? ACLSHMEM_SUCCESS : aclrtSynchronizeStream(stream);
+    return host_heap_status(status);
+}
 
+int aclshmemi_init_backend::finalize_host_heap_before_hbm(bool collective)
+{
+    // PCIe revocation needs the HBM tables. VMM follows the regular entity teardown order.
+    auto* elem = current_entity();
+    if (elem == nullptr || elem->host_heap_backend != host_heap_backend_t::pcie) {
+        return ACLSHMEM_SUCCESS;
+    }
+    aclshmemi_host_memory_manager.reset();
+    ACLSHMEM_CHECK_RET(remove_pcie_host_heap(*elem, collective));
+    return release_heap(HOST_SIDE);
+}
+
+int aclshmemi_init_backend::remove_pcie_host_heap(entity_member& elem, bool collective)
+{
+    if (!elem.pcie_host_heap) {
+        SHM_LOG_ERROR("PCIe HOST_SIDE removal failed: missing pool for PE " << elem.entity_attr_storage.my_pe);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    auto& pool = *elem.pcie_host_heap;
+    // A local abort before attachment may still need to release partially built resources.
+    if (collective || pool.may_be_published || elem.entity_host_state->host_heap_base != nullptr) {
+        pool.allocation_disabled = true;
+        pool.detach(*elem.entity_host_state, *elem.entity_device_state);
+    }
+    if (pool.may_be_published) {
+        auto status = update_device_state(elem.entity_host_state, sizeof(aclshmem_device_host_state_t));
+        if (collective) {
+            status = host_heap_status(status);
+        }
+        ACLSHMEM_CHECK_RET(status);
+        pool.may_be_published = false;
+    }
+    const auto status = pool.release();
+    if (status != ACLSHMEM_SUCCESS) {
+        SHM_LOG_ERROR(
+            "PCIe HOST_SIDE release failed for PE " << elem.entity_attr_storage.my_pe << ", ret: " << status
+                                                    << ", bytes=" << pool.bytes << ", registered=" << pool.registered()
+                                                    << "; pool retained for retry");
+    }
+    return collective ? host_heap_status(status) : status;
+}
+
+int aclshmemi_init_backend::remove_heap(aclshmem_mem_type_t mem_type, bool collective)
+{
+    auto* elem = current_entity();
+    if (elem == nullptr) {
+        SHM_LOG_ERROR("Missing active instance or heap entity");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (mem_type == HOST_SIDE && elem->host_heap_backend == host_heap_backend_t::pcie) {
+        return remove_pcie_host_heap(*elem, collective);
+    }
     auto entity = mem_type == HOST_SIDE ? elem->dram_entity : elem->hbm_entity;
     if (entity == nullptr) {
         SHM_LOG_DEBUG("entity not create, skip unmap.");
@@ -955,16 +1156,20 @@ int aclshmemi_init_backend::remove_heap(aclshmem_mem_type_t mem_type)
 
 int aclshmemi_init_backend::release_heap(aclshmem_mem_type_t mem_type)
 {
-    // fetch entity_member
-    entity_member* elem = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(entity_map_mutex_);
-        auto it = entity_map_.find(g_instance_ctx->id);
-        if (it == entity_map_.end() || it->second == nullptr) {
-            SHM_LOG_ERROR("Inner backend find instance context failed !");
+    auto* elem = current_entity();
+    if (elem == nullptr) {
+        SHM_LOG_ERROR("Heap release failed: missing active instance or entity");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (mem_type == HOST_SIDE && elem->host_heap_backend == host_heap_backend_t::pcie) {
+        if (!elem->pcie_host_heap) {
+            SHM_LOG_ERROR("PCIe HOST_SIDE release failed: missing pool for PE " << elem->entity_attr_storage.my_pe);
             return ACLSHMEM_INNER_ERROR;
         }
-        elem = it->second;
+        // remove_pcie_host_heap already released the resources. Only drop ownership here.
+        elem->pcie_host_heap.reset();
+        elem->host_heap_backend = host_heap_backend_t::disabled;
+        return ACLSHMEM_SUCCESS;
     }
 
     auto entity = mem_type == HOST_SIDE ? elem->dram_entity : elem->hbm_entity;

@@ -588,6 +588,44 @@ file(REMOVE ${CMAKE_BINARY_DIR}/check_acl_symbol.cpp)
 
 option(ENABLE_CANN_BUILD "Enable CANN Build" OFF)
 
+set(ACLSHMEMI_PCIE_HOST_HEAP_ENABLED OFF)
+if(ENABLE_CANN_BUILD AND SOC_TYPE STREQUAL "Ascend950")
+    file(WRITE ${CMAKE_BINARY_DIR}/check_acl_symbol.cpp "
+        #include <acl/acl.h>
+        int main() {
+            int64_t link = 0;
+            aclrtHostMemMapCapability capability;
+            void* alias = nullptr;
+            return aclrtGetDeviceInfo(0, ACL_DEV_ATTR_HD_CONNECT_TYPE, &link)
+                + aclrtHostMemMapCapabilities(0, ACL_RT_HAC_TYPE_AIV, &capability)
+                + aclrtHostRegister(nullptr, 4096, ACL_HOST_REGISTER_MAPPED, &alias)
+                + aclrtHostUnregister(nullptr);
+        }")
+    try_compile(HAS_ACLRT_PCIE_HOST_HEAP
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_BINARY_DIR}/check_acl_symbol.cpp
+        LINK_LIBRARIES ${CMAKE_REQUIRED_LIBRARIES}
+        CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${CMAKE_REQUIRED_INCLUDES}" "-DLINK_DIRECTORIES=${ASCEND_HOME_PATH}/lib64"
+        OUTPUT_VARIABLE COMPILE_OUTPUT
+    )
+    file(REMOVE ${CMAKE_BINARY_DIR}/check_acl_symbol.cpp)
+    if(HAS_ACLRT_PCIE_HOST_HEAP)
+        set(ACLSHMEMI_PCIE_HOST_HEAP_ENABLED ON)
+        add_definitions(-DACLSHMEMI_PCIE_HOST_HEAP_ENABLED)
+        message(STATUS "PCIe HOST_SIDE heap enabled: required ACL Runtime APIs found")
+    else()
+        message(STATUS "PCIe HOST_SIDE heap disabled: ACL Runtime API compile/link check failed. "
+            "PCIe HOST_SIDE requires CANN Toolkit 9.1 or later with the required ACL Runtime APIs. "
+            "Check the Toolkit headers and ascendcl library under ${ASCEND_HOME_PATH}.")
+        message(VERBOSE "PCIe HOST_SIDE heap CANN Toolkit check output:\n${COMPILE_OUTPUT}")
+    endif()
+elseif(NOT ENABLE_CANN_BUILD)
+    message(STATUS "HOST_SIDE H2D/D2H is unavailable because the CANN build is disabled. "
+        "Build with scripts/build.sh -cann on a supported target.")
+else()
+    message(STATUS "PCIe HOST_SIDE heap disabled: requires an Ascend950 target (SOC_TYPE: ${SOC_TYPE}).")
+endif()
+
 if(HAS_ACLRT_MEM_FABRIC_HANDLE)
     message(STATUS "aclrtMemExportToShareableHandleV2 symbol found, enabling user-buffer V2 handle support")
     add_definitions(-DHAS_ACLRT_MEM_FABRIC_HANDLE)

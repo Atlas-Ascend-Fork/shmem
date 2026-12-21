@@ -56,6 +56,11 @@ def run_memory_test():
 
     # 2. init with unique id
     core.init(rank=pe, nranks=world_size, mem_size=g_ash_size, uid=unique_id, initializer_method='uid')
+    status, access = ash.aclshmemx_get_host_heap_access()
+    assert status == 0
+    host = int(ash.MemAccess.HOST)
+    device = int(ash.MemAccess.DEVICE)
+    assert access in (int(ash.MemAccess.NONE), device, host | device)
 
     # 3. malloc buffer
     aclshmem_buffer = core.buffer(g_malloc_size, mem_type=core.MemType.DEVICE_SIDE)
@@ -184,6 +189,8 @@ def run_memory_test():
 
     # 7. finialize
     core.finalize()
+    status, access = ash.aclshmemx_get_host_heap_access()
+    assert status != 0 and access == int(ash.MemAccess.NONE)
 
 
 if __name__ == "__main__":

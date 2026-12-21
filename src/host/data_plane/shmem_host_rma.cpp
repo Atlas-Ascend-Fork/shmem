@@ -16,12 +16,8 @@
 
 inline bool check_heap_addr(void* ptr, uint64_t heap_base, size_t heap_size)
 {
-    uint64_t lower_bound = heap_base;
-    uint64_t upper_bound = lower_bound + heap_size;
-    if (uint64_t(ptr) < lower_bound || uint64_t(ptr) >= upper_bound) {
-        return false;
-    }
-    return true;
+    const auto addr = reinterpret_cast<uint64_t>(ptr);
+    return addr >= heap_base && addr - heap_base < heap_size;
 }
 inline bool is_host_mem_heap(void* ptr)
 {

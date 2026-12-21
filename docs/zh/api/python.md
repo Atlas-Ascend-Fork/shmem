@@ -270,7 +270,7 @@
 
     |参数/返回值|方向|含义|
     |-|-|-|
-    |alignment|[in]|对齐字节数，必须为正的 2 的幂|
+    |alignment|[in]|对齐字节数，必须为正的 2 的幂。[PCIe HOST_SIDE](#python-接口约束与限制) 最大支持 4096 字节。|
     |size|[in]|分配字节数，必须为正整数且不超过 ``size_t`` 范围|
     |mem_type|[in]|对称堆类型：``MemType.DEVICE_SIDE`` 或 ``MemType.HOST_SIDE``|
     |返回值|[out]|满足指定对齐的拥有型 ``Buffer``；分配失败时引发 ``AclshmemError``|
@@ -1866,12 +1866,14 @@
 
     |参数/返回值|方向|含义|
     |-|-|-|
-    |alignment|[in]|对齐字节数，必须满足底层对齐要求|
+    |alignment|[in]|对齐字节数，必须为正的 2 的幂。[PCIe HOST_SIDE](#python-接口约束与限制) 最大支持 4096 字节。|
     |size|[in]|分配字节数|
     |mem_type|[in]|对称堆类型，默认 ``MemType.DEVICE_SIDE``|
     |返回值|[out]|成功返回满足对齐要求的整数地址，失败返回 0|
 
 77. **aclshmemx_free** — 释放指定对称堆中的内存。这是一个集合（collective）操作。
+
+    对于 PCIe HOST_SIDE，须先等待相关访问完成，再由所有 PE 使用各自的本地起始地址释放同一笔有效分配，或全部传入空指针（不执行操作）。
 
     ```python
     def aclshmemx_free(ptr: int, mem_type: MemType=MemType.DEVICE_SIDE) -> None
@@ -2085,6 +2087,18 @@
         raise RuntimeError(f"aclshmemx_get_qp_net_layer failed: {status}")
     print(layer)
     ```
+
+94. **aclshmemx_get_host_heap_access** — 查询当前实例的 HOST_SIDE 地址访问属性。 <!-- markdownlint-disable-line MD029 -->
+
+    初始化后即可本地查询，无需先分配内存。返回 `(status, access)`，两项均为整数。`status` 为 0 表示成功，非零表示查询失败。成功时 `access` 为 `MemAccess` 位图，`NONE` 表示未启用 HOST_SIDE。
+
+    ```python
+    status, access = shmem.aclshmemx_get_host_heap_access()
+    if status == 0 and access & int(shmem.MemAccess.HOST):
+        print("CPU access supported")
+    ```
+
+    `HOST` 表示 CPU 可直接读写，`DEVICE` 表示设备可通过受支持的操作访问。Fabric VMM 返回两者的组合。PCIe 仅返回 `DEVICE`，只支持同一共享池内的显式 AIV MTE，不支持标量 p/g 或 aclrtMemcpy。
 
 #### 类
 
@@ -2356,7 +2370,12 @@
 - ``handle_wait`` 的参与范围由 Handle 绑定的 team 决定；所有 team 成员必须以匹配顺序参与。该操作只入流，须同步相应 stream 后才能观测完成。
 - stream RMA 的具体传输路径由初始化配置、目标 PE 和运行时能力共同决定；调用者不应依赖某次调用选择的具体引擎。``signal_wait`` 等待本地地址，不提供远程等待语义。
 - 多实例当前最多 255 个，高层接口及对应低层入口均只接受 0 到 254 范围内的非 bool ``instance_id``；单实例 heap 上限 128GB；非 0 实例仅保留 world team，team split/translate/get_config 等高级 team 操作不支持。
-- ``HOST_SIDE`` 对称堆依赖包含 ``HAS_ACLRT_MEM_FABRIC_HANDLE`` 能力的 CANN 运行时；不支持时分配返回失败，高层接口引发 ``AclshmemError``。
+- `HOST_SIDE` 对称堆须使用 `-cann` 构建。所有 PE 在初始化时选择同一后端，首次分配时建堆。若无可用后端，分配时高层接口抛出 `AclshmemError`。
+  - **Fabric VMM** 要求平台支持 Host DRAM 映射。两个后端均已构建时，若链路查询全部失败或查询成功的 PE 均为 HCCS 或 UB，则沿用 VMM。
+  - **PCIe HostRegister** 仅支持 Ascend 950PR，要求 CANN Toolkit 9.1 及以上、Linux 5.11 及以上，限默认实例和 SHMEM 自管堆。所有 PE 须使用 PCIe 链路、支持 AIV 映射且堆大小一致。
+  - **PCIe 集合调用**所有 PE 须按相同顺序调用分配和释放接口，分配大小、元素个数和对齐参数须一致。Debug 构建会跨 PE 核对分配参数和释放偏移。Release 构建中，参数不一致、非法释放或部分 PE 传入空指针可能导致阻塞或破坏堆的对称性。
+  - **PCIe 对齐**要求 `alignment` 为正的 2 的幂，最大为 4096 字节。若所有 PE 均传入 8192，`aclshmemx_align` 返回 `0`，`align` 抛出 `AclshmemError`。
+  - **PCIe 搬运**仅支持使用返回的设备侧别名在同一共享池内执行显式 AIV MTE 操作。分组和容器配置见[样例部署要求](../../../examples/rma_d2h_demo/README.md#pcie-hostregister)。
 
 ## shmem API（Python 顶层封装）
 

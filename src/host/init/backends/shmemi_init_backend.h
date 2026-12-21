@@ -28,6 +28,9 @@
 #include "utils/mstx/mstx_mem_register.h"
 
 #include "transport/transport_def.h"
+#include "shmemi_pcie_host_heap.h"
+
+enum class host_heap_backend_t { disabled, vmm, pcie };
 
 typedef struct entity_member {
     void* hbm_gva = nullptr;
@@ -40,6 +43,8 @@ typedef struct entity_member {
 
     std::unique_ptr<shm::UserBufferHeapInput> user_buffer_heap_input;
     std::vector<int32_t> trusted_pids;
+    std::unique_ptr<pcie_host_heap_t> pcie_host_heap;
+    host_heap_backend_t host_heap_backend = host_heap_backend_t::disabled;
 
     aclshmemx_init_attr_t entity_attr_storage{};
     aclshmemx_init_attr_t* entity_attr = &entity_attr_storage;
@@ -54,6 +59,20 @@ typedef struct entity_member {
 
 class aclshmemi_init_backend {
 public:
+#ifdef USE_ACLRT_MEM_FABRIC_HANDLE
+    static constexpr bool HAS_FABRIC_HOST_HEAP = true;
+#else
+    static constexpr bool HAS_FABRIC_HOST_HEAP = false;
+#endif
+
+#ifdef ACLSHMEMI_PCIE_HOST_HEAP_ENABLED
+    static constexpr bool HAS_PCIE_HOST_HEAP = true;
+#else
+    static constexpr bool HAS_PCIE_HOST_HEAP = false;
+#endif
+
+    static constexpr bool HAS_HOST_HEAP_BACKEND = HAS_FABRIC_HOST_HEAP || HAS_PCIE_HOST_HEAP;
+
     aclshmemi_init_backend();
     ~aclshmemi_init_backend();
 
@@ -63,8 +82,20 @@ public:
 
     int reserve_heap(aclshmem_mem_type_t mem_type = DEVICE_SIDE);
     int setup_heap(aclshmem_mem_type_t mem_type = DEVICE_SIDE);
-    int remove_heap(aclshmem_mem_type_t mem_type = DEVICE_SIDE);
+    int remove_heap(aclshmem_mem_type_t mem_type, bool collective);
     int release_heap(aclshmem_mem_type_t mem_type = DEVICE_SIDE);
+    bool uses_pcie_host_heap();
+    int synchronize_host_heap();
+    int finalize_host_heap_before_hbm(bool collective);
+    bool supports_host_heap(bool report_unavailable = false);
+    int get_host_heap_access(uint32_t& access);
+    // Collective across all PEs of the active instance. Requires a bound entity with host state and bootstrap.
+    int host_heap_status(int local_status);
+#ifdef DEBUG_MODE
+    bool check_pcie_request(pcie_host_heap_t::request local);
+#endif
+    int publish_host_heap(int allocator_status);
+    void* host_heap_cpu_address(const void* ptr, size_t bytes);
 
     int aclshmemi_control_barrier_all();
     int is_alloc_size_symmetric(size_t size);
@@ -82,6 +113,9 @@ public:
         uint64_t instance_id, data_op_engine_type_t engine, uint32_t peer, uint32_t qp_idx, uint32_t& net_layer);
 
 private:
+    entity_member* current_entity();
+    int prepare_host_heap(entity_member& elem);
+    int remove_pcie_host_heap(entity_member& elem, bool collective);
     int reach_info_init(void*& gva);
     int create_entity(aclshmem_mem_type_t mem_type = DEVICE_SIDE);
     int exchange_slice(aclshmem_mem_type_t mem_type = DEVICE_SIDE);

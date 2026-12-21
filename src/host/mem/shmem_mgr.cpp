@@ -12,7 +12,7 @@
 #include "shmemi_host_common.h"
 #include "shmemi_mgr.h"
 
-bool range_size_first_comparator::operator()(const memory_range &mr1, const memory_range &mr2) const noexcept
+bool range_size_first_comparator::operator()(const memory_range& mr1, const memory_range& mr2) const noexcept
 {
     if (mr1.size != mr2.size) {
         return mr1.size < mr2.size;
@@ -21,19 +21,18 @@ bool range_size_first_comparator::operator()(const memory_range &mr1, const memo
     return mr1.offset < mr2.offset;
 }
 
-memory_manager::memory_manager(void *base, uint64_t size) noexcept : base_{reinterpret_cast<uint8_t *>(base)}, size_{size}
+memory_manager::memory_manager(void* base, uint64_t size) : base_{reinterpret_cast<uint8_t*>(base)}, size_{size}
 {
-    pthread_spin_init(&spinlock_, 0);
+    // Initialize the spinlock after the potentially throwing container insertions.
+    // If construction fails, ~memory_manager() will not run to destroy the spinlock.
     address_idle_tree_[0] = size;
     size_idle_tree_.insert({0, size});
+    pthread_spin_init(&spinlock_, 0);
 }
 
-memory_manager::~memory_manager() noexcept
-{
-    pthread_spin_destroy(&spinlock_);
-}
+memory_manager::~memory_manager() noexcept { pthread_spin_destroy(&spinlock_); }
 
-void *memory_manager::allocate(uint64_t size) noexcept
+void* memory_manager::allocate(uint64_t size) noexcept
 {
     if (size == 0 || size > g_state.heap_size) {
         SHM_LOG_ERROR("cannot allocate with size " << size);
@@ -73,7 +72,7 @@ void *memory_manager::allocate(uint64_t size) noexcept
     return base_ + target_offset;
 }
 
-void *memory_manager::aligned_allocate(uint64_t alignment, uint64_t size) noexcept
+void* memory_manager::aligned_allocate(uint64_t alignment, uint64_t size) noexcept
 {
     if (size == 0 || alignment == 0 || size > g_state.heap_size) {
         SHM_LOG_ERROR("invalid input, align=" << alignment << ", size=" << size);
@@ -104,6 +103,7 @@ void *memory_manager::aligned_allocate(uint64_t alignment, uint64_t size) noexce
     auto target_offset = size_pos->offset;
     auto target_size = size_pos->size;
     memory_range result_range{size_pos->offset + head_skip, aligned_size};
+    address_idle_tree_.erase(target_offset);
     size_idle_tree_.erase(size_pos);
 
     if (head_skip > 0) {
@@ -123,9 +123,9 @@ void *memory_manager::aligned_allocate(uint64_t alignment, uint64_t size) noexce
     return base_ + result_range.offset;
 }
 
-bool memory_manager::change_size(void *address, uint64_t size) noexcept
+bool memory_manager::change_size(void* address, uint64_t size) noexcept
 {
-    auto u8a = reinterpret_cast<uint8_t *>(address);
+    auto u8a = reinterpret_cast<uint8_t*>(address);
     if (u8a < base_ || u8a >= base_ + size_) {
         SHM_LOG_ERROR("release invalid address " << address);
         return false;
@@ -165,9 +165,9 @@ bool memory_manager::change_size(void *address, uint64_t size) noexcept
     return success;
 }
 
-int32_t memory_manager::release(void *address) noexcept
+int32_t memory_manager::release(void* address) noexcept
 {
-    auto u8a = reinterpret_cast<uint8_t *>(address);
+    auto u8a = reinterpret_cast<uint8_t*>(address);
     if (u8a < base_ || u8a >= base_ + size_) {
         SHM_LOG_ERROR("release invalid address " << address);
         return -1;
@@ -203,7 +203,7 @@ int32_t memory_manager::release(void *address) noexcept
     }
 
     auto next_addr_pos = address_idle_tree_.find(offset + size);
-    if (next_addr_pos != address_idle_tree_.end()) {  // 合并后一个range
+    if (next_addr_pos != address_idle_tree_.end()) { // 合并后一个range
         uint64_t next_addr = next_addr_pos->first;
         uint64_t next_size = next_addr_pos->second;
         final_size += next_size;
@@ -217,9 +217,9 @@ int32_t memory_manager::release(void *address) noexcept
     return 0;
 }
 
-bool memory_manager::allocated_size(void *address, uint64_t &size) const noexcept
+bool memory_manager::allocated_size(void* address, uint64_t& size) const noexcept
 {
-    auto u8a = reinterpret_cast<uint8_t *>(address);
+    auto u8a = reinterpret_cast<uint8_t*>(address);
     if (u8a < base_ || u8a >= base_ + size_) {
         SHM_LOG_ERROR("release invalid address " << address);
         return false;
@@ -245,8 +245,8 @@ uint64_t memory_manager::allocated_size_align_up(uint64_t input_size) noexcept
     return (input_size + align_size - 1UL) & align_size_mask;
 }
 
-bool memory_manager::alignment_matches(const memory_range &mr, uint64_t alignment, uint64_t size,
-                                    uint64_t &head_skip) noexcept
+bool memory_manager::alignment_matches(
+    const memory_range& mr, uint64_t alignment, uint64_t size, uint64_t& head_skip) noexcept
 {
     if (mr.size < size) {
         return false;
@@ -262,7 +262,7 @@ bool memory_manager::alignment_matches(const memory_range &mr, uint64_t alignmen
     return mr.size >= size + head_skip;
 }
 
-void memory_manager::reduce_size_in_lock(const std::map<uint64_t, uint64_t>::iterator &pos, uint64_t new_size) noexcept
+void memory_manager::reduce_size_in_lock(const std::map<uint64_t, uint64_t>::iterator& pos, uint64_t new_size) noexcept
 {
     auto offset = pos->first;
     auto old_size = pos->second;
@@ -279,7 +279,7 @@ void memory_manager::reduce_size_in_lock(const std::map<uint64_t, uint64_t>::ite
     }
 }
 
-bool memory_manager::expend_size_in_lock(const std::map<uint64_t, uint64_t>::iterator &pos, uint64_t new_size) noexcept
+bool memory_manager::expend_size_in_lock(const std::map<uint64_t, uint64_t>::iterator& pos, uint64_t new_size) noexcept
 {
     auto offset = pos->first;
     auto old_size = pos->second;

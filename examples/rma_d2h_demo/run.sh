@@ -38,6 +38,19 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+cleanup() {
+    if (( ${#pids[@]} )); then
+        kill "${pids[@]}" 2>/dev/null || true
+        sleep 0.2
+        kill -KILL "${pids[@]}" 2>/dev/null || true
+        wait 2>/dev/null || true
+    fi
+}
+
+# Waiting in rank order can hide a failed PE behind a blocked collective.
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 for (( idx =0; idx < ${GNPU_NUM}; idx = idx + 1 )); do
     ${PROJECT_ROOT}/build/bin/rma_d2h_demo ${GNPU_NUM} $idx &
     pid=$!
@@ -45,14 +58,21 @@ for (( idx =0; idx < ${GNPU_NUM}; idx = idx + 1 )); do
     echo "$pid background process recorded"
 done
 
-ret=0
-for pid in ${pids[@]}; do
-    wait $pid
-    echo "wait process $pid done"
-    cur_ret=$?
-    if [[ $cur_ret -ne 0 ]]; then
-        ret=$cur_ret
+while (( ${#pids[@]} )); do
+    for rank in "${!pids[@]}"; do
+        pid=${pids[rank]}
+        if kill -0 "$pid" 2>/dev/null; then
+            continue
+        fi
+        wait "$pid"
+        status=$?
+        unset 'pids[rank]'
+        if (( status != 0 )); then
+            echo "PE $rank failed with status $status, stopping remaining PEs" >&2
+            exit "$status"
+        fi
+    done
+    if (( ${#pids[@]} )); then
+        sleep 0.1
     fi
 done
-
-exit $ret

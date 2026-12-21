@@ -779,6 +779,10 @@ void DefineShmemCmpOp(py::module_& m)
 void DefineShmemMemType(py::module_& m)
 {
     py::enum_<aclshmem_mem_type_t>(m, "MemType").value("HOST_SIDE", HOST_SIDE).value("DEVICE_SIDE", DEVICE_SIDE);
+    py::enum_<aclshmem_mem_access_t>(m, "MemAccess", py::arithmetic())
+        .value("NONE", ACLSHMEM_MEM_ACCESS_NONE)
+        .value("HOST", ACLSHMEM_MEM_ACCESS_HOST)
+        .value("DEVICE", ACLSHMEM_MEM_ACCESS_DEVICE);
 }
 
 void DefineShmemTaskTypes(py::module_& m)
@@ -1245,6 +1249,19 @@ Arguments:
         py::arg("local_ptr"), R"(Translate a local user-buffer address into the current symmetric heap.
 Returns an integer address, or zero when the native query cannot resolve the address.
 Do not call concurrently with finalization of the active instance.)");
+
+    m.def(
+        "aclshmemx_get_host_heap_access",
+        []() {
+            uint32_t access = ACLSHMEM_MEM_ACCESS_NONE;
+            int status = ACLSHMEM_SUCCESS;
+            {
+                py::gil_scoped_release release;
+                status = aclshmemx_get_host_heap_access(&access);
+            }
+            return py::make_tuple(status, access);
+        },
+        "Return (status, access) for the active instance. The access mask combines MemAccess flags.");
 
     m.def(
         "aclshmemx_get_heap_base",

@@ -304,27 +304,54 @@ const std::string& get_multi_instance_port_range()
 
 void test_mutil_task(std::function<void(int, int, uint64_t)> func, uint64_t local_mem_size, int process_count)
 {
+    constexpr int child_skipped = 77;
     pid_t pids[process_count];
-    int status[process_count];
     for (int i = 0; i < process_count; ++i) {
         pids[i] = fork();
         if (pids[i] < 0) {
             std::cout << "fork failed ! " << pids[i] << std::endl;
         } else if (pids[i] == 0) {
             func(i + test_first_rank, test_global_ranks, local_mem_size);
+            if (!::testing::Test::HasFailure() && ::testing::Test::IsSkipped()) {
+                _exit(child_skipped);
+            }
             raise(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
         }
     }
+    int skipped = 0;
     for (int i = 0; i < process_count; ++i) {
-        waitpid(pids[i], &status[i], 0);
-        if (WIFSIGNALED(status[i])) {
-            int sig = WTERMSIG(status[i]);
-            if (sig != SIGUSR1) {
-                FAIL();
+        if (pids[i] < 0) {
+            ADD_FAILURE() << "Could not start PE " << i + test_first_rank;
+            continue;
+        }
+        int status = 0;
+        pid_t waited;
+        do {
+            waited = waitpid(pids[i], &status, 0);
+        } while (waited < 0 && errno == EINTR);
+        if (waited < 0) {
+            ADD_FAILURE() << "Could not wait for PE " << i + test_first_rank;
+        } else if (WIFEXITED(status)) {
+            const int code = WEXITSTATUS(status);
+            if (code == child_skipped) {
+                ++skipped;
+            } else {
+                ADD_FAILURE() << "PE " << i + test_first_rank << " exited unexpectedly with code " << code;
+            }
+        } else if (WIFSIGNALED(status)) {
+            const int sig = WTERMSIG(status);
+            if (sig == SIGUSR2) {
+                ADD_FAILURE() << "PE " << i + test_first_rank << " reported a GoogleTest failure (SIGUSR2)";
+            } else if (sig != SIGUSR1) {
+                ADD_FAILURE() << "PE " << i + test_first_rank << " terminated by signal " << sig;
             }
         } else {
-            FAIL();
+            ADD_FAILURE() << "PE " << i + test_first_rank << " returned unexpected wait status " << status;
         }
+    }
+    if (!::testing::Test::HasFailure() && skipped > 0) {
+        ASSERT_EQ(skipped, process_count) << "Only some local PEs skipped the test";
+        GTEST_SKIP() << "All local PEs skipped the test";
     }
 }
 

@@ -68,6 +68,9 @@ add_dependencies(aclshmem_unittest
     aclshmem_dynamic_reader1 aclshmem_dynamic_reader2 aclshmem_dynamic_reader3
     aclshmem_bootstrap_config_store)
 target_link_libraries(aclshmem_unittest PRIVATE dl)
+if(ACLSHMEMI_PCIE_HOST_HEAP_ENABLED)
+    target_link_libraries(aclshmem_unittest PRIVATE rt)
+endif()
 
 # MPI tests execute directly under mpiexec; they must not fork initialized MPI ranks.
 if(TARGET aclshmem_bootstrap_mpi)

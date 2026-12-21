@@ -1143,15 +1143,6 @@ int aclshmemx_get_qp_net_layer(
     return ACLSHMEM_SUCCESS;
 }
 
-static bool check_support_d2h()
-{
-#ifdef USE_ACLRT_MEM_FABRIC_HANDLE
-    return true;
-#else
-    return false;
-#endif
-}
-
 int32_t aclshmemi_signal_finalize()
 {
     if (g_state.signal_addr != 0) {
@@ -1439,10 +1430,10 @@ enum class InitHeapMode : uint8_t {
 static int32_t aclshmemi_release_instance_heaps(bool collective)
 {
     for (auto heap : {DEVICE_SIDE, HOST_SIDE}) {
-        if (collective && heap == HOST_SIDE && !check_support_d2h()) {
+        if (collective && heap == HOST_SIDE && !init_manager->supports_host_heap()) {
             break;
         }
-        int32_t status = init_manager->remove_heap(heap);
+        int32_t status = init_manager->remove_heap(heap, collective);
         if (collective) {
             status = aclshmemi_collective_status_gate(status, g_state.npes, &g_boot_handle);
         }
@@ -1745,8 +1736,8 @@ static int32_t aclshmemi_init_attr_impl(
     auto* allocator_base = static_cast<uint8_t*>(g_state.heap_base) + external_bytes;
     ACLSHMEM_CHECK_RET(memory_manager_initialize(allocator_base, g_state.heap_size - external_bytes));
 
-    if (check_support_d2h()) {
-        // only reserve dramp heap, skip setup_heap for host dram, setup heap when malloc on host
+    if constexpr (aclshmemi_init_backend::HAS_HOST_HEAP_BACKEND) {
+        // Select and prepare the Host heap backend. Setup is deferred until the first allocation.
         // Reserve can create an entity before failing to reserve its address space.
         const int32_t host_reserve_status = init_manager->reserve_heap(HOST_SIDE);
         ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(host_reserve_status, attributes->n_pes, &g_boot_handle));
@@ -1862,8 +1853,10 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
             aclshmemi_exception_report_finalize();
         }
         if (collective) {
+            ACLSHMEM_CHECK_RET(init_manager->synchronize_host_heap());
             ACLSHMEM_CHECK_RET(aclshmemi_control_barrier_all());
         }
+        ACLSHMEM_CHECK_RET(init_manager->finalize_host_heap_before_hbm(collective));
         ACLSHMEM_CHECK_RET(aclshmemi_team_finalize(collective));
         if (collective) {
             ACLSHMEM_CHECK_RET(aclshmemi_signal_finalize());

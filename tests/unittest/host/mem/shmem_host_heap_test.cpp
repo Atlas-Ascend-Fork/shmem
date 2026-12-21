@@ -7,12 +7,14 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
 #include <gtest/gtest.h>
 
 #include "acl/acl.h"
+#include "mem/shmemi_mgr.h"
 #include "shmemi_host_common.h"
 #include "unittest_main_test.h"
 
@@ -46,6 +48,28 @@ protected:
 
     bool testingRank = false;
 };
+
+TEST(HostHeapAllocator, FreeingPredecessorPreservesAlignedAllocation)
+{
+    constexpr uint64_t alignment = 4096;
+    alignas(alignment) uint8_t heap[2 * alignment];
+    const auto saved_heap_size = g_state.heap_size;
+    g_state.heap_size = sizeof(heap);
+    // A 16-byte predecessor leaves a padding range, a full page leaves none.
+    for (uint64_t first_size : {16UL, 4096UL}) {
+        SCOPED_TRACE(first_size);
+        memory_manager manager(heap, sizeof(heap));
+        auto* first = manager.allocate(first_size);
+        auto* aligned = manager.aligned_allocate(alignment, 32);
+        EXPECT_EQ(first, heap);
+        EXPECT_EQ(aligned, heap + alignment);
+        EXPECT_EQ(manager.release(first), 0);
+        EXPECT_EQ(manager.allocate(sizeof(heap)), nullptr);
+        EXPECT_EQ(manager.release(aligned), 0);
+        EXPECT_EQ(manager.allocate(sizeof(heap)), heap);
+    }
+    g_state.heap_size = saved_heap_size;
+}
 
 TEST_F(ShareMemoryManagerTest, allocate_zero)
 {
@@ -183,11 +207,19 @@ TEST_F(ShareMemoryManagerTest, calloc_full_space_success)
             const size_t nmemb = 16;
             auto ptr = aclshmem_calloc(nmemb, heap_memory_size / nmemb);
             EXPECT_NE(nullptr, ptr);
-            uint32_t* ptr_host;
-            ASSERT_EQ(aclrtMallocHost((void**)&ptr_host, sizeof(uint32_t) * nmemb), 0);
-            ASSERT_EQ(aclrtMemcpy(ptr_host, heap_memory_size, ptr, heap_memory_size, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-            for (size_t i = 0; i < nmemb; ++i) {
-                EXPECT_EQ(ptr_host[i], 0u);
+            uint8_t* ptr_host = nullptr;
+            const auto alloc_ret = aclrtMallocHost(reinterpret_cast<void**>(&ptr_host), heap_memory_size);
+            EXPECT_EQ(alloc_ret, ACL_SUCCESS);
+            if (alloc_ret == ACL_SUCCESS && ptr != nullptr) {
+                const auto copy_ret =
+                    aclrtMemcpy(ptr_host, heap_memory_size, ptr, heap_memory_size, ACL_MEMCPY_DEVICE_TO_HOST);
+                EXPECT_EQ(copy_ret, ACL_SUCCESS);
+                if (copy_ret == ACL_SUCCESS) {
+                    EXPECT_TRUE(std::all_of(ptr_host, ptr_host + heap_memory_size, [](uint8_t v) { return v == 0; }));
+                }
+            }
+            if (alloc_ret == ACL_SUCCESS) {
+                EXPECT_EQ(aclrtFreeHost(ptr_host), ACL_SUCCESS);
             }
             test_finalize(stream, device_id);
         },

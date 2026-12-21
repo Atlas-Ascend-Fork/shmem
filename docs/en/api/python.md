@@ -267,7 +267,7 @@
 
     |Parameter/Return Value|Direction|Meaning|
     |-|-|-|
-    |alignment|[in]|Alignment in bytes; must be a positive power of two|
+    |alignment|[in]|Alignment in bytes, expressed as a positive power of two. [PCIe HOST_SIDE](#python-api-constraints-and-limitations) supports up to 4096 bytes.|
     |size|[in]|Allocation size in bytes; must be positive and fit in `size_t`|
     |mem_type|[in]|Symmetric heap type: `MemType.DEVICE_SIDE` or `MemType.HOST_SIDE`|
     |Return Value|[out]|Owning `Buffer` with the requested alignment; allocation failure raises `AclshmemError`|
@@ -1807,12 +1807,14 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     |Parameter/Return Value|Direction|Meaning|
     |-|-|-|
-    |alignment|[in]|Alignment in bytes satisfying native alignment requirements|
+    |alignment|[in]|Alignment in bytes, expressed as a positive power of two. [PCIe HOST_SIDE](#python-api-constraints-and-limitations) supports up to 4096 bytes.|
     |size|[in]|Allocation size in bytes|
     |mem_type|[in]|Symmetric heap type; default is `MemType.DEVICE_SIDE`|
     |Return Value|[out]|Aligned integer address on success or 0 on failure|
 
 77. **aclshmemx_free** — Free memory from a selected symmetric heap. This is a collective operation.
+
+    For PCIe HOST_SIDE, complete outstanding accesses first. All PEs must free the same live allocation using their local base pointers, or all pass null for a no-op.
 
     ```python
     def aclshmemx_free(ptr: int, mem_type: MemType=MemType.DEVICE_SIDE) -> None
@@ -2028,6 +2030,18 @@ The following APIs expose the same operations as their Host counterparts. Addres
         raise RuntimeError(f"aclshmemx_get_qp_net_layer failed: {status}")
     print(layer)
     ```
+
+94. **aclshmemx_get_host_heap_access** — Query HOST_SIDE address access for the active instance. <!-- markdownlint-disable-line MD029 -->
+
+    This local query is available after initialization, before any allocation. It returns two integers `(status, access)`. A zero status indicates success. On success, `access` is a bitmask of `MemAccess` flags. `NONE` means HOST_SIDE is disabled.
+
+    ```python
+    status, access = shmem.aclshmemx_get_host_heap_access()
+    if status == 0 and access & int(shmem.MemAccess.HOST):
+        print("CPU access supported")
+    ```
+
+    `HOST` allows direct CPU reads and writes. `DEVICE` allows supported device operations. Fabric VMM returns both flags. PCIe returns only `DEVICE` and supports explicit AIV MTE within one shared pool. Scalar p/g and aclrtMemcpy are unsupported on PCIe aliases.
 
 #### Class
 1. **OpEngineType** enumeration class — Data transfer engine types
@@ -2299,7 +2313,12 @@ The following APIs expose the same operations as their Host counterparts. Addres
 - `handle_wait` participation is scoped to the Handle's team, and every team member must call it in matching order. The operation is only enqueued; synchronize the corresponding stream before observing completion.
 - The runtime chooses the stream-RMA transport path from initialization, target-PE, and platform capabilities; callers must not rely on a particular engine being selected for an individual call. `signal_wait` waits on a local address and does not provide remote-wait semantics.
 - Multi-instance mode currently supports at most 255 instances. High-level APIs and corresponding low-level entry points accept only non-bool `instance_id` values from 0 to 254. Each instance heap is limited to 128 GB; nonzero instances retain only the world team and do not support advanced team split/translate/get-config operations.
-- The `HOST_SIDE` symmetric heap requires a CANN runtime with `HAS_ACLRT_MEM_FABRIC_HANDLE`; otherwise allocation fails and the high-level API raises `AclshmemError`.
+- The `HOST_SIDE` heap requires a `-cann` build. All PEs select a common backend at initialization. The first allocation creates the heap. If no backend is available, the high-level API raises `AclshmemError` on allocation.
+  - **Fabric VMM** requires host DRAM mapping support. With both backends built in, SHMEM uses VMM if all link queries fail or every successful query reports HCCS or UB.
+  - **PCIe HostRegister** requires Ascend 950PR, CANN Toolkit 9.1 or later, Linux 5.11 or later, and a SHMEM-managed heap in the default instance. All PEs must use PCIe links, support AIV mapping, and have equal heap sizes.
+  - **PCIe collectives** All PEs must allocate and free in the same order with matching sizes, counts and alignments. Debug builds compare allocation arguments and offsets across PEs. In Release, mismatched arguments, invalid frees or mixed null and non-null pointers may block peers or break heap symmetry.
+  - **PCIe alignment** must be a positive power of two up to 4096 bytes. If all PEs specify 8192, `aclshmemx_align` returns `0` and `align` raises `AclshmemError`.
+  - **PCIe transfers** use the returned device alias only for explicit AIV MTE operations within one shared pool. See the [PCIe deployment requirements](../../../examples/rma_d2h_demo/README_en.md#pcie-hostregister).
 
 ## shmem API (Python Top-Level Wrapper)
 

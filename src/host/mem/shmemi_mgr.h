@@ -18,40 +18,40 @@
 #include "host/shmem_host_def.h"
 #include "utils/shmemi_host_types.h"
 
-
 struct memory_range {
     const uint64_t offset;
     const uint64_t size;
 
-    memory_range(uint64_t o, uint64_t s) noexcept : offset{o}, size{s}
-    {}
+    memory_range(uint64_t o, uint64_t s) noexcept : offset{o}, size{s} {}
 };
 
 struct range_size_first_comparator {
-    bool operator()(const memory_range &mr1, const memory_range &mr2) const noexcept;
+    bool operator()(const memory_range& mr1, const memory_range& mr2) const noexcept;
 };
 
 class memory_manager {
 public:
-    memory_manager(void *base, uint64_t size) noexcept;
+    // Not noexcept: the constructor populates the range containers, which can throw std::bad_alloc.
+    // Each construction site catches it and reports the failure through its own error path.
+    memory_manager(void* base, uint64_t size);
     ~memory_manager() noexcept;
 
 public:
-    void *allocate(uint64_t size) noexcept;
-    void *aligned_allocate(uint64_t alignment, uint64_t size) noexcept;
-    bool change_size(void *address, uint64_t size) noexcept;
-    int32_t release(void *address) noexcept;
-    bool allocated_size(void *address, uint64_t &size) const noexcept;
+    void* allocate(uint64_t size) noexcept;
+    void* aligned_allocate(uint64_t alignment, uint64_t size) noexcept;
+    bool change_size(void* address, uint64_t size) noexcept;
+    int32_t release(void* address) noexcept;
+    bool allocated_size(void* address, uint64_t& size) const noexcept;
 
 private:
     static uint64_t allocated_size_align_up(uint64_t input_size) noexcept;
-    static bool alignment_matches(const memory_range &mr, uint64_t alignment, uint64_t size,
-                                  uint64_t &head_skip) noexcept;
-    void reduce_size_in_lock(const std::map<uint64_t, uint64_t>::iterator &pos, uint64_t new_size) noexcept;
-    bool expend_size_in_lock(const std::map<uint64_t, uint64_t>::iterator &pos, uint64_t new_size) noexcept;
+    static bool alignment_matches(
+        const memory_range& mr, uint64_t alignment, uint64_t size, uint64_t& head_skip) noexcept;
+    void reduce_size_in_lock(const std::map<uint64_t, uint64_t>::iterator& pos, uint64_t new_size) noexcept;
+    bool expend_size_in_lock(const std::map<uint64_t, uint64_t>::iterator& pos, uint64_t new_size) noexcept;
 
 private:
-    uint8_t *const base_;
+    uint8_t* const base_;
     const uint64_t size_;
     mutable pthread_spinlock_t spinlock_{};
     std::map<uint64_t, uint64_t> address_idle_tree_;
@@ -59,4 +59,4 @@ private:
     std::set<memory_range, range_size_first_comparator> size_idle_tree_;
 };
 
-#endif  // SHMEMI_HEAP_H
+#endif // SHMEMI_HEAP_H

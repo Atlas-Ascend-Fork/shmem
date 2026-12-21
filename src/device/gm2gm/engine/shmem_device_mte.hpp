@@ -24,8 +24,7 @@ ACLSHMEM_DEVICE bool is_host_mem_heap(__gm__ void* ptr)
     }
     uint64_t ptr_uint = reinterpret_cast<uint64_t>(ptr);
     uint64_t base_uint = reinterpret_cast<uint64_t>(device_state->host_heap_base);
-    uint64_t end_uint = base_uint + device_state->heap_size;
-    return (ptr_uint >= base_uint && ptr_uint <= end_uint);
+    return ptr_uint >= base_uint && ptr_uint - base_uint < device_state->heap_size;
 }
 
 ACLSHMEM_DEVICE void assert_remote_ptr_valid(__gm__ void* ptr, uint64_t remote_ptr, int pe)
