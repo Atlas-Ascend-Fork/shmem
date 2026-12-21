@@ -10,6 +10,28 @@ git clone https://gitcode.com/cann/shmem.git
 
 您可自行选择需要的分支。
 
+### 离线准备第三方依赖
+
+在联网环境中，`scripts/build.sh` 会根据目标平台和编译选项自动下载缺失的第三方依赖，无需手动下载。离线编译时，请按以下步骤提前准备依赖。
+
+在离线机器上配置好 CANN 和编译工具。在联网机器上，根据下表中的编译选项下载所需源码包，保留默认文件名，并将源码包复制到离线机器的 SHMEM 源码根目录。
+
+| 依赖 | 版本 | 下载链接 | 使用场景 | 解压目标目录 |
+| --- | --- | --- | --- | --- |
+| GoogleTest | v1.14.0 | [googletest-1.14.0.tar.gz](https://gitcode.com/cann-src-third-party/googletest/releases/download/v1.14.0/googletest-1.14.0.tar.gz) | `-uttests`、`-full` | `3rdparty/googletest` |
+| CATLASS | v2.3.0 | [catlass-v2.3.0.tar.gz](https://raw.gitcode.com/cann/catlass/archive/refs/heads/v2.3.0.tar.gz) | `-examples`、`-uttests`、`-python_example`、`-full` | `3rdparty/catlass` |
+| nlohmann/json | v3.11.3 | [json-3.11.3.tar.gz](https://gitcode.com/cann-src-third-party/json/releases/download/v3.11.3/json-3.11.3.tar.gz) | `-soc_type Ascend950` 或构建包含 Ascend 950 后端的 wheel 包 (`-python_extension`、`-package`、`-full`) | `3rdparty/json` |
+
+在离线机器的 SHMEM 源码根目录下，仅执行与已下载源码包对应的解压命令。解压前，若该依赖的目录（`3rdparty/googletest`、`3rdparty/catlass` 或 `3rdparty/json`）已存在，请先备份并移走该子目录，避免混用不同版本。无需移动整个 `3rdparty` 目录。
+
+```bash
+mkdir -p 3rdparty/googletest && tar -xzf googletest-1.14.0.tar.gz --strip-components=1 -C 3rdparty/googletest
+mkdir -p 3rdparty/catlass && tar -xzf catlass-v2.3.0.tar.gz --strip-components=1 -C 3rdparty/catlass
+mkdir -p 3rdparty/json && tar -xzf json-3.11.3.tar.gz --strip-components=1 -C 3rdparty/json
+```
+
+解压后，参考下文的[编译](#编译)章节，选择适合目标平台的编译命令。
+
 ### 编译
 
 进入shmem的根目录，编译

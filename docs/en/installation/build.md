@@ -8,6 +8,28 @@ git clone https://gitcode.com/cann/shmem.git
 
 You can choose your desired branch.
 
+### Preparing dependencies for offline builds
+
+With internet access, `scripts/build.sh` automatically downloads any missing dependencies required by your target platform and build options. For offline builds, prepare the dependencies in advance as described below.
+
+Set up CANN and the build tools on the offline machine. On a connected machine, download the archives required for your build options. Keep the original filenames and copy the archives to the SHMEM source root on the offline machine.
+
+| Dependency | Version | Download | Required for | Destination |
+| --- | --- | --- | --- | --- |
+| GoogleTest | v1.14.0 | [googletest-1.14.0.tar.gz](https://gitcode.com/cann-src-third-party/googletest/releases/download/v1.14.0/googletest-1.14.0.tar.gz) | `-uttests`, `-full` | `3rdparty/googletest` |
+| CATLASS | v2.3.0 | [catlass-v2.3.0.tar.gz](https://raw.gitcode.com/cann/catlass/archive/refs/heads/v2.3.0.tar.gz) | `-examples`, `-uttests`, `-python_example`, `-full` | `3rdparty/catlass` |
+| nlohmann/json | v3.11.3 | [json-3.11.3.tar.gz](https://gitcode.com/cann-src-third-party/json/releases/download/v3.11.3/json-3.11.3.tar.gz) | `-soc_type Ascend950` or a wheel build that includes the Ascend 950 backend (`-python_extension`, `-package`, `-full`) | `3rdparty/json` |
+
+From the SHMEM source root on the offline machine, run only the commands for the archives you downloaded. If the corresponding dependency directory (`3rdparty/googletest`, `3rdparty/catlass`, or `3rdparty/json`) already exists, back up and move aside only that subdirectory before extraction to avoid mixing versions. Leave the parent `3rdparty` directory in place.
+
+```bash
+mkdir -p 3rdparty/googletest && tar -xzf googletest-1.14.0.tar.gz --strip-components=1 -C 3rdparty/googletest
+mkdir -p 3rdparty/catlass && tar -xzf catlass-v2.3.0.tar.gz --strip-components=1 -C 3rdparty/catlass
+mkdir -p 3rdparty/json && tar -xzf json-3.11.3.tar.gz --strip-components=1 -C 3rdparty/json
+```
+
+After extraction, see [Build](#build) for the build command for your target platform.
+
 ### Build
 
 Enter the root directory of SHMEM and build the project.
