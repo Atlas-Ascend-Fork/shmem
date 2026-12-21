@@ -2092,9 +2092,12 @@ The following APIs expose the same operations as their Host counterparts. Addres
     |local_mem_size|[in]|Size of the symmetric memory allocated to the current PE, in bytes|
     |comm_args|[in]|Integer address of the bootstrap argument storage. Defaults to 0. Accepts nonnegative integers within the address range and rejects bool values|
     |option_attr|[in]|`OptionalAttr` optional attribute configurations|
-    |runtime_config|[in]|`RuntimeConfig`: per-instance count requests and UDMA shared-jetty mode; zero counts inherit process presets.|
+    |runtime_config|[in]|`RuntimeConfig`: per-instance count requests and UDMA shared-jetty mode. Zero counts inherit the process presets.|
     |timeout_config|[in]|`TimeoutConfig`. Set `sync_timeout_us` to configure the synchronization timeout in microseconds.|
     |instance_id|[in]|Multi-instance ID; the binding accepts only non-bool integers from 0 to 254. The default is 0.|
+
+    To use **experimental** dynamic metadata addresses, import the external operator extension built for dynamic addressing before the first initialization. See [Dynamic Metadata Addresses (Experimental)](../installation/build.md#dynamic-metadata-addresses-experimental) for build and runtime requirements.
+    All active instances in the process must use the same mode.
 
     `my_pe` and `my_rank` name the same field, as do `n_pes` and `n_ranks`.
     `set_comm_args(address, owner)` sets the address and retains an optional Python owner. Assigning `comm_args` directly clears the previous owner held by the object. Initialization uses a copy of the attributes taken at entry and retains the owner from that copy until the call returns.

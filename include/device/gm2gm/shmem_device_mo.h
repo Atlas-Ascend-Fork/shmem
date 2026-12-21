@@ -14,7 +14,7 @@
 #define SHMEM_DEVICE_MO_H
 
 #include "host_device/shmem_common_types.h"
-#include "gm2gm/shmem_device_mo.hpp"
+#include "gm2gm/shmem_device_mo_impl.h"
 
 #ifdef __cplusplus
 extern "C" {

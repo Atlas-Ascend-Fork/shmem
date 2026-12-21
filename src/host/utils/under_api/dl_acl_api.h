@@ -15,6 +15,7 @@
 #include <mutex>
 #include "shmemi_functions.h"
 #include "host/shmem_host_def.h"
+#include "host_device/shmem_common_macros.h"
 
 namespace shm {
 
@@ -48,9 +49,16 @@ using rtEnableP2PFunc = int32_t (*)(uint32_t, uint32_t, uint32_t);
 using aclrtReserveMemAddressFunc = int (*)(void**, size_t, size_t, void*, uint64_t);
 using aclrtReleaseMemAddressFunc = int (*)(void*);
 using aclrtMemGetAllocationPropertiesFromHandleFunc = int (*)(aclrtDrvMemHandle, aclrtPhysicalMemProp*);
+// Private ACL C ABI declaration for build SDKs without the symbol API.
+using aclrtGetSymbolAddressFunc = aclError (*)(const void*, void**);
 
 class DlAclApi {
 public:
+    static bool HasAclrtGetSymbolAddress() { return pAclrtGetSymbolAddress != nullptr; }
+    static aclError AclrtGetSymbolAddress(const void* symbol, void** address)
+    {
+        return pAclrtGetSymbolAddress ? pAclrtGetSymbolAddress(symbol, address) : ACLSHMEM_UNDER_API_UNLOAD;
+    }
     static Result LoadLibrary(const std::string& libDirPath);
     static void CleanupLibrary();
 
@@ -317,8 +325,12 @@ public:
     }
 
 private:
+#ifdef ACLSHMEM_TEST_META_REGISTRY
+    friend struct MetaRegistryTestAccess;
+#endif
     static Result load_runtime_symbols();
 
+    static aclrtGetSymbolAddressFunc pAclrtGetSymbolAddress;
     static std::mutex gMutex;
     static bool gLoaded;
     static void* rtHandle;

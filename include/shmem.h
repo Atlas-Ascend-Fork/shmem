@@ -12,6 +12,12 @@
 #ifndef SHMEM_API_H
 #define SHMEM_API_H
 
+/** @cond */
+#if defined(__NPU_HOST__) && defined(ACLSHMEM_DEVICE_META_ROOT)
+#include "host_device/shmem_device_symbol.h"
+#endif
+/** @endcond */
+
 #if defined(__CCE_AICORE__) || defined(__CCE_KT_TEST__)
 #include "device/gm2gm/shmem_device_amo.h"
 #include "device/gm2gm/shmem_device_cc.h"

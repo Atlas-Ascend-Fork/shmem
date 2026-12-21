@@ -7,8 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef SHMEM_DEVICE_MO_HPP
-#define SHMEM_DEVICE_MO_HPP
+#ifndef SHMEM_DEVICE_MO_IMPL_H
+#define SHMEM_DEVICE_MO_IMPL_H
 
 #ifndef ACLSHMEM_UDMA_SUPPORTED
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
@@ -27,7 +27,7 @@
 #include "host/shmem_host_def.h"
 #include "host_device/shmem_common_types.h"
 #include "host_device/shmemi_common_types.h"
-#include "shmemi_device_common.hpp"
+#include "shmemi_device_common_impl.h"
 #include "shmemi_device_mo.h"
 
 // Filter the rank-wide completion mask to optional backends this device build

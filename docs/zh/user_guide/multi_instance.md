@@ -228,7 +228,7 @@ simt::aclshmemx_int32_put_nbi_block(dst, src, count, peer);
 
 - 初始化/终止流程（含多实例 ctx 创建、端口分配与 finalize）：[init_finalize.md](../developer_guide/architecture/init_finalize.md)
 - Host   多实例切换：[src/host/init/shmem_init.cpp](../../../src/host/init/shmem_init.cpp)
-- Device 多实例切换：[src/device/shmemi_device_common.hpp](../../../src/device/shmemi_device_common.hpp)
+- Device 多实例切换：[src/device/shmemi_device_common_impl.h](../../../src/device/shmemi_device_common_impl.h)
 - Team   多实例限制逻辑：[src/host/team/shmem_team.cpp](../../../src/host/team/shmem_team.cpp)
 - MTE 示例：[examples/multi_instance](../../../examples/multi_instance/README.md)
 - UDMA 多实例用例：[multi_instance_routing_host_test.cpp](../../../tests/unittest/host/multi_instance/multi_instance_routing_host_test.cpp)

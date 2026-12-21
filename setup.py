@@ -123,6 +123,7 @@ class BuildCppLibs(build_py):
             raise RuntimeError("C++ build succeeded but 'install/shmem/lib' directory not found!")
         for so_file in lib_dir.glob("*.so"):
             shutil.copy(so_file, backend_dir)
+        shutil.copy(lib_dir / "libshmem_device.a", backend_dir)
         print(f"Copied {backend_name} backend libraries from install/shmem/lib/ to {backend_dir}")
 
         if not backend_dir.exists():
@@ -171,7 +172,8 @@ class BuildCppLibs(build_py):
             shutil.copytree(install_bin, dst_bin)
             print(f"Copied {install_bin} -> {dst_bin}")
 
-        src_include = Path("include")
+        install_prefix = Path("install/shmem")
+        src_include = install_prefix / "include"
         dst_include = package_src_dir / "include"
         if dst_include.exists():
             shutil.rmtree(dst_include)
@@ -182,17 +184,12 @@ class BuildCppLibs(build_py):
         if dst_src.exists():
             shutil.rmtree(dst_src)
         dst_src.mkdir(parents=True, exist_ok=True)
-        # src/device is required by public headers. Its UDMA implementation and the
-        # SIMT public headers reference src/host_device and src/device_simt through
-        # relative paths, so all three directories must be packaged.
-        required_src_dirs = (
-            Path("src") / "device",
-            Path("src") / "device_simt",
-            Path("src") / "host_device",
-        )
-        for src_dir in required_src_dirs:
-            if not (src_dir.exists() and src_dir.is_dir()):
-                raise RuntimeError(f"Missing required SHMEM source directory: {src_dir}")
+        # Public device headers use relative includes across these directories.
+        # Use the installed SDK so CMake's exclusions also apply to the wheel.
+        for directory in ("device", "device_simt", "host_device"):
+            src_dir = install_prefix / "src" / directory
+            if not src_dir.is_dir():
+                raise RuntimeError(f"Missing required SHMEM SDK source directory: {src_dir}")
             shutil.copytree(src_dir, dst_src / src_dir.name)
             print(f"Copied {src_dir} -> {dst_src / src_dir.name}")
 
@@ -228,6 +225,7 @@ setup(
             "src/**/*.h",
             "src/**/*.hpp",
             "backends/**/*.so",
+            "backends/**/libshmem_device.a",
             "bin/root_info_generate",
             "scripts/*.sh",
         ]

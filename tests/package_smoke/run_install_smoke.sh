@@ -129,7 +129,8 @@ while pending:
         )
         resolved = next((candidate.resolve() for candidate in candidates if candidate.is_file()), None)
         if resolved is None:
-            missing.add(raw_include)
+            if raw_include not in external_includes:
+                missing.add(raw_include)
             continue
         if resolved.is_relative_to(package_root) and resolved.suffix in {".h", ".hpp"}:
             pending.append(resolved)

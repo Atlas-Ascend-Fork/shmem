@@ -698,6 +698,61 @@ else()
         "CANN ${CANN_VERSION}${CANN_VERSION_SUFFIX} < 9.2.0, disabling SIMT UDMA support")
 endif()
 
+# Keep archive members in this order: compiler variable registration must
+# precede the Host registrar when a module is loaded after SHMEM init.
+add_library(shmem_meta_device_object OBJECT src/device/shmem_meta_module.cpp)
+target_compile_options(shmem_meta_device_object PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH} -dc)
+add_library(shmem_meta_host_object OBJECT src/device/shmem_meta_registration.cpp)
+add_library(shmem_meta_external_host_object OBJECT src/device/shmem_meta_registration.cpp)
+target_compile_definitions(shmem_meta_external_host_object PRIVATE ACLSHMEM_META_REQUEST_DYNAMIC)
+foreach(host_object shmem_meta_host_object shmem_meta_external_host_object)
+    target_compile_options(${host_object} PRIVATE -xc++)
+endforeach()
+foreach(meta_object shmem_meta_device_object shmem_meta_host_object shmem_meta_external_host_object)
+    target_include_directories(${meta_object} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+    set_target_properties(${meta_object} PROPERTIES ACLSHMEM_META_CONFIGURED TRUE)
+endforeach()
+add_library(shmem_device STATIC
+    $<TARGET_OBJECTS:shmem_meta_device_object>
+    $<TARGET_OBJECTS:shmem_meta_external_host_object>)
+add_library(shmem_device_internal STATIC
+    $<TARGET_OBJECTS:shmem_meta_device_object>
+    $<TARGET_OBJECTS:shmem_meta_host_object>)
+install(TARGETS shmem_device ARCHIVE DESTINATION lib)
+# Internal target integration stays in the existing build entry point.
+function(aclshmem_target_meta target)
+    get_target_property(done ${target} ACLSHMEM_META_CONFIGURED)
+    if(done)
+        return()
+    endif()
+    set_property(TARGET ${target} PROPERTY ACLSHMEM_META_CONFIGURED TRUE)
+    get_target_property(kind ${target} TYPE)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+    target_compile_definitions(${target} PRIVATE ACLSHMEM_DEVICE_META_ROOT)
+    target_compile_options(${target} PRIVATE -dc)
+    if(kind STREQUAL "OBJECT_LIBRARY" OR kind STREQUAL "STATIC_LIBRARY")
+        # The final operator binary owns exactly one entry definition.
+        return()
+    endif()
+    # The internal mixed-code header retains the module object and its Host registrar.
+    get_target_property(request_dynamic ${target} ACLSHMEM_META_REQUEST_DYNAMIC)
+    if(request_dynamic)
+        target_link_libraries(${target} PRIVATE shmem_device)
+    else()
+        target_link_libraries(${target} PRIVATE shmem_device_internal)
+    endif()
+    target_link_options(${target} PRIVATE --cce-fatobj-link)
+    if(NPU_ARCH)
+        target_link_options(${target} PRIVATE --npu-arch=${NPU_ARCH})
+    else()
+        target_link_options(${target} PRIVATE ${CCE_AICORE_ARCH})
+    endif()
+    get_target_property(host_provided ${target} ACLSHMEM_META_HOST_PROVIDED)
+    if(NOT target STREQUAL "shmem" AND NOT host_provided)
+        target_link_libraries(${target} PRIVATE shmem)
+    endif()
+endfunction()
+
 # 添加子目录
 add_subdirectory(src)
 add_subdirectory(tools)

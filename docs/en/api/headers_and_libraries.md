@@ -1,11 +1,12 @@
 # SHMEM Public Headers and Libraries
 
-> Scope: public interface header files and the shared libraries (`.so`) in the installation artifacts.
+> Scope: public interface headers, shared libraries, and the device archive in the installation artifacts.
 
 ## 1. Library Overview
 
 | Library | Type | Purpose | Dependency Version Information |
 |--------|------|------|--------------|
+| `libshmem_device.a` | Device archive (experimental) | Link once per final device image for external operators using dynamic metadata | Use the same SDK and backend, with the matching device architecture. See [Dynamic Metadata Addresses](../installation/build.md#dynamic-metadata-addresses-experimental). |
 | `libshmem.so` | Core runtime | Host-side main library: initialization, heap, Team, Host RMA/synchronization/collective communication, and so on | Depends on the CANN libraries under `ASCEND_HOME_PATH` (`runtime`/`ascendcl`/`tiling_api`/`platform`/`c_sec`, and so on); links `libshmem_utils.so`; additionally links `hcomm` when `SOC_TYPE=Ascend950` |
 | `libshmem_utils.so` | Utility/support library | Logging, internal tools, and common support symbols, for the main library and bootstrap plugins to link against | No independent external version number; depends on the nlohmann/json header files at compilation time when UDMA is enabled |
 | `aclshmem_bootstrap_config_store.so` | Bootstrap plugin (without the `lib` prefix) | Control plane for Default / UniqueID initialization (Config Store). Both `ACLSHMEMX_INIT_WITH_DEFAULT` and `ACLSHMEMX_INIT_WITH_UNIQUEID` load this library | Dynamically loaded by init at runtime; links `libshmem_utils.so`; no independent version number |

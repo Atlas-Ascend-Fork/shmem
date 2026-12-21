@@ -85,6 +85,17 @@ int abort_instance(uint64_t instance_id)
 
 Abort forcibly destroys the instance's default stream, cleans up local resources, and returns to the caller. The process and other instances can continue. Total time depends on local cleanup. See the `aclshmemx_abort()` API documentation for retryable failures.
 
+#### Dynamic metadata cleanup and retry
+
+Before calling `aclshmem_finalize` or `aclshmemx_finalize`, complete all work that uses the instance according to the completion requirements of the communication operations. As a caller precondition, make sure the current device and ACL context match those used for initialization. When finalizing the last instance in dynamic mode, SHMEM synchronizes the current device before freeing the metadata, so the call may wait for other work on that device.
+
+If the current device is incorrect, or if device synchronization, clearing the device metadata address, or freeing the metadata fails, finalization returns an error and may retain the metadata allocation. After restoring the device and ACL context used for initialization, proceed according to the instance state:
+
+- **Collective finalize failed with the instance still retained** (`aclshmemx_init_status()` is `ACLSHMEM_STATUS_SHM_CREATED`): do not call init again on the same `instance_id` directly; all PEs must retry finalize on that instance until it succeeds, and only then reinitialize.
+- **Abort cleanup failed and the instance remains**: switch back to that instance and retry `aclshmemx_abort()`.
+- **Initialization failed and local rollback is incomplete**: call local finalize on the original instance to retry rollback.
+- **No live instance remains and only a pending metadata allocation is retained**: calling finalize again or starting the next initialization retries the pending metadata cleanup first. Check the cleanup call's return value even if `aclshmemx_init_status()` reports that the instance is no longer initialized.
+
 ---
 
 ## 2. External Interface Overview

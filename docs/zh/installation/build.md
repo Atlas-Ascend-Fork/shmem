@@ -52,6 +52,39 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
 - `-clean`：构建前删除已有 `build` 目录，用于避免 CMake 缓存和历史构建产物影响本次配置。
 - `-full`：编译 package + python_extension + uttests + examples。SHMEM自动编译脚本，会自动完成依赖库的下载，工程编译，UT用例编译，库打包。
 
+### 动态元数据地址（实验性）
+
+**动态元数据地址是实验性功能，需显式启用。** SHMEM 默认使用固定的设备元数据地址。固定地址分配失败时，初始化会返回错误。启用动态模式后，SHMEM 直接通过 `aclrtMalloc` 分配设备元数据。该选项只影响元数据地址。
+
+#### 构建外部算子
+
+使用同一套 SHMEM SDK 重新编译需要访问 SHMEM 动态元数据的设备算子。每个最终设备镜像至少有一个 Host/Device 混编源文件包含 `shmem.h`，以保留注册代码。对参与同一设备镜像的所有混编目标定义 `ACLSHMEM_DEVICE_META_ROOT`，并加上毕昇编译器选项 `-dc`，包括中间的 `OBJECT` 和 `STATIC` 目标。多个算子共用一个编译目标时，在该目标上配置一次即可。
+
+在每个最终设备镜像的链接步骤中，保留原有的 `libshmem.so` 链接，并链接一次同一后端的 `libshmem_device.a`。链接时使用 `--cce-fatobj-link` 和与设备编译一致的架构选项。下面以同时编译设备源码并生成最终设备镜像的 CMake 目标为例，其中 `SHMEM_LIB_DIR` 指向 SDK 的 `lib` 目录或 wheel 中所选后端的 `backends/<backend>` 目录。
+
+```cmake
+target_include_directories(operator_kernel PRIVATE
+    "${SHMEM_SDK_DIR}/include" "${SHMEM_SDK_DIR}/src" "${SHMEM_SDK_DIR}/src/device")
+target_compile_definitions(operator_kernel PRIVATE ACLSHMEM_DEVICE_META_ROOT)
+target_compile_options(operator_kernel PRIVATE -dc)
+target_link_options(operator_kernel PRIVATE --cce-fatobj-link --npu-arch=${NPU_ARCH})
+target_link_libraries(operator_kernel PRIVATE "${SHMEM_LIB_DIR}/libshmem_device.a")
+```
+
+`SHMEM_SDK_DIR` 指向安装包或 wheel 的 SHMEM 根目录。编译 SIMT 算子时，还需要添加 `src/device_simt` 搜索路径。`shmem-config --ldflags` 提供 Host 链接参数，动态算子须另外配置上述设备编译和链接选项。
+
+#### 初始化
+
+运行环境须提供 `aclrtGetSymbolAddress`。C/C++ 应用应在首次 SHMEM 初始化前加载按上述方式构建的外部算子。Python 应用应先导入包含算子的扩展模块。两者都沿用原有初始化接口。安装包中的 `libshmem_device.a` 会在模块加载时请求动态模式，库在首次初始化时检查该请求。仅加载 SHMEM 库内的算子时，默认使用固定地址。
+
+选定的模式保持到最后一个实例完成反初始化。固定模式运行期间再加载动态算子时，它会继续使用固定地址，直到下一轮初始化。动态模式下，进程中所有访问 SHMEM 设备元数据的算子都必须支持动态寻址；已按固定地址编译的算子仍会访问原地址，无法与动态模式混用。
+
+在初始化所用的设备和 ACL Context 中终止动态模式实例。最后一个实例反初始化时会同步该设备，可能等待设备上的其他任务。若清理返回错误，元数据可能仍被保留。请参见[动态元数据清理与重试](../developer_guide/architecture/init_finalize.md#动态元数据清理与重试)。
+
+使用早期实验版静态库构建的算子需要用当前 SDK 重新链接，才能在加载时发出动态模式请求。
+
+保持 SDK 归档的原有成员顺序，使模块内的设备符号先完成注册。动态模式运行期间加载算子时，应在初始化所用的设备上加载。模块注册失败会终止进程，日志包含失败阶段和错误码。
+
 ### CATLASS 构建依赖
 
 使用 `-examples`、`-uttests`、`-python_example` 或 `-full` 时，构建脚本会使用仓库根目录下的 `3rdparty/catlass`。如果该目录不存在，脚本会从 CATLASS 仓库下载 `v2.3.0`，下载失败时构建会终止。

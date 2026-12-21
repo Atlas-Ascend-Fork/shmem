@@ -57,8 +57,8 @@ public:
     aclshmemi_init_backend();
     ~aclshmemi_init_backend();
 
-    int init_device_state();
-    int finalize_device_state();
+    int init_device_state(bool dynamic_meta);
+    int finalize_device_state(bool* ref_released = nullptr);
     int update_device_state(void* host_ptr, size_t size);
 
     int reserve_heap(aclshmem_mem_type_t mem_type = DEVICE_SIDE);

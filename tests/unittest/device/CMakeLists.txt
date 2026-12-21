@@ -37,6 +37,9 @@ set(CMAKE_C_COMPILER bisheng)
 set(CMAKE_CXX_COMPILER bisheng)
 
 add_library(aclshmem_unittest_device SHARED ${TEST_KERNEL_FILES} $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet>)
+# The UT executable already owns the production Host objects for coverage.
+# Linking libshmem.so as well would duplicate/interpose their global state.
+set_target_properties(aclshmem_unittest_device PROPERTIES ACLSHMEM_META_HOST_PROVIDED TRUE)
 
 if(ACLSHMEM_SIMT_SUPPORT)
     target_compile_definitions(aclshmem_unittest_device PRIVATE USE_SIMT)
@@ -44,6 +47,7 @@ endif()
 
 target_link_options(aclshmem_unittest_device PRIVATE --cce-fatobj-link)
 target_compile_options(aclshmem_unittest_device PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH})
+aclshmem_target_meta(aclshmem_unittest_device)
 target_include_directories(aclshmem_unittest_device PRIVATE
     ${PROJECT_SOURCE_DIR}/include/
     ${PROJECT_SOURCE_DIR}/src/
@@ -56,9 +60,11 @@ target_include_directories(aclshmem_unittest_device PRIVATE
 )
 
 add_library(aclshmem_sync_timeout_test_device SHARED sync/barrier/sync_timeout_kernel.cpp)
+set_target_properties(aclshmem_sync_timeout_test_device PROPERTIES ACLSHMEM_META_HOST_PROVIDED TRUE)
 target_compile_options(aclshmem_sync_timeout_test_device PRIVATE
     ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH} -fvisibility=hidden)
 target_link_options(aclshmem_sync_timeout_test_device PRIVATE --cce-fatobj-link)
+aclshmem_target_meta(aclshmem_sync_timeout_test_device)
 target_include_directories(aclshmem_sync_timeout_test_device PRIVATE
     $<TARGET_PROPERTY:aclshmem_unittest_device,INCLUDE_DIRECTORIES>)
 if (ACLSHMEM_SIMT_SUPPORT)
@@ -66,3 +72,32 @@ if (ACLSHMEM_SIMT_SUPPORT)
         ${PROJECT_SOURCE_DIR}/src/device_simt/
     )
 endif()
+
+# Independent binaries verify publication to multiple registered modules.
+foreach(id 1 2 3)
+    add_library(aclshmem_dynamic_reader${id} SHARED mem/dynamic_address_reader.cpp)
+    set_target_properties(aclshmem_dynamic_reader${id} PROPERTIES ACLSHMEM_META_HOST_PROVIDED TRUE)
+    if(id EQUAL 1)
+        set_target_properties(aclshmem_dynamic_reader${id} PROPERTIES ACLSHMEM_META_REQUEST_DYNAMIC TRUE)
+    endif()
+    target_compile_definitions(aclshmem_dynamic_reader${id} PRIVATE MODULE_ID=${id})
+    if(id EQUAL 3)
+        target_compile_definitions(aclshmem_dynamic_reader${id} PRIVATE MULTI_INSTANCE)
+    endif()
+    if(ACLSHMEM_UT_DYNAMIC_SIMT)
+        target_compile_definitions(aclshmem_dynamic_reader${id} PRIVATE USE_SIMT)
+    endif()
+    if(ACLSHMEM_UT_DYNAMIC_SIMT_UDMA)
+        target_compile_definitions(aclshmem_dynamic_reader${id} PRIVATE USE_SIMT_UDMA)
+    endif()
+    target_compile_options(aclshmem_dynamic_reader${id} PRIVATE
+        ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH})
+    target_include_directories(aclshmem_dynamic_reader${id} PRIVATE
+        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
+        ${PROJECT_SOURCE_DIR}/src/device ${PROJECT_SOURCE_DIR}/src/device_simt)
+    target_link_libraries(aclshmem_dynamic_reader${id} PRIVATE ascendcl dl)
+    # These fixtures close/reopen modules across SHMEM initialization cycles.
+    # Keep this workaround local to the unload/reload tests.
+    target_link_options(aclshmem_dynamic_reader${id} PRIVATE -Wl,-z,nodelete)
+    aclshmem_target_meta(aclshmem_dynamic_reader${id})
+endforeach()

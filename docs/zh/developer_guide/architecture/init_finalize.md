@@ -87,6 +87,17 @@ int abort_instance(uint64_t instance_id)
 
 Abort 强制销毁实例的默认 stream，执行本地清理后返回调用者。进程及其他实例可继续使用。总耗时取决于本地资源清理。可重试的失败阶段见 `aclshmemx_abort()` 的 API 注释。
 
+#### 动态元数据清理与重试
+
+调用 `aclshmem_finalize` 或 `aclshmemx_finalize` 前，先按各通信操作的完成要求结束所有使用该实例的任务，并确保当前设备及 ACL Context 与初始化时一致（作为调用前置条件）。动态模式的最后一个实例在释放元数据前会同步当前设备，因此可能等待该设备上的其他任务。
+
+如果当前设备不正确，或设备同步、清除设备侧元数据地址、释放元数据内存失败，反初始化会返回错误，元数据分配可能仍被保留。恢复到初始化所用的设备及 ACL Context 后，按实例状态区分后续操作：
+
+- **集体 finalize 失败且实例仍保留**（`aclshmemx_init_status()` 为 `ACLSHMEM_STATUS_SHM_CREATED`）：不能直接对同一 `instance_id` 重新调用 init；所有 PE 必须先对该实例重试 finalize，直到返回成功后再重新 init。
+- **abort 清理失败且实例仍保留**：切回原实例并重试 `aclshmemx_abort()`。
+- **初始化失败且本地回滚未完成**：对原实例调用本地 finalize 以重试回滚。
+- **已无存活实例、仅残留待清理元数据**：再次调用 finalize 或开始下一次 init 时，SHMEM 会先重试待清理的元数据。即使 `aclshmemx_init_status()` 表明实例已退出初始化状态，也应以清理调用的返回值判断结果。
+
 ---
 
 ## 二、对外接口速览

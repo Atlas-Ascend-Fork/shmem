@@ -185,7 +185,7 @@ void test_configuration(int rank, int, uint64_t bytes)
         } else if (invalid < 4) {
             attr.timeout_config.reserved[invalid == 2 ? 0 : 13] = 1;
         } else if (invalid < 6) {
-            attr.runtime_config.reserved[invalid == 4 ? 0 : 7] = 1;
+            attr.runtime_config.reserved[invalid == 4 ? 0 : (std::size(attr.runtime_config.reserved) - 1)] = 1;
         } else {
             attr.reserved[invalid == 6 ? 0 : 32] = UINT64_MAX;
         }
@@ -254,7 +254,7 @@ void test_legacy_configuration(int rank, int, uint64_t bytes)
         }
         ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
         if (size == 184) {
-            attr.runtime_config.reserved[7] = 1;
+            attr.runtime_config.reserved[std::size(attr.runtime_config.reserved) - 1] = 1;
             std::memcpy(old, &attr, size);
             EXPECT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, old), ACLSHMEM_INVALID_PARAM);
             EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);

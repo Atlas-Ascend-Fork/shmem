@@ -31,6 +31,7 @@ endif()
 
 file(GLOB_RECURSE TEST_HOST_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp")
 file(GLOB_RECURSE TOPO_TEST_HOST_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/topo/*_test.cpp")
+list(FILTER TEST_HOST_FILES EXCLUDE REGEX "init/meta_registry_failure_test[.]cpp$")
 
 if(NOT SOC_TYPE STREQUAL "Ascend950")
     list(FILTER TEST_HOST_FILES EXCLUDE REGEX "init/user_buffer_heap_test[.]cpp$")
@@ -90,11 +91,14 @@ if(SOC_TYPE STREQUAL "Ascend950")
         ${TOPO_TEST_HOST_FILES}
         ${TOPO_UNITTEST_SOURCE_FILES}
         ${UNDER_API_FILES}
+        ${PROJECT_SOURCE_DIR}/src/host/init/shmem_meta_registry.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/init/meta_registry_failure_test.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/topo/mock_hal.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/topo/topo_test_main.cpp)
-    # Atomic counter updates: UT ranks fork and run multi-threaded servers, and non-atomic
-    # gcov updates lose increments, which shows up as lcov "Unexpected negative count".
+    # Atomic counter updates prevent lost coverage increments in multi-threaded tests.
     target_compile_options(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS} -g -fprofile-arcs -ftest-coverage -fprofile-update=atomic)
+    target_compile_definitions(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE ACLSHMEM_TEST_META_REGISTRY)
+    target_link_options(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE -Wl,--wrap=aclrtGetDevice,--wrap=aclrtMemcpy)
     target_include_directories(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE
         ${PROJECT_SOURCE_DIR}/include/
         ${PROJECT_SOURCE_DIR}/src/
@@ -127,6 +131,11 @@ if(SOC_TYPE STREQUAL "Ascend950")
     target_link_libraries(${ACLSHMEM_TOPO_UNITTEST_TARGET} PRIVATE gtest gmock gcov shmem_utils ${CMAKE_DL_LIBS})
 endif()
 
+# Route metadata allocation and free through fault-injection wrappers only in the unit test build.
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/host/init/backends/shmem_init_backend.cpp"
+    APPEND PROPERTY COMPILE_DEFINITIONS "hybm_init_with_meta_mode=aclshmem_test_hybm_init_with_meta_mode")
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/host/entity/mem_entity_entry.cpp"
+    APPEND PROPERTY COMPILE_DEFINITIONS "aclrtFree=aclshmem_test_aclrtFree")
 add_library(aclshmem_unittest_host OBJECT ${ACLSHMEM_HOST_FILES} ${TEST_HOST_FILES} ${CONFIG_STORE_FILES} ${UNDER_API_FILES})
 target_compile_definitions(aclshmem_unittest_host PRIVATE ACLSHMEM_UNIT_TEST=1)
 

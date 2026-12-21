@@ -32,6 +32,7 @@ constexpr uint64_t HYBM_DEVICE_INFO_SIZE =
     HYBM_DEVICE_USER_CONTEXT_PRE_SIZE * HYBM_ENTITY_NUM_MAX +
     HYBM_DEVICE_META_SIZE; // 元数据+用户context,总大小32M, 对齐DEVICE_LARGE_PAGE_SIZE
 constexpr uint64_t HYBM_DEVICE_META_ADDR = SVM_END_ADDR - HYBM_DEVICE_INFO_SIZE;
+// Fixed-address user context used by the Host layout test.
 constexpr uint64_t HYBM_DEVICE_USER_CONTEXT_ADDR = HYBM_DEVICE_META_ADDR + HYBM_DEVICE_META_SIZE;
 constexpr uint32_t ACL_MEMCPY_HOST_TO_HOST = 0;
 constexpr uint32_t ACL_MEMCPY_HOST_TO_DEVICE = 1;

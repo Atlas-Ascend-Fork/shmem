@@ -205,6 +205,15 @@ function _write_version_info() {
     } > "$output_path"
 }
 
+# The archive contains SoC-specific device code, so preserve it per backend.
+function fn_copy_meta_archive()
+{
+    local destination="$1/libshmem_device.a"
+    cp ../install/shmem/lib/libshmem_device.a "$destination" || {
+        echo "[ERROR] Failed to copy metadata device archive to $destination"; exit 1;
+    }
+}
+
 function fn_whl_build()
 {
     echo "Python extension enabled. Building multi-SOC wheel (910 + 950)..."
@@ -268,6 +277,7 @@ function fn_whl_build()
     # Copy shared libraries from install/shmem/lib/ to wheel backend directory
     mkdir -p ../install/shmem/backends/910
     cp ../install/shmem/lib/*.so ../install/shmem/backends/910/ || { echo "[ERROR] Failed to copy 910 backend libraries"; exit 1; }
+    fn_copy_meta_archive "../install/shmem/backends/910"
     cd -
     echo "===== Backend 910 built ====="
 
@@ -321,9 +331,11 @@ function fn_whl_build()
     # the wheel includes both RDMA variants.
     mkdir -p ../install/shmem/backends/950
     cp ../install/shmem/lib/*.so ../install/shmem/backends/950/ || { echo "[ERROR] Failed to copy 950 (XSCALE) backend libraries (default)"; exit 1; }
+    fn_copy_meta_archive "../install/shmem/backends/950"
     if [ "$rdma_enabled" = "true" ]; then
         mkdir -p ../install/shmem/backends/950_xscale
         cp ../install/shmem/lib/*.so ../install/shmem/backends/950_xscale/ || { echo "[ERROR] Failed to copy 950 (XSCALE) backend libraries (symmetry)"; exit 1; }
+        fn_copy_meta_archive "../install/shmem/backends/950_xscale"
     fi
     cd -
     echo "===== Backend 950 (XSCALE) built ====="
@@ -351,7 +363,9 @@ function fn_whl_build()
         cmake --build . --target install || { echo "[ERROR] cmake build failed for backend 950 (HNS_1825)"; exit 1; }
         mkdir -p ../install/shmem/backends/950_hns1825
         cp ../install/shmem/lib/*.so ../install/shmem/backends/950_hns1825/ || { echo "[ERROR] Failed to copy 950 (HNS_1825) backend libraries"; exit 1; }
+        fn_copy_meta_archive "../install/shmem/backends/950_hns1825"
         cp ../install/shmem/backends/950_hns1825/*.so ../install/shmem/backends/950/ || { echo "[ERROR] Failed to set the default 950 backend to HNS_1825"; exit 1; }
+        fn_copy_meta_archive "../install/shmem/backends/950"
         cd -
         echo "===== Backend 950 (HNS_1825) built ====="
     fi

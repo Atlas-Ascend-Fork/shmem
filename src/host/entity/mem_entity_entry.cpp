@@ -29,6 +29,7 @@
 #include "runtime/dev.h"
 #include "runtime/rt_ffts.h"
 
+#include "host_device/shmemi_host_meta.h"
 #include "mem_entity_entry.h"
 
 using namespace shm;
@@ -42,9 +43,133 @@ drv_mem_handle_t* alloc_handle = nullptr;
 AscendSocType soc_type = ASCEND_UNKNOWN;
 
 std::mutex initMutex;
+bool dynamicMeta = false;
+// Keep failed cleanup reachable even after its instance/backend is destroyed.
+bool metaCleanupPending = false;
+bool fixedMetaModern = false;
+bool fixedMetaMapped = false;
+bool fixedMetaGvaAllocated = false;
+
+int32_t CleanupMetaLocked()
+{
+    // Callers hold initMutex and have either an active or pending arena.
+    int32_t current = -1;
+    int ret = aclrtGetDevice(&current);
+    if (ret != ACL_SUCCESS) {
+        SHM_LOG_ERROR("cannot query device to retire dynamic meta, ACL ret=" << ret);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (current != inited_device_id) {
+        SHM_LOG_ERROR("cannot retire dynamic meta on device " << current << "; expected " << inited_device_id);
+        return ACLSHMEM_INNER_ERROR;
+    }
+    // As with other SHMEM resources, callers must finish all users before finalize.
+    ret = aclrtSynchronizeDevice();
+    if (ret == ACL_SUCCESS)
+        ret = aclshmemi_meta_publish(0);
+    if (ret == ACL_SUCCESS)
+        ret = aclrtFree(reinterpret_cast<void*>(g_baseAddr));
+    if (ret != ACL_SUCCESS) {
+        SHM_LOG_ERROR(
+            "cannot retire dynamic meta memory; retry init/finalize on device " << inited_device_id << ", ret=" << ret);
+        return ret > ACL_SUCCESS ? ACLSHMEM_INNER_ERROR : ret;
+    }
+    g_baseAddr = 0;
+    initialized = false;
+    metaCleanupPending = false;
+    dynamicMeta = false;
+    return ACLSHMEM_SUCCESS;
+}
+
+int32_t CleanupFixedMetaLocked()
+{
+    int32_t firstErr = ACLSHMEM_SUCCESS;
+    auto recordErr = [&](int32_t ret, const char* op) {
+        if (ret == ACLSHMEM_SUCCESS) {
+            return;
+        }
+        SHM_LOG_ERROR(op << " failed, ret=" << ret);
+        if (firstErr == ACLSHMEM_SUCCESS) {
+            firstErr = ACLSHMEM_INNER_ERROR;
+        }
+    };
+
+    if (fixedMetaModern) {
+        if (fixedMetaMapped) {
+            const int ret = shm::DlHalApi::HalMemUnmap(reinterpret_cast<void*>(HYBM_DEVICE_META_ADDR));
+            SHM_LOG_INFO("unmap meta info res: " << ret);
+            if (ret == ACLSHMEM_SUCCESS) {
+                fixedMetaMapped = false;
+            } else {
+                recordErr(ret, "HalMemUnmap meta info");
+            }
+        }
+        if (!fixedMetaMapped && alloc_handle != nullptr) {
+            const int ret = shm::DlHalApi::HalMemRelease(alloc_handle);
+            SHM_LOG_INFO("release meta memory handle res: " << ret);
+            if (ret == ACLSHMEM_SUCCESS) {
+                alloc_handle = nullptr;
+            } else {
+                recordErr(ret, "HalMemRelease meta memory handle");
+            }
+        }
+        if (!fixedMetaMapped && g_baseAddr != 0ULL) {
+            const int ret = shm::DlHalApi::HalMemAddressFree(reinterpret_cast<void*>(g_baseAddr));
+            SHM_LOG_INFO("free meta memory res: " << ret);
+            if (ret == ACLSHMEM_SUCCESS) {
+                g_baseAddr = 0ULL;
+            } else {
+                recordErr(ret, "HalMemAddressFree meta memory");
+            }
+        }
+        if (fixedMetaMapped || alloc_handle != nullptr || g_baseAddr != 0ULL) {
+            metaCleanupPending = true;
+            return firstErr != ACLSHMEM_SUCCESS ? firstErr : ACLSHMEM_INNER_ERROR;
+        }
+    } else {
+        if (fixedMetaGvaAllocated) {
+            const int ret = drv::HalGvaFree(HYBM_DEVICE_META_ADDR, HYBM_DEVICE_INFO_SIZE);
+            SHM_LOG_INFO("free legacy meta memory res: " << ret);
+            if (ret == ACLSHMEM_SUCCESS) {
+                fixedMetaGvaAllocated = false;
+            } else {
+                recordErr(ret, "HalGvaFree meta memory");
+            }
+        }
+        if (!fixedMetaGvaAllocated && g_baseAddr != 0ULL) {
+            const int ret = drv::HalGvaUnreserveMemory(g_baseAddr);
+            SHM_LOG_INFO("unreserve legacy meta memory res: " << ret);
+            if (ret == ACLSHMEM_SUCCESS) {
+                g_baseAddr = 0ULL;
+            } else {
+                recordErr(ret, "HalGvaUnreserveMemory meta memory");
+            }
+        }
+        if (fixedMetaGvaAllocated || g_baseAddr != 0ULL) {
+            metaCleanupPending = true;
+            return firstErr != ACLSHMEM_SUCCESS ? firstErr : ACLSHMEM_INNER_ERROR;
+        }
+    }
+
+    fixedMetaModern = false;
+    initialized = false;
+    metaCleanupPending = false;
+    SHM_LOG_INFO("uninitialize GVA memory return: " << ACLSHMEM_SUCCESS);
+    return ACLSHMEM_SUCCESS;
+}
+
+int32_t CleanupPendingMetaLocked() { return dynamicMeta ? CleanupMetaLocked() : CleanupFixedMetaLocked(); }
 } // namespace
 
+int32_t hybm_retry_pending_meta(void)
+{
+    std::unique_lock<std::mutex> lockGuard{initMutex};
+    return metaCleanupPending ? CleanupPendingMetaLocked() : ACLSHMEM_SUCCESS;
+}
+
 int32_t HybmGetInitDeviceId() { return inited_device_id; }
+
+uint64_t hybm_get_meta_base(void) { return dynamicMeta ? g_baseAddr : HYBM_DEVICE_META_ADDR; }
 
 static inline int hybm_load_library()
 {
@@ -72,16 +197,17 @@ static inline int32_t init_meta_memory_for_modern(void** globalMemoryBase, size_
     memprop.reserve = 0;
     ret = shm::DlHalApi::HalMemCreate(&alloc_handle, allocSize, &memprop, 0);
     if (ret != ACLSHMEM_SUCCESS) {
+        shm::DlHalApi::HalMemAddressFree(*globalMemoryBase);
         shm::DlApi::CleanupLibrary();
         SHM_LOG_ERROR("HalMemCreate failed: " << ret);
         return ACLSHMEM_DL_FUNC_FAILED;
     }
     ret = shm::DlHalApi::HalMemMap(reinterpret_cast<void*>(HYBM_DEVICE_META_ADDR), allocSize, 0, alloc_handle, 0);
     if (ret != ACLSHMEM_SUCCESS) {
-        shm::DlApi::CleanupLibrary();
         SHM_LOG_ERROR("HalMemMap failed: " << ret);
         shm::DlHalApi::HalMemRelease(alloc_handle);
-        shm::DlHalApi::HalMemAddressFree(reinterpret_cast<void*>(*globalMemoryBase));
+        shm::DlHalApi::HalMemAddressFree(*globalMemoryBase);
+        shm::DlApi::CleanupLibrary();
         alloc_handle = nullptr;
         return ACLSHMEM_DL_FUNC_FAILED;
     }
@@ -99,17 +225,26 @@ static inline int32_t init_meta_memory_for_legacy(void** globalMemoryBase, size_
     }
     ret = drv::HalGvaAlloc(HYBM_DEVICE_META_ADDR, allocSize, 0);
     if (ret != ACLSHMEM_SUCCESS) {
-        shm::DlApi::CleanupLibrary();
         int32_t hal_ret = drv::HalGvaUnreserveMemory((uint64_t)*globalMemoryBase);
+        shm::DlApi::CleanupLibrary();
         SHM_LOG_ERROR("HalGvaAlloc hybm meta memory failed: " << ret << ", un-reserve memory " << hal_ret);
         return ACLSHMEM_MALLOC_FAILED;
     }
     return ACLSHMEM_SUCCESS;
 }
 
-HYBM_API int32_t hybm_init(int32_t deviceId, uint64_t flags)
+int32_t hybm_init_with_meta_mode(int32_t deviceId, uint64_t flags, bool dynamic)
 {
     std::unique_lock<std::mutex> lockGuard{initMutex};
+    if (metaCleanupPending) {
+        int ret = CleanupPendingMetaLocked();
+        if (ret != ACLSHMEM_SUCCESS)
+            return ret;
+    }
+    if (initialized) {
+        SHM_LOG_ERROR("meta allocation is still active; retire it before initializing again");
+        return ACLSHMEM_INNER_ERROR;
+    }
     SHM_LOG_ERROR_RETURN_IT_IF_NOT_OK(HalGvaPrecheck(), "the current version of ascend driver does not support!");
     SHM_LOG_ERROR_RETURN_IT_IF_NOT_OK(hybm_load_library(), "load library failed");
     auto ret = shm::DlAclApi::RtGetLogicDevIdByUserDevId(deviceId, &initedLogicDeviceId);
@@ -129,51 +264,86 @@ HYBM_API int32_t hybm_init(int32_t deviceId, uint64_t flags)
     void* globalMemoryBase = nullptr;
     size_t allocSize = HYBM_DEVICE_INFO_SIZE; // 申请meta空间
     soc_type = shm::DlApi::GetAscendSocType();
-    if ((soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
-        ret = init_meta_memory_for_modern(&globalMemoryBase, allocSize);
+    if (dynamic) {
+        if (!shm::DlAclApi::HasAclrtGetSymbolAddress()) {
+            SHM_LOG_ERROR("Dynamic metadata requires aclrtGetSymbolAddress in the loaded ACL library.");
+            shm::DlApi::CleanupLibrary();
+            return ACLSHMEM_NOT_SUPPORTED;
+        }
+        // Legacy data-heap mappers still need the device/fd setup even though
+        // metadata itself no longer uses the legacy GVA allocation path.
+        if (soc_type != AscendSocType::ASCEND_950 && HybmGetGvaVersion() != HYBM_GVA_V4) {
+            drv::DevmmInitialize(initedLogicDeviceId, shm::DlHalApi::GetFd());
+        }
+        ret = aclrtMalloc(&globalMemoryBase, allocSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        if (ret != ACL_SUCCESS) {
+            SHM_LOG_ERROR("cannot allocate dynamic meta memory, size=" << allocSize << ", ret=" << ret);
+            shm::DlApi::CleanupLibrary();
+            return ACLSHMEM_MALLOC_FAILED;
+        }
+        // Record ownership immediately, including memset/publication failures.
+        // The instance/backend may be destroyed by its init rollback guard.
+        g_baseAddr = reinterpret_cast<uint64_t>(globalMemoryBase);
+        initialized = true;
+        dynamicMeta = true;
+        metaCleanupPending = true;
+        inited_device_id = deviceId;
+        ret = aclrtMemset(globalMemoryBase, allocSize, 0, allocSize);
+        if (ret == ACL_SUCCESS) {
+            ret = aclshmemi_meta_publish(g_baseAddr);
+        } else {
+            SHM_LOG_ERROR("cannot zero dynamic meta memory, ACL ret=" << ret);
+            ret = ACLSHMEM_INNER_ERROR;
+        }
+        if (ret != ACL_SUCCESS) {
+            const int cleanup = CleanupMetaLocked();
+            if (cleanup == ACLSHMEM_SUCCESS) {
+                shm::DlApi::CleanupLibrary();
+                return ret;
+            }
+            SHM_LOG_ERROR("dynamic meta cleanup pending: init status=" << ret << ", cleanup status=" << cleanup);
+            return cleanup;
+        }
+        metaCleanupPending = false;
     } else {
-        ret = init_meta_memory_for_legacy(&globalMemoryBase, allocSize, flags);
+        const bool modern = (soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4);
+        if (modern) {
+            ret = init_meta_memory_for_modern(&globalMemoryBase, allocSize);
+        } else {
+            ret = init_meta_memory_for_legacy(&globalMemoryBase, allocSize, flags);
+        }
+        if (ret != ACLSHMEM_SUCCESS)
+            return ret;
+        inited_device_id = deviceId;
+        initialized = true;
+        dynamicMeta = false;
+        fixedMetaModern = modern;
+        fixedMetaMapped = modern;
+        fixedMetaGvaAllocated = !modern;
+        g_baseAddr = reinterpret_cast<uint64_t>(globalMemoryBase);
     }
-    if (ret != ACLSHMEM_SUCCESS) {
-        return ret;
-    }
-    inited_device_id = deviceId;
     SHM_LOG_INFO("hybm_init end device id " << deviceId << ", logic device id " << initedLogicDeviceId);
-    initialized = true;
-    g_baseAddr = (uint64_t)globalMemoryBase;
     SHM_LOG_INFO("hybm init successfully.");
     return 0;
 }
 
-HYBM_API void hybm_uninit(void)
+HYBM_API int32_t hybm_init(int32_t deviceId, uint64_t flags)
+{
+    return hybm_init_with_meta_mode(deviceId, flags, false);
+}
+
+int32_t hybm_uninit_with_status(void)
 {
     std::unique_lock<std::mutex> lockGuard{initMutex};
-    if (!initialized) {
+    if (!initialized && !metaCleanupPending) {
         SHM_LOG_WARN("hybm not initialized.");
-        return;
+        return ACLSHMEM_SUCCESS;
     }
-    int ret = 0;
-    if ((soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
-        if (g_baseAddr != 0ULL) {
-            ret = shm::DlHalApi::HalMemUnmap(reinterpret_cast<void*>(HYBM_DEVICE_META_ADDR));
-            SHM_LOG_INFO("unmap meta info res: " << ret);
-            if (alloc_handle != nullptr) {
-                ret = shm::DlHalApi::HalMemRelease(alloc_handle);
-                SHM_LOG_INFO("release meta memory handle res: " << ret);
-            }
-            ret = shm::DlHalApi::HalMemAddressFree(reinterpret_cast<void*>(g_baseAddr));
-            SHM_LOG_INFO("free meta memory res: " << ret);
-        }
-    } else {
-        drv::HalGvaFree(HYBM_DEVICE_META_ADDR, HYBM_DEVICE_INFO_SIZE);
-        ret = drv::HalGvaUnreserveMemory(g_baseAddr);
-    }
-
-    g_baseAddr = 0ULL;
-    alloc_handle = nullptr;
-    SHM_LOG_INFO("uninitialize GVA memory return: " << ret);
-    initialized = false;
+    metaCleanupPending = true;
+    return CleanupPendingMetaLocked();
 }
+
+HYBM_API void hybm_uninit(void) { (void)hybm_uninit_with_status(); }
 
 HYBM_API hybm_entity_t hybm_create_entity(uint16_t id, const hybm_options* options, uint32_t flags)
 {

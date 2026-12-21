@@ -320,6 +320,15 @@ ACLSHMEM_HOST_API int aclshmemx_get_qp_num(data_op_engine_type_t engine, uint32_
  *         initialization fails with ACLSHMEM_NOT_SUPPORTED instead of silently creating independent queues.
  *         Keeping it disabled works on old and new runtimes alike. reserved must be all zero
  *         (ACLSHMEM_INVALID_PARAM otherwise).
+ * @note The first initialization selects experimental dynamic metadata allocation with aclrtMalloc
+ *       when an external dynamic metadata module is already loaded. Otherwise it uses the fixed
+ *       address. Dynamic mode requires a Runtime with aclrtGetSymbolAddress and every operator
+ *       accessing SHMEM metadata in the process must support dynamic addressing. To build such an external operator,
+ * define ACLSHMEM_DEVICE_META_ROOT and compile every mixed-code target in its device image with -dc, including
+ * intermediate OBJECT and STATIC targets. Link the final target once with libshmem_device.a from the same backend as
+ * libshmem.so, using --cce-fatobj-link and the device architecture option used for compilation. Keep the existing
+ * libshmem.so link. The selected mode stays in effect until the last instance is finalized. Initialization reports
+ * allocation or symbol publication failures.
  * @note Set attributes->timeout_config.sync_timeout_us for the collective/software-local sync timeout
  *       in microseconds. Start with aclshmemx_init_attr_t attr{} to preserve the layout defaults. Zero means
  * unspecified (disabled before the first successful init; the frozen value afterwards). Explicit values must fit in

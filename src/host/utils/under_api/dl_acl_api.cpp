@@ -19,6 +19,7 @@ void* DlAclApi::rtHandle;
 void* DlAclApi::runtimeHandle;
 const char* DlAclApi::gAscendAclLibName = "libascendcl.so";
 const char* DlAclApi::gAscendRuntimeLibName = "libruntime.so";
+aclrtGetSymbolAddressFunc DlAclApi::pAclrtGetSymbolAddress = nullptr;
 
 aclrtGetDeviceFunc DlAclApi::pAclrtGetDevice = nullptr;
 aclrtSetDeviceFunc DlAclApi::pAclrtSetDevice = nullptr;
@@ -89,6 +90,9 @@ Result DlAclApi::LoadLibrary(const std::string& libDirPath)
     }
 
     /* load sym */
+    // Optional for fixed metadata. Dynamic initialization checks availability.
+    pAclrtGetSymbolAddress =
+        reinterpret_cast<decltype(pAclrtGetSymbolAddress)>(dlsym(rtHandle, "aclrtGetSymbolAddress"));
     DL_LOAD_SYM(pAclrtGetDevice, aclrtGetDeviceFunc, rtHandle, "aclrtGetDevice");
     DL_LOAD_SYM(pAclrtSetDevice, aclrtSetDeviceFunc, rtHandle, "aclrtSetDevice");
     DL_LOAD_SYM(pAclrtDeviceEnablePeerAccess, aclrtDeviceEnablePeerAccessFunc, rtHandle, "aclrtDeviceEnablePeerAccess");
@@ -257,6 +261,8 @@ void DlAclApi::CleanupLibrary()
     if (!gLoaded) {
         return;
     }
+
+    pAclrtGetSymbolAddress = nullptr;
 
     pAclrtGetDevice = nullptr;
     pAclrtSetDevice = nullptr;

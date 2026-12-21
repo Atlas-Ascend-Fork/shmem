@@ -228,7 +228,7 @@ Currently, only SIMT MTE multi-instance is supported; SIMT UDMA multi-instance i
 
 - Initialization/finalization flow (including multi-instance ctx creation, port allocation, and finalize): [init_finalize.md](../developer_guide/architecture/init_finalize.md)
 - Host multi-instance switching: [src/host/init/shmem_init.cpp](../../../src/host/init/shmem_init.cpp)
-- Device multi-instance switching: [src/device/shmemi_device_common.hpp](../../../src/device/shmemi_device_common.hpp)
+- Device multi-instance switching: [src/device/shmemi_device_common_impl.h](../../../src/device/shmemi_device_common_impl.h)
 - Team multi-instance restriction logic: [src/host/team/shmem_team.cpp](../../../src/host/team/shmem_team.cpp)
 - MTE example: [examples/multi_instance](../../../examples/multi_instance/README_en.md)
 - UDMA multi-instance test case: [multi_instance_routing_host_test.cpp](../../../tests/unittest/host/multi_instance/multi_instance_routing_host_test.cpp)

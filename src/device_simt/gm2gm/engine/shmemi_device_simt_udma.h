@@ -157,15 +157,21 @@ __simt_callee__ inline void aclshmemi_simt_udma_build_sqe_header(
 // ---------------- Metadata and context fetch ----------------
 
 // Fetch the device-side UDMA metadata (QP count and SQ/CQ/mem context table base addresses).
-// The data source is the same as the SIMD version (GLOBAL META slot). On Ascend950, a
-// register-indirect GM load through a runtime-computed address triggers a vector core
-// exception, so a compile-time constant absolute address is dereferenced directly.
+// Use asc_ldcg for the runtime-computed GM address. Keep the compile-time absolute address
+// in the fixed path, where a plain load using a runtime-computed pointer has faulted on Ascend950.
 __simt_callee__ inline __gm__ aclshmemi_aiv_udma_info_t* aclshmemi_simt_udma_info_fetch()
 {
-    constexpr uint64_t UDMA_INFO_ADDR =
+#if defined(ACLSHMEM_DEVICE_META_ROOT)
+    uint64_t address =
+        simt::aclshmemi_get_meta_base() + SMEM_SHM_DEVICE_GLOBAL_META_SIZE + SMEM_SHM_DEVICE_META_UDMA_INFO_OFFSET;
+    return reinterpret_cast<__gm__ aclshmemi_aiv_udma_info_t*>(
+        static_cast<uintptr_t>(asc_ldcg(reinterpret_cast<__gm__ uint64_t*>(address))));
+#else
+    constexpr uint64_t address =
         SMEM_SHM_DEVICE_META_ADDR + SMEM_SHM_DEVICE_GLOBAL_META_SIZE + SMEM_SHM_DEVICE_META_UDMA_INFO_OFFSET;
     return reinterpret_cast<__gm__ aclshmemi_aiv_udma_info_t*>(
-        static_cast<uintptr_t>(*reinterpret_cast<__gm__ uint64_t*>(UDMA_INFO_ADDR)));
+        static_cast<uintptr_t>(*reinterpret_cast<__gm__ uint64_t*>(address)));
+#endif
 }
 
 // In direct mode, slot == pe. QP-specific APIs do not support relay builds.

@@ -13,11 +13,11 @@
 #ifndef SHMEM_MACROS_H
 #define SHMEM_MACROS_H
 
-#define ACLSHMEM_SIZE_FUNC(FUNC)  \
-    FUNC(8);                      \
-    FUNC(16);                     \
-    FUNC(32);                     \
-    FUNC(64);                     \
+#define ACLSHMEM_SIZE_FUNC(FUNC) \
+    FUNC(8);                     \
+    FUNC(16);                    \
+    FUNC(32);                    \
+    FUNC(64);                    \
     FUNC(128)
 
 #endif

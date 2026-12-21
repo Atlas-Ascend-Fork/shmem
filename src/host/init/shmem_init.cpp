@@ -41,6 +41,8 @@
 #include "utils/under_api/dl_api.h"
 #include "utils/under_api/dl_acl_api.h"
 #include "utils/under_api/dl_hcomm_api.h"
+#include "mem_entity_entry.h"
+#include "host_device/shmemi_host_meta.h"
 
 #define DEFAULT_MY_PE (-1)
 #define DEFAULT_N_PES (-1)
@@ -113,6 +115,7 @@ static shm::transport::UdmaQpConfig g_udma_qp_config{};
 static shm::transport::TransportOptions::RdmaQpConfig g_rdma_qp_config{};
 static shm::transport::SdmaQpConfig g_sdma_qp_config{};
 static bool g_qp_config_frozen = false;
+static bool g_dynamic_meta = false;
 static uint32_t g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
 
 // Instance context used to store global_resources
@@ -126,6 +129,7 @@ struct aclshmem_context {
     bool init_rollback_pending = false;
     bool rollback_team_pending = false;
     bool device_state_initialized = false;
+    bool meta_cleanup_pending = false;
 
     aclshmem_device_host_state_t state = ACLSHMEM_DEVICE_HOST_STATE_INITIALIZER;
     aclshmem_host_state_t host_state = {nullptr, DEFAULT_TEVENT, DEFAULT_BLOCK_NUM};
@@ -1461,8 +1465,18 @@ void aclshmemi_fail_next_backend_release_for_test() { fail_next_backend_release 
 static int32_t aclshmemi_release_instance_backend(aclshmem_context& context)
 {
     if (context.device_state_initialized) {
-        ACLSHMEM_CHECK_RET(init_manager->finalize_device_state());
-        context.device_state_initialized = false;
+        bool ref_released = false;
+        const int32_t status = init_manager->finalize_device_state(&ref_released);
+        if (ref_released) {
+            context.device_state_initialized = false;
+        }
+        if (status != ACLSHMEM_SUCCESS) {
+            context.meta_cleanup_pending = true;
+            return status;
+        }
+    } else if (context.meta_cleanup_pending) {
+        ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
+        context.meta_cleanup_pending = false;
     }
 #ifdef ACLSHMEM_UNIT_TEST
     if (fail_next_backend_release) {
@@ -1475,6 +1489,8 @@ static int32_t aclshmemi_release_instance_backend(aclshmem_context& context)
 
 static int32_t aclshmemi_rollback_instance_resources(aclshmem_context& context)
 {
+    // Keep the entity available for another rollback attempt if cleanup fails.
+    ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
     if (g_state_host.default_stream != nullptr) {
         ACLSHMEM_CHECK_RET(aclrtDestroyStreamForce(g_state_host.default_stream));
         g_state_host.default_stream = nullptr;
@@ -1485,7 +1501,8 @@ static int32_t aclshmemi_rollback_instance_resources(aclshmem_context& context)
     }
     memory_manager_destroy();
     ACLSHMEM_CHECK_RET(aclshmemi_release_instance_heaps(false));
-    return aclshmemi_release_instance_backend(context);
+    ACLSHMEM_CHECK_RET(aclshmemi_release_instance_backend(context));
+    return hybm_retry_pending_meta();
 }
 
 static void aclshmemi_put_init_manager(bool reset_config)
@@ -1499,6 +1516,7 @@ static void aclshmemi_put_init_manager(bool reset_config)
         g_udma_qp_config = shm::transport::UdmaQpConfig{};
         g_sdma_qp_config = shm::transport::SdmaQpConfig{};
         g_qp_config_frozen = false;
+        g_dynamic_meta = false;
         g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
     }
 }
@@ -1598,6 +1616,20 @@ static int32_t aclshmemi_init_attr_impl(
     uint32_t sync_timeout_effective = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
     int32_t local_config_status = preparation_status;
     if (local_config_status == ACLSHMEM_SUCCESS) {
+        for (const auto& entry : aclshmem_resource_domain) {
+            if (entry.second != nullptr && entry.second->init_rollback_pending) {
+                SHM_LOG_ERROR(
+                    "Instance " << entry.first << " has an incomplete initialization rollback; retry finalize first.");
+                local_config_status = ACLSHMEM_INNER_ERROR;
+                break;
+            }
+        }
+    }
+    if (local_config_status == ACLSHMEM_SUCCESS) {
+        local_config_status = hybm_retry_pending_meta();
+    }
+    const bool dynamic_meta = g_qp_config_frozen ? g_dynamic_meta : aclshmemi_meta_dynamic_requested() != 0;
+    if (local_config_status == ACLSHMEM_SUCCESS) {
         local_config_status = resolve_sync_timeout(attributes, sync_timeout_effective);
     }
     if (local_config_status == ACLSHMEM_SUCCESS) {
@@ -1696,7 +1728,7 @@ static int32_t aclshmemi_init_attr_impl(
         attributes, &g_state, &g_boot_handle, std::move(user_buffer_heap_input), udma_qp_config_for_entity,
         rdma_qp_config_for_entity, counts.sdma, sync_timeout_effective));
     entity_bound = true;
-    ACLSHMEM_CHECK_RET(init_manager->init_device_state());
+    ACLSHMEM_CHECK_RET(init_manager->init_device_state(dynamic_meta));
     context.device_state_initialized = true;
     auto exception_guard =
         shm::utils::make_scope_guard(static_cast<void*>(nullptr), [](void*) { aclshmemi_exception_report_finalize(); });
@@ -1742,6 +1774,7 @@ static int32_t aclshmemi_init_attr_impl(
     // attempt never leaks its configuration.
     g_udma_qp_config.sharedJettyEnabled = shared_jetty_effective;
     g_sync_timeout_us = sync_timeout_effective;
+    g_dynamic_meta = dynamic_meta;
     SHM_LOG_INFO(
         "runtime config applied: udma_shared_jetty request="
         << static_cast<uint32_t>(runtime_config_request.udma_shared_jetty) << ", effective=" << shared_jetty_effective
@@ -1793,6 +1826,9 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
 
     SHM_LOG_INFO("The instance : " << instance_id << ", The pe: " << aclshmem_my_pe() << " begins to finalize.");
     if (init_manager == nullptr) {
+        // A previous partial init/finalize can have retired its backend while the
+        // entity layer still owns an arena. Retry locally when no instance remains.
+        ACLSHMEM_CHECK_RET(hybm_retry_pending_meta());
         SHM_LOG_INFO("init_manager is null finalize success.");
         g_state.is_aclshmem_initialized = false;
         ACLSHMEM_CHECK_RET(aclshmemi_instance_ctx_destroy(instance_id));
@@ -1850,6 +1886,9 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
     if (!context->finalize_backend_released) {
         backend_status = aclshmemi_release_instance_backend(*context);
         context->finalize_backend_released = backend_status == ACLSHMEM_SUCCESS;
+    }
+    if (backend_status == ACLSHMEM_SUCCESS) {
+        backend_status = hybm_retry_pending_meta();
     }
     if (collective) {
         backend_status = aclshmemi_collective_status_gate(backend_status, g_state.npes, &g_boot_handle);

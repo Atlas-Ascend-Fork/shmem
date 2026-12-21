@@ -25,11 +25,22 @@ int32_t hybm_get_transport_device_info(hybm_entity_t e, shm::transport::Transpor
  * @return 0 if successful
  */
 int32_t hybm_init(int32_t deviceId, uint64_t flags);
+int32_t hybm_init_with_meta_mode(int32_t deviceId, uint64_t flags, bool dynamic);
 
 /**
  * @brief UnInitialize hybrid big memory library
  */
 void hybm_uninit(void);
+
+// Internal cleanup result; keep the existing hybm_uninit signature unchanged.
+int32_t hybm_uninit_with_status(void);
+
+// Retry an orphaned ROOT arena after failed init/finalize, before creating a
+// new backend or reporting a repeated finalize successful.
+int32_t hybm_retry_pending_meta(void);
+
+// Actual metadata base for the active allocation.
+uint64_t hybm_get_meta_base(void);
 
 /**
  * @brief Create Hybrid Big Memory(HyBM) entity at local side

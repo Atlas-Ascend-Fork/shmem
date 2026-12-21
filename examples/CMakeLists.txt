@@ -66,6 +66,7 @@ function(aclshmem_add_fusion_example NAME)
         endif()
         target_link_libraries(${NAME} PRIVATE shmem)
         target_compile_options(${NAME} PRIVATE ${MPI_CXX_COMPILE_FLAGS})
+        aclshmem_target_meta(${NAME})
     endif()
 
     if(PYEXPAND_EXAMPLE AND ${NAME} IN_LIST PYEXPAND_SUPPORTED_TORCH)
@@ -74,7 +75,7 @@ function(aclshmem_add_fusion_example NAME)
             target_compile_definitions(${NAME}_kernel PRIVATE ENABLE_ASCENDC_DUMP ASCENDC_DUMP=1 ASCENDC_DEBUG)
         endif()
 
-        target_compile_options(${NAME}_kernel PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} --cce-aicore-arch=dav-c220 ${SANITIZER_FLAGS})
+        target_compile_options(${NAME}_kernel PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH} ${SANITIZER_FLAGS})
         target_include_directories(${NAME}_kernel PRIVATE
             ${PROJECT_SOURCE_DIR}/include
             ${CATLASS_ROOT}/include
@@ -87,13 +88,14 @@ function(aclshmem_add_fusion_example NAME)
             ${PROJECT_SOURCE_DIR}/src/
             ${MPI_INCLUDE_PATH}
         )
-        target_link_options(${NAME}_kernel PRIVATE --cce-fatobj-link --cce-aicore-arch=dav-c220 ${SANITIZER_FLAGS})
+        target_link_options(${NAME}_kernel PRIVATE --cce-fatobj-link ${CCE_AICORE_ARCH} ${SANITIZER_FLAGS})
 
         if(DEFINED ENABLE_ASCENDC_DUMP AND ENABLE_ASCENDC_DUMP)
             target_link_libraries(${NAME}_kernel PRIVATE ascend_dump)
         endif()
         target_link_libraries(${NAME}_kernel PRIVATE shmem)
         target_compile_options(${NAME}_kernel PRIVATE ${MPI_CXX_COMPILE_FLAGS})
+        aclshmem_target_meta(${NAME}_kernel)
 
         list(APPEND ACLSHMEM_ALL_KERNEL_TARGETS ${NAME}_kernel)
         set(ACLSHMEM_ALL_KERNEL_TARGETS ${ACLSHMEM_ALL_KERNEL_TARGETS} CACHE INTERNAL "Update kernel targets")
@@ -123,6 +125,7 @@ function(aclshmem_add_collective_example NAME)
     if(UNIFIED_DLOG_LIB)
         target_link_libraries(${NAME}_kernel PRIVATE unified_dlog)
     endif()
+    aclshmem_target_meta(${NAME}_kernel)
     if(USE_EXAMPLES)
         add_executable(${NAME} main.cpp)
         target_compile_options(${NAME} PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS})

@@ -1,11 +1,12 @@
 # SHMEM 对外头文件与库文件说明
 
-> 范围：对外公开接口头文件，以及安装产物中的共享库（`.so`）。
+> 范围：对外公开接口头文件，以及安装产物中的共享库和设备静态库。
 
 ## 1. 库文件总览
 
 | 库文件 | 类型 | 用途 | 依赖版本信息 |
 |--------|------|------|--------------|
+| `libshmem_device.a` | 设备静态库（实验性） | 启用动态元数据的外部算子每个最终设备镜像链接一次 | 使用同一 SDK、同一后端和匹配的设备架构。参见[动态元数据地址](../installation/build.md#动态元数据地址实验性) |
 | `libshmem.so` | 核心运行时 | Host 侧主库：初始化、堆、Team、Host RMA/同步/集合通信等 | 依赖 `ASCEND_HOME_PATH` 下 CANN 库（`runtime`/`ascendcl`/`tiling_api`/`platform`/`c_sec` 等）；链接 `libshmem_utils.so`；`SOC_TYPE=Ascend950` 时另链 `hcomm` |
 | `libshmem_utils.so` | 工具/支撑库 | 日志、内部工具与公共支撑符号，供主库与 bootstrap 插件链接 | 无独立对外版本号；UDMA 开启时编译期依赖 nlohmann/json 头文件 |
 | `aclshmem_bootstrap_config_store.so` | Bootstrap 插件（无 `lib` 前缀） | Default / UniqueID 初始化控制面（Config Store）。`ACLSHMEMX_INIT_WITH_DEFAULT` 与 `ACLSHMEMX_INIT_WITH_UNIQUEID` 均加载本库 | 运行时由 init 动态加载；链接 `libshmem_utils.so`；无独立版本号 |

@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -686,7 +687,8 @@ TEST(TestInitAPI, TestRuntimeConfigAttrVersionDefault)
     EXPECT_TRUE(std::all_of(
         attr.timeout_config.reserved, attr.timeout_config.reserved + 14, [](uint32_t value) { return value == 0; }));
     EXPECT_TRUE(std::all_of(
-        attr.runtime_config.reserved, attr.runtime_config.reserved + 8, [](uint32_t value) { return value == 0; }));
+        std::begin(attr.runtime_config.reserved), std::end(attr.runtime_config.reserved),
+        [](uint32_t value) { return value == 0; }));
 }
 
 void test_runtime_qp_count_overrides(int rank_id, int /*n_ranks*/, uint64_t local_mem_size)
@@ -801,7 +803,7 @@ void test_sparse_qp_config_invalid(int rank_id, int ranks, uint64_t local_mem_si
             if (scenario == 1)
                 config.struct_size = 63;
             if (scenario == 2)
-                config.reserved[7] = 1;
+                config.reserved[std::size(config.reserved) - 1] = 1;
             if (scenario == 3)
                 config.peer_count = ranks + 1;
             if (scenario == 4)

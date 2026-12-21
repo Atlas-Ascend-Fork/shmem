@@ -243,7 +243,7 @@ int aclshmemi_init_backend::release_aclshmem_entity(uint64_t instance_id)
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemi_init_backend::init_device_state()
+int aclshmemi_init_backend::init_device_state(bool dynamic_meta)
 {
     // fetch entity_member
     entity_member* elem = nullptr;
@@ -257,30 +257,21 @@ int aclshmemi_init_backend::init_device_state()
         elem = it->second;
     }
 
-    int ret = 0;
-    // 初始化hybm，分配meta存储空间
-    if (hybm_init_count == 0) {
-        ret = hybm_init(device_id, 0);
-        if (ret != 0) {
-            SHM_LOG_ERROR("init hybm failed, result: " << ret);
-            return ACLSHMEM_SMEM_ERROR;
+    const bool first = hybm_init_count == 0;
+    const int local_status = first ? hybm_init_with_meta_mode(device_id, 0, dynamic_meta) : ACLSHMEM_SUCCESS;
+    const int ret = aclshmemi_collective_status_gate(local_status, elem->entity_attr->n_pes, elem->entity_boot_handle);
+    if (ret != ACLSHMEM_SUCCESS) {
+        if (first && local_status == ACLSHMEM_SUCCESS) {
+            hybm_uninit();
         }
+        return ret;
+    }
 
-        mstx_reg_ptr_->add_mem_regions(
-            (void*)shm::HYBM_DEVICE_META_ADDR, shm::HYBM_DEVICE_INFO_SIZE, MSTX_GROUP_FOR_STATE);
+    if (first) {
+        mstx_reg_ptr_->add_mem_regions((void*)hybm_get_meta_base(), shm::HYBM_DEVICE_INFO_SIZE, MSTX_GROUP_FOR_STATE);
         mstx_reg_ptr_->mstx_mem_regions_register(MSTX_GROUP_FOR_STATE);
     }
     hybm_init_count++;
-
-    ret = aclshmemi_control_barrier_all(); // 保证所有rank都初始化了
-    if (ret != 0) {
-        SHM_LOG_ERROR("aclshmemi_control_barrier_all failed, result: " << ret);
-        hybm_init_count--;
-        if (hybm_init_count == 0) {
-            hybm_uninit();
-        }
-        return ACLSHMEM_SMEM_ERROR;
-    }
 
     SHM_LOG_INFO("init_device_state success. world_size: " << elem->entity_attr->n_pes);
     return ACLSHMEM_SUCCESS;
@@ -435,8 +426,11 @@ int aclshmemi_init_backend::update_device_state(void* host_ptr, size_t size)
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemi_init_backend::finalize_device_state()
+int aclshmemi_init_backend::finalize_device_state(bool* ref_released)
 {
+    if (ref_released != nullptr) {
+        *ref_released = false;
+    }
     // fetch entity_member
     entity_member* elem = nullptr;
     {
@@ -450,13 +444,21 @@ int aclshmemi_init_backend::finalize_device_state()
     }
 
     if (hybm_init_count == 0) {
+        if (ref_released != nullptr) {
+            *ref_released = true;
+        }
         SHM_LOG_INFO("shm hybm backend not initialized yet, skip finalize device state.");
         return ACLSHMEM_SUCCESS;
     }
 
     hybm_init_count--;
+    if (ref_released != nullptr) {
+        *ref_released = true;
+    }
     if (hybm_init_count == 0) {
-        hybm_uninit();
+        // A failed retirement remains owned by the entity layer's pending
+        // arena, independently of this backend and its instance count.
+        return hybm_uninit_with_status();
     }
 
     SHM_LOG_INFO("shmemi uninit finished");

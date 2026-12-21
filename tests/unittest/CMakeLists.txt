@@ -9,13 +9,23 @@
 # -----------------------------------------------------------------------------------------------------------
 set(CMAKE_LINK_DEPENDS_NO_SHARED 1)
 
+if(SOC_TYPE STREQUAL "Ascend950" AND ACLSHMEM_SIMT_SUPPORT)
+    set(ACLSHMEM_UT_DYNAMIC_SIMT ON)
+else()
+    set(ACLSHMEM_UT_DYNAMIC_SIMT OFF)
+endif()
+if(ACLSHMEM_UT_DYNAMIC_SIMT AND ACLSHMEM_SIMT_UDMA_SUPPORT AND NOT ACLSHMEM_RELAY_SUPPORT)
+    set(ACLSHMEM_UT_DYNAMIC_SIMT_UDMA ON)
+else()
+    set(ACLSHMEM_UT_DYNAMIC_SIMT_UDMA OFF)
+endif()
+
 add_subdirectory(device)
 add_subdirectory(host)
 add_subdirectory(include)
 
-set(CMAKE_C_COMPILER gcc)
+# The mixed Host/Device tests complete device linking in their shared libraries.
 set(CMAKE_CXX_COMPILER g++)
-
 add_executable(aclshmem_unittest $<TARGET_OBJECTS:aclshmem_unittest_host>)
 # Host initialization dlopens this plugin; build the matching revision for UTs.
 add_dependencies(aclshmem_unittest aclshmem_bootstrap_config_store)
@@ -40,8 +50,24 @@ else()
     set(UT_LIBRARIES "")
 endif()
 
-target_link_libraries(aclshmem_unittest PRIVATE ${UT_LIBRARIES} aclshmem_unittest_device aclshmem_sync_timeout_test_device gtest gmock gcov aclshmem_unittest_include shmem_utils)
-
+target_link_libraries(aclshmem_unittest PRIVATE
+    ${UT_LIBRARIES} aclshmem_unittest_device aclshmem_sync_timeout_test_device)
+# Keep the shared library even if its tests are reached only via GoogleTest registration.
+target_link_libraries(aclshmem_unittest PRIVATE
+    -Wl,--push-state,--no-as-needed aclshmem_unittest_include -Wl,--pop-state
+    gtest gmock gcov shmem_utils)
+target_compile_definitions(aclshmem_unittest_host PRIVATE
+    ACLSHMEM_DYNAMIC_TEST_MODULE_DIR="$<TARGET_FILE_DIR:aclshmem_dynamic_reader1>")
+if(ACLSHMEM_UT_DYNAMIC_SIMT)
+    target_compile_definitions(aclshmem_unittest_host PRIVATE TEST_SIMT)
+endif()
+if(ACLSHMEM_UT_DYNAMIC_SIMT_UDMA)
+    target_compile_definitions(aclshmem_unittest_host PRIVATE TEST_SIMT_UDMA)
+endif()
+add_dependencies(aclshmem_unittest
+    aclshmem_dynamic_reader1 aclshmem_dynamic_reader2 aclshmem_dynamic_reader3
+    aclshmem_bootstrap_config_store)
+target_link_libraries(aclshmem_unittest PRIVATE dl)
 
 # MPI tests execute directly under mpiexec; they must not fork initialized MPI ranks.
 if(TARGET aclshmem_bootstrap_mpi)

@@ -25,6 +25,7 @@ else()
 endif()
 
 file(GLOB_RECURSE ACLSHMEM_KERNEL_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/device/*.cpp)
+list(FILTER ACLSHMEM_KERNEL_FILES EXCLUDE REGEX "/shmem_meta_(module|registration).cpp$")
 file(GLOB_RECURSE _TEMP_KERNEL_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/device_simt/*.cpp)
 list(APPEND ACLSHMEM_KERNEL_FILES ${_TEMP_KERNEL_FILES})
 # Compile the existing RMA source separately for the instance-aware quiet entry.
@@ -50,7 +51,7 @@ foreach(device_target aclshmem_device aclshmem_instance_quiet)
             ${ASCEND_HOME_PATH}/tools/mssanitizer/include
         )
     endif()
-
+    aclshmem_target_meta(${device_target})
 endforeach()
 
 file(GLOB_RECURSE ACLSHMEM_HOST_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp)
@@ -125,6 +126,7 @@ target_include_directories(shmem_utils
     ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/src/host
     ${PROJECT_SOURCE_DIR}/src/host/utils
+    PRIVATE ${PROJECT_SOURCE_DIR}/src
 )
 if(SOC_TYPE STREQUAL "Ascend950")
     target_include_directories(shmem_utils PUBLIC ${PROJECT_SOURCE_DIR}/3rdparty/json/single_include)
@@ -134,6 +136,7 @@ install(TARGETS shmem_utils
 )
 
 add_library(shmem SHARED $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet> $<TARGET_OBJECTS:aclshmem_host>)
+aclshmem_target_meta(shmem)
 target_include_directories(shmem INTERFACE
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>
     $<INSTALL_INTERFACE:src>
@@ -235,6 +238,8 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/
 
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/device
     DESTINATION src
+    PATTERN "shmem_meta_module.cpp" EXCLUDE
+    PATTERN "shmem_meta_registration.cpp" EXCLUDE
 )
 
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/device_simt
@@ -243,4 +248,5 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/device_simt
 
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/host_device
     DESTINATION src
+    PATTERN "shmemi_host_meta.h" EXCLUDE
 )

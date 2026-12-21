@@ -11,7 +11,7 @@
 #define SHMEMI_DEVICE_COMMON_H
 
 #include "shmemi_def.h"
-#include "shmemi_device_common.hpp"
+#include "shmemi_device_common_impl.h"
 
 ACLSHMEM_DEVICE __gm__ uint8_t* aclshmemi_remote_mr_addr(
     __gm__ const void* local_symmetric_ptr, const void* local_heap_base, uint64_t remote_mr_base);

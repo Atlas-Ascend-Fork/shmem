@@ -27,8 +27,8 @@
 namespace shm {
 namespace utils {
 
-constexpr int MIN_PORT = 1024;
-constexpr int MAX_PORT = 65536;
+constexpr int MIN_PORT = 1025;
+constexpr int MAX_PORT = UINT16_MAX;
 constexpr int MAX_ATTEMPTS = 1000;
 constexpr int MAX_IFCONFIG_LENGTH = 23;
 constexpr int MAX_IP = 256;
@@ -210,7 +210,7 @@ inline int32_t aclshmemi_get_port_magic(shmemx_bootstrap_uid_state_t* innerUId, 
 
 inline int32_t aclshmemi_using_env_port(aclshmemi_bootstrap_uid_state_t* innerUId, char* ip_str, uint16_t envPort)
 {
-    if (envPort < MIN_PORT) { // envPort > MAX_PORT always false
+    if (envPort < MIN_PORT) {
         SHM_LOG_ERROR("env port is invalid. " << envPort);
         return ACLSHMEM_INVALID_PARAM;
     }

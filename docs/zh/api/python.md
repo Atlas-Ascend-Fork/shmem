@@ -2150,9 +2150,11 @@
     |local_mem_size|[in]|当前 PE 分配的对称内存大小（字节）|
     |comm_args|[in]|引导参数存储的整数地址，默认 0。仅接受地址范围内的非负整数，拒绝 bool|
     |option_attr|[in]|``OptionalAttr`` 可选属性配置|
-    |runtime_config|[in]|`RuntimeConfig`：本实例三种数量请求及 UDMA shared-jetty 模式；数量默认 0 表示继承进程预设。|
+    |runtime_config|[in]|`RuntimeConfig`：本实例三种数量请求和 UDMA shared-jetty 模式；数量默认 0 表示继承进程预设。|
     |timeout_config|[in]|`TimeoutConfig`，通过 `sync_timeout_us` 设置同步超时阈值，单位为微秒。|
     |instance_id|[in]|多实例 ID，绑定层仅接受 0 到 254 范围内的非 bool 整数，默认 0|
+
+    如需启用**实验性**动态元数据地址，请在首次初始化前导入按动态寻址方式构建的外部算子扩展。构建和运行要求见[动态元数据地址（实验性）](../installation/build.md#动态元数据地址实验性)。
 
     ``my_pe`` 与 ``my_rank`` 指向同一字段，``n_pes`` 与 ``n_ranks`` 同理。
     ``set_comm_args(address, owner)`` 设置地址并保留可选的 Python owner。直接写入 ``comm_args`` 会清除对象中原先保留的 owner。初始化调用使用进入时的属性副本，并将当时的 owner 保留到调用返回。

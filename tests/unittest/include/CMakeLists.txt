@@ -12,9 +12,11 @@ file(GLOB_RECURSE TEST_INCLUDE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_D
 set(CMAKE_C_COMPILER bisheng)
 set(CMAKE_CXX_COMPILER bisheng)
 
-add_library(aclshmem_unittest_include OBJECT ${TEST_INCLUDE_FILES} $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet>)
-target_link_options(aclshmem_unittest_include PRIVATE --cce-fatobj-link)
+add_library(aclshmem_unittest_include SHARED ${TEST_INCLUDE_FILES} $<TARGET_OBJECTS:aclshmem_device> $<TARGET_OBJECTS:aclshmem_instance_quiet>)
+# Use the SHMEM Host objects exported by the unit test executable.
+set_target_properties(aclshmem_unittest_include PROPERTIES ACLSHMEM_META_HOST_PROVIDED TRUE)
 target_compile_options(aclshmem_unittest_include PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH})
+aclshmem_target_meta(aclshmem_unittest_include)
 target_include_directories(aclshmem_unittest_include PRIVATE
         ${PROJECT_SOURCE_DIR}/include/
         ${PROJECT_SOURCE_DIR}/src/

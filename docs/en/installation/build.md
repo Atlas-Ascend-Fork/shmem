@@ -48,6 +48,39 @@ Run `bash scripts/build.sh` from the SHMEM repository root. The default build mo
 - `-clean`: removes the existing `build` directory before building to prevent CMake cache and previous build artifacts from affecting the current configuration.
 - `-full`: compiles the package, Python extension, UT tests, and examples. The SHMEM automatic compilation script automatically downloads the dependency libraries, compiles the project and UT test cases, and packages the libraries.
 
+### Dynamic Metadata Addresses (Experimental)
+
+**Dynamic metadata addresses are experimental and require explicit opt-in.** SHMEM uses a fixed device metadata address by default. Initialization returns an error if allocation at the fixed address fails. In dynamic mode, SHMEM allocates device metadata directly with `aclrtMalloc`. This setting affects only metadata addresses.
+
+#### Building External Operators
+
+Rebuild device operators that access dynamic SHMEM metadata against the same SHMEM SDK. Include `shmem.h` in at least one mixed Host/Device source file linked into each final device image to retain the registration code. Define `ACLSHMEM_DEVICE_META_ROOT` and pass the BiSheng compiler option `-dc` for every target that compiles mixed Host/Device code into that image, including intermediate `OBJECT` and `STATIC` targets. If several operators share one compilation target, configure that target once.
+
+Keep the existing `libshmem.so` link and link `libshmem_device.a` from the same backend once per final device image. Use `--cce-fatobj-link` and the same architecture option used for device compilation. The following example assumes a CMake target that compiles device code and produces the final device image. Set `SHMEM_LIB_DIR` to the SDK's `lib` directory or the wheel's `backends/<backend>` directory for the selected backend.
+
+```cmake
+target_include_directories(operator_kernel PRIVATE
+    "${SHMEM_SDK_DIR}/include" "${SHMEM_SDK_DIR}/src" "${SHMEM_SDK_DIR}/src/device")
+target_compile_definitions(operator_kernel PRIVATE ACLSHMEM_DEVICE_META_ROOT)
+target_compile_options(operator_kernel PRIVATE -dc)
+target_link_options(operator_kernel PRIVATE --cce-fatobj-link --npu-arch=${NPU_ARCH})
+target_link_libraries(operator_kernel PRIVATE "${SHMEM_LIB_DIR}/libshmem_device.a")
+```
+
+Set `SHMEM_SDK_DIR` to the SHMEM root of the installed SDK or wheel. Add `src/device_simt` when compiling SIMT operators. `shmem-config --ldflags` provides Host link flags. Configure the device compilation and link flags above for dynamic operators.
+
+#### Initialization
+
+The runtime must provide `aclrtGetSymbolAddress`. In C/C++, load the external operators built as described above before the first SHMEM initialization. In Python, import the extension containing those operators first. Both use the existing initialization API. The installed `libshmem_device.a` requests dynamic mode when the module loads. SHMEM checks this request at the first initialization. Loading only the operators built into SHMEM preserves the fixed default.
+
+The selected mode remains in effect until the last instance is finalized. A dynamic-capable operator loaded during fixed mode continues to use the fixed address until the next initialization. In dynamic mode, every operator in the process that accesses SHMEM device metadata must support dynamic addressing. An operator compiled for fixed addressing continues to access the original address and cannot be used in dynamic mode.
+
+Finalize dynamic-mode instances on the device and in the ACL context used for initialization. Finalizing the last instance synchronizes that device and may wait for other work on it. If cleanup returns an error, SHMEM may retain the metadata allocation. See [Dynamic metadata cleanup and retry](../developer_guide/architecture/init_finalize.md#dynamic-metadata-cleanup-and-retry).
+
+Relink operators built with an earlier experimental archive against the current SDK so that they request dynamic mode when loaded.
+
+Preserve the order of the SDK archive members so that the module registers its device symbol first. When loading an operator during dynamic mode, use the device selected at SHMEM initialization. A registration failure terminates the process. The logs identify the operation and error code.
+
 ### CATLASS Build Dependency
 
 When you pass `-examples`, `-uttests`, `-python_example`, or `-full`, the build script uses `3rdparty/catlass` under the repository root. If the directory is missing, the script downloads `v2.3.0` from the CATLASS repository. The build stops if the download fails.
