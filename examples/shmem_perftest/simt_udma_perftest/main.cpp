@@ -815,7 +815,8 @@ static int32_t ExecuteTestLoop(const Options& options, RuntimeResources& resourc
         return -1;
     }
     const uint64_t max_total = max_per_qp * options.qp_count;
-    const uint64_t heap_bytes = options.heap_mb * 1024ULL * 1024ULL;
+    // heap 分配层要求 2MB（ACLSHMEM_PAGE_SIZE）整数倍，非对齐值向上取整。
+    const uint64_t heap_bytes = ALIGN_UP(options.heap_mb * 1024ULL * 1024ULL, ACLSHMEM_PAGE_SIZE);
     if (max_total > UINT64_MAX / 2U || max_total * 2U > heap_bytes) {
         ERROR_LOG(
             "Required buffers (%lluB x2) exceeds heap (%lluB)", static_cast<unsigned long long>(max_total),
@@ -922,7 +923,8 @@ int main(int argc, char* argv[])
     }
     resources.stream_created = true;
 
-    const uint64_t heap_bytes = options.heap_mb * 1024ULL * 1024ULL;
+    // heap 分配层要求 2MB（ACLSHMEM_PAGE_SIZE）整数倍，非对齐值向上取整。
+    const uint64_t heap_bytes = ALIGN_UP(options.heap_mb * 1024ULL * 1024ULL, ACLSHMEM_PAGE_SIZE);
     aclshmemx_init_attr_t attr{};
     status = test_set_attr(options.pe, options.pes, heap_bytes, options.ipport.c_str(), default_flag_uid, &attr);
     if (status != 0) {

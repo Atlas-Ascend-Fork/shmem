@@ -287,7 +287,8 @@ int main(int argc, char* argv[])
         ERROR_LOG("Size argument overflows this process");
         return 1;
     }
-    const uint64_t heap_bytes = options.heap_mb * 1024ULL * 1024ULL;
+    // heap 分配层要求 2MB（ACLSHMEM_PAGE_SIZE）整数倍，非对齐值向上取整。
+    const uint64_t heap_bytes = ALIGN_UP(options.heap_mb * 1024ULL * 1024ULL, ACLSHMEM_PAGE_SIZE);
     const uint64_t required_bytes = options.elements * 3;
     if (required_bytes > heap_bytes) {
         ERROR_LOG("-heap_mb must cover three symmetric buffers (origin + res_put + res_get)");

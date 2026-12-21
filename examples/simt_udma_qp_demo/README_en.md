@@ -98,7 +98,7 @@ On data validation failure, the program prints the first failing position, actua
 | `-qp_count` | `2` | Number of QPs created for each remote PE. Range: `[1, 56]`. Must be identical on all PEs. |
 | `-mode` | `all` | Execution mode: `warp`, `block`, or `all` (both modes run sequentially). |
 | `-elems` | `1048576` | Number of bytes transferred by each PE. Must be at least 2 times the QP count (the UDMA engine requires each QP to transfer at least 2 bytes per request). Uneven partitioning is supported. |
-| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB. Must accommodate three symmetric buffers (origin + res_put + res_get). |
+| `-heap_mb` | `1024` | SHMEM symmetric heap size per PE in MiB; values not 2MB-aligned are rounded up to 2MB. Must accommodate three symmetric buffers (origin + res_put + res_get). |
 | `-first_npu` | `0` | PE i is bound to logical NPU `first_npu + i`. |
 | `-ipport` | `tcp://127.0.0.1:8999` | Bootstrap initialization address. |
 

@@ -395,7 +395,8 @@ int main(int argc, char** argv)
         std::cerr << "Size argument overflows this process" << std::endl;
         return 1;
     }
-    const uint64_t heap_bytes = options.heap_mb * 1024ULL * 1024ULL;
+    // heap 分配层要求 2MB（ACLSHMEM_PAGE_SIZE）整数倍，非对齐值向上取整。
+    const uint64_t heap_bytes = ALIGN_UP(options.heap_mb * 1024ULL * 1024ULL, ACLSHMEM_PAGE_SIZE);
     const uint64_t signal_bytes = options.qp_count * sizeof(uint64_t);
     const uint64_t required_symmetric_bytes =
         options.op == "put_signal" ? options.elements + signal_bytes : options.elements;

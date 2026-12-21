@@ -132,7 +132,7 @@ The command-line option style is consistent with `udma_perftest`, `simt_rma_perf
 | `--loop-count <N>` | `1000` | Number of timed-loop iterations. Range: `[1, 16378)` |
 | `--warmup <N>` | `100` | Number of warmup-loop iterations. Range: `[0, 16378)` |
 | `--metric <bw\|lat>` | `bw` | Performance metric: `bw` measures end-to-end bandwidth; `lat` measures per-call net latency (dual-phase baseline subtraction) |
-| `--heap-mb <N>` | `1024` | SHMEM symmetric heap size per PE in MiB. Must cover `2 × qp_count × 2^max_exponent` bytes (sym_src and sym_dst each occupy one segment), plus library internal overhead |
+| `--heap-mb <N>` | `1024` | SHMEM symmetric heap size per PE in MiB; values not 2MB-aligned are rounded up to 2MB. Must cover `2 × qp_count × 2^max_exponent` bytes (sym_src and sym_dst each occupy one segment), plus library internal overhead |
 | `-ipport <tcp://IP:PORT>` | `tcp://127.0.0.1:8999` | Bootstrap initialization address |
 | `-pes <N>` | `2` | Total number of PEs, fixed at 2 |
 | `-gnpus <N>` | `2` | Number of processes / NPUs to start, fixed at 2 |
