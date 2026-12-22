@@ -871,10 +871,23 @@ print_usage() {
 EOF
 }
 
+validate_package_dir() {
+    local pkg_val="$1"
+    if [ -z "$pkg_val" ] || [[ "$pkg_val" == --* ]] || [[ "$pkg_val" == -[a-zA-Z]* ]]; then
+        echo "错误：--package 需要有效的包目录参数" >&2
+        print_usage >&2
+        exit 1
+    fi
+}
+
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --package)
+                if [ "$#" -lt 2 ]; then
+                    validate_package_dir ""
+                fi
+                validate_package_dir "$2"
                 PKG_DIR="$2"
                 shift 2
                 ;;
@@ -884,6 +897,7 @@ parse_args() {
                 ;;
             --package=*)
                 PKG_DIR="${1#*=}"
+                validate_package_dir "$PKG_DIR"
                 shift
                 ;;
             --help|-h)
