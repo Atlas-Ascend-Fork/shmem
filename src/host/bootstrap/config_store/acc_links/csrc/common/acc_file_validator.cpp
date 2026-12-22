@@ -21,7 +21,7 @@ namespace {
 constexpr long MIN_MALLOC_SIZE = 1;
 constexpr long DEFAULT_MAX_DATA_SIZE = 1024 * 1024 * 1024;
 constexpr mode_t PER_PERMISSION_MASK_RWX = 0b111;
-}  // namespace
+} // namespace
 
 namespace shm {
 namespace acc {
@@ -39,7 +39,7 @@ static bool CheckDataSize(long size)
     return true;
 }
 
-bool FileValidator::RegularFilePath(const std::string &filePath, const std::string &baseDir, std::string &errMsg)
+bool FileValidator::RegularFilePath(const std::string& filePath, const std::string& baseDir, std::string& errMsg)
 {
     if (filePath.empty()) {
         errMsg = "The file path is empty.";
@@ -85,7 +85,7 @@ bool FileValidator::RegularFilePath(const std::string &filePath, const std::stri
     return true;
 }
 
-bool FileValidator::IsFileValid(const std::string &configFile, std::string &errMsg)
+bool FileValidator::IsFileValid(const std::string& configFile, std::string& errMsg)
 {
     if (!shm::utils::FileUtil::Exist(configFile)) {
         errMsg = "The input file is not a regular file or not exists";
@@ -95,6 +95,7 @@ bool FileValidator::IsFileValid(const std::string &configFile, std::string &errM
     size_t fileSize = shm::utils::FileUtil::GetFileSize(configFile);
     if (fileSize == 0) {
         errMsg = "The input file is empty";
+        return false;
     } else if (!CheckDataSize(fileSize)) {
         errMsg = "Read input file failed, file is too large.";
         return false;
@@ -102,8 +103,8 @@ bool FileValidator::IsFileValid(const std::string &configFile, std::string &errM
     return true;
 }
 
-bool FileValidator::CheckPermission(const std::string &filePath, const mode_t &mode, bool onlyCurrentUserOp,
-                                    std::string &errMsg)
+bool FileValidator::CheckPermission(
+    const std::string& filePath, const mode_t& mode, bool onlyCurrentUserOp, std::string& errMsg)
 {
     struct stat buf;
     int ret = stat(filePath.c_str(), &buf);
@@ -133,5 +134,5 @@ bool FileValidator::CheckPermission(const std::string &filePath, const mode_t &m
     }
     return true;
 }
-}  // namespace acc
-}  // namespace shm
+} // namespace acc
+} // namespace shm
