@@ -283,6 +283,8 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
         else:
             axs = axs.flatten()
 
+        ub_colors = {size: i for i, size in enumerate(sorted(df['UBsize/KiB'].unique()))}
+        ub_lines = {}
         for i, blocks in enumerate(blocks_values):
             if i >= len(axs):
                 break
@@ -291,7 +293,9 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
             for ubsize, group in subset.groupby('UBsize/KiB'):
                 if ubsize_filter is not None and ubsize not in ubsize_filter:
                     continue
-                ax.plot(group['DataSize/B'], group['y'], label=f'UBsize={ubsize}')
+                label = f'UBsize={ubsize}'
+                line, = ax.plot(group['DataSize/B'], group['y'], color=f'C{ub_colors[ubsize]}', label=label)
+                ub_lines.setdefault(label, line)
             ax.set_title(f'Blocks={blocks}')
             ax.set_xlabel('DataSize')
             ax.set_ylabel('Bandwidth(GB/s)')
@@ -308,10 +312,9 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
         for i in range(len(blocks_values), len(axs)):
             axs[i].set_visible(False)
 
-        if len(axs) > 0:
-            handles, labels = axs[0].get_legend_handles_labels()
-            if labels:
-                fig.legend(handles, labels, loc='center right', bbox_to_anchor=(0.98, 0.5), fontsize=8)
+        if ub_lines:
+            fig.legend(list(ub_lines.values()), list(ub_lines), loc='center right',
+                       bbox_to_anchor=(0.98, 0.5), fontsize=8)
 
         fig1_path = os.path.join(output_dir, f'{csv_basename}_UBsize_compare.png')
         plt.tight_layout(rect=[0, 0, 0.85, 1])
@@ -323,7 +326,7 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
             'path': fig1_path,
             'description': '按 Blocks 分组的 UBsize 对比图',
             'subplots': [f'Blocks={v}' for v in blocks_values],
-            'lines': [f'UBsize={v}' for v in sorted(df['UBsize/KiB'].unique())]
+            'lines': list(ub_lines)
         })
     else:
         print(f"WARN: {csv_file} - No eligible Blocks values found, skipping UBsize_compare chart")
@@ -352,6 +355,7 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
         cmap = plt.cm.viridis
         norm = plt.Normalize(vmin=np.min(yc), vmax=np.max(yc))
 
+        core_lines = {}
         for i, ubsize in enumerate(ubsize_values):
             if i >= len(axs):
                 break
@@ -360,7 +364,9 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
             for blocks, group in subset.groupby('Blocks'):
                 if coresize_filter is not None and blocks not in coresize_filter:
                     continue
-                ax.plot(group['DataSize/B'], group['y'], color=cmap(norm(blocks)), label=f'Blocks={blocks}')
+                label = f'Blocks={blocks}'
+                line, = ax.plot(group['DataSize/B'], group['y'], color=cmap(norm(blocks)), label=label)
+                core_lines.setdefault(label, line)
             ax.set_title(f'UBsize={ubsize}')
             ax.set_xlabel('DataSize')
             ax.set_ylabel('Bandwidth(GB/s)')
@@ -377,10 +383,9 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
         for i in range(len(ubsize_values), len(axs)):
             axs[i].set_visible(False)
 
-        if len(axs) > 0:
-            handles, labels = axs[0].get_legend_handles_labels()
-            if labels:
-                fig.legend(handles, labels, loc='center right', bbox_to_anchor=(0.98, 0.5), fontsize=8)
+        if core_lines:
+            fig.legend(list(core_lines.values()), list(core_lines), loc='center right',
+                       bbox_to_anchor=(0.98, 0.5), fontsize=8)
 
         fig2_path = os.path.join(output_dir, f'{csv_basename}_Core_compare.png')
         plt.tight_layout(rect=[0, 0, 0.8, 1])
@@ -392,7 +397,7 @@ def plot_dataframe(csv_file, output_dir, df, ubsize_filter, coresize_filter, met
             'path': fig2_path,
             'description': '按 UBsize 分组的 Blocks 对比图',
             'subplots': [f'UBsize={v}' for v in ubsize_values],
-            'lines': [f'Blocks={v}' for v in sorted(df['Blocks'].unique())]
+            'lines': list(core_lines)
         })
     else:
         print(f"WARN: {csv_file} - No eligible UBsize values found, skipping Core_compare chart")
