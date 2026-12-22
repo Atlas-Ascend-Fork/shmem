@@ -203,15 +203,15 @@ For `put/bi_put/get/bi_get`, `Blocks` equals `--block-size`; `put_signal` remain
 ## Output Example
 
 ```bash
-[INFO] udma_perftest start, pe=0, t=put, d=float, exp=10-10, loop=100, ub=16KiB, metric=lat, batch=100
-pe: 0 size(per QP): 1024B, total: 1024B frame_id: 0
+[INFO] udma_perftest start, pe=0, t=put, d=float, exp=10-10, loop=100, ub=16KiB, metric=lat, batch=100, qp_count=1, shared_jetty=0
+[INFO] pe: 0 size(per QP): 1024B, total: 1024B frame_id: 0
 [LAT][plain] PE0: 0.85 us
 [LAT][qp] PE0: 0.92 us
 [LAT][defer] PE0: 0.31 us
 [LAT][submit] PE0: 1.10 us
-[Verification] put: checking...
-[Verification] SUCCESS
-[SUCCESS] udma_perftest done in pe 0
+[INFO] [Verification] put: checking...
+[INFO] [Verification] SUCCESS
+[INFO] udma_perftest done in pe 0
 ```
 
 ## Known Constraints

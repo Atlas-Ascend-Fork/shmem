@@ -100,20 +100,20 @@ bash examples/udma_qp_demo/run.sh -pes 4 -qp_count 3 -device_ids 1,3,2,4 \
 bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 ```
 
-用例执行成功时，每个 PE 输出：
+用例执行成功时，每个 PE 输出类似以下内容：
 
 ```text
-[PASS] op=put pe=0 elements=1048576
-[PASS] op=put pe=1 elements=1048576
+[INFO] op=put pe=0 elements=1048576 check passed
+[INFO] op=put pe=1 elements=1048576 check passed
 ```
 
 PutSignal 还会输出 signal 校验结果：
 
 ```text
-[PASS] op=put_signal pe=0 elements=1048576
-[PASS] op=put_signal pe=0 signals=4
-[PASS] op=put_signal pe=1 elements=1048576
-[PASS] op=put_signal pe=1 signals=4
+[INFO] op=put_signal pe=0 elements=1048576 check passed
+[INFO] op=put_signal pe=0 signals=4 check passed
+[INFO] op=put_signal pe=1 elements=1048576 check passed
+[INFO] op=put_signal pe=1 signals=4 check passed
 ```
 
 数据校验失败时，程序打印首个错误位置、实际值和期望值。`run.sh` 会等待所有 PE 进程，并在任意进程失败时返回非 0。

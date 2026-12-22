@@ -29,7 +29,7 @@ bash examples/udma_multi_sge/run.sh
 bash examples/udma_multi_sge/run.sh -pes 4 -gnpus 4
 ```
 
-Each PE prints `check transport result success, pe=<id>` and `[SUCCESS] demo run success in pe <id>` on success.
+Each PE prints `[INFO] check transport result success, pe=<id>` and `[INFO] [SUCCESS] demo run success in pe <id>` on success.
 
 Command line:
 

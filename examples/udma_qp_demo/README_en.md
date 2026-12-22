@@ -96,17 +96,17 @@ bash scripts/build.sh -examples -soc_type Ascend950 -multi_link
 On success, each PE prints output similar to:
 
 ```text
-[PASS] op=put pe=0 elements=1048576
-[PASS] op=put pe=1 elements=1048576
+[INFO] op=put pe=0 elements=1048576 check passed
+[INFO] op=put pe=1 elements=1048576 check passed
 ```
 
 PutSignal also prints signal validation results:
 
 ```text
-[PASS] op=put_signal pe=0 elements=1048576
-[PASS] op=put_signal pe=0 signals=4
-[PASS] op=put_signal pe=1 elements=1048576
-[PASS] op=put_signal pe=1 signals=4
+[INFO] op=put_signal pe=0 elements=1048576 check passed
+[INFO] op=put_signal pe=0 signals=4 check passed
+[INFO] op=put_signal pe=1 elements=1048576 check passed
+[INFO] op=put_signal pe=1 signals=4 check passed
 ```
 
 On data validation failure, the program prints the first failing position, actual value, and expected value. `run.sh` waits for all PE processes and returns a non-zero status when any process fails.

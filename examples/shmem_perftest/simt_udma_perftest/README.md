@@ -172,13 +172,13 @@ bash run.sh --metric lat --exponent-range 10 14
 ```text
 [INFO] pe=0 pes=2 qp_count=4 exp=3-17 loop=1000 warmup=100 metric=bw scopes=2 ops=4
 [INFO] scope=warp op=put pe=0 qp_count=4
-pe: 0 size(per QP): 8B, total: 32B frame_id: 0
-[Verification] SUCCESS
-pe: 0 size(per QP): 16B, total: 64B frame_id: 1
-[Verification] SUCCESS
+[INFO] pe: 0 size(per QP): 8B, total: 32B frame_id: 0
+[INFO] [Verification] SUCCESS
+[INFO] pe: 0 size(per QP): 16B, total: 64B frame_id: 1
+[INFO] [Verification] SUCCESS
 ...
 [CSV] output/simt_udma_bw_put_warp_qp4_3-17_l1000.csv
-[SUCCESS] simt_udma_perftest done in pe 0
+[INFO] simt_udma_perftest done in pe 0
 ```
 
 `--metric lat` 时每个数据点额外输出净时延结果：

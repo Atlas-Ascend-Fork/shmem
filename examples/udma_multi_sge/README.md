@@ -29,7 +29,7 @@ bash examples/udma_multi_sge/run.sh
 bash examples/udma_multi_sge/run.sh -pes 4 -gnpus 4
 ```
 
-成功时每个 PE 输出 `check transport result success, pe=<id>` 和 `[SUCCESS] demo run success in pe <id>`。
+成功时每个 PE 输出 `[INFO] check transport result success, pe=<id>` 和 `[INFO] [SUCCESS] demo run success in pe <id>`。
 
 命令行参数：
 

@@ -95,7 +95,7 @@ golden 数据和输出固定放在示例目录下的 `golden/`、`output/`。每
 
 ## 结果说明
 
-每个 PE 输出 `[SUCCESS]` 表示 Kernel 执行完成；最后输出
+每个 PE 输出 `[INFO] pe=..., device_id=...` 表示 Kernel 执行完成；最后输出
 `tp_allreduce_udma golden check passed` 才表示所有 PE 的结果均通过 golden 数据校验。
 
 

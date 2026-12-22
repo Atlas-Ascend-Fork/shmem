@@ -102,7 +102,7 @@ not append historical results.
 
 ## Result Description
 
-The output `[SUCCESS]` on each PE indicates that kernel execution completes. Only the final
+The output `[INFO] pe=..., device_id=...` on each PE indicates that kernel execution completes. Only the final
 output `tp_allreduce_udma golden check passed` indicates that the results of all PEs pass the
 golden data verification.
 
