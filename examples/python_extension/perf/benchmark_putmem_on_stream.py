@@ -11,6 +11,7 @@
 import argparse
 import ctypes
 import json
+import math
 import os
 import statistics
 import time
@@ -46,7 +47,10 @@ def parse_args():
         type=Path,
         default=Path(__file__).resolve().parent / "libputmem_on_stream_cpp_ref.so",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not math.isfinite(args.threshold_percent):
+        parser.error("--threshold-percent must be finite")
+    return args
 
 
 def check_acl(ret, operation):
