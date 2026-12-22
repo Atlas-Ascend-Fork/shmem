@@ -33,42 +33,49 @@ static aclshmemi_bootstrap_uid_state_t aclshmemi_bootstrap_uid_state;
 static struct bootstrap_netstate priv_info;
 static int static_magic_count = 1;
 
-bool is_ipv6_loopback(const struct in6_addr *addr6) {
+bool is_ipv6_loopback(const struct in6_addr* addr6)
+{
     static const struct in6_addr loopback6 = IN6ADDR_LOOPBACK_INIT;
     return memcmp(addr6, &loopback6, sizeof(struct in6_addr)) == 0;
 }
 
 // fe80 check
-bool is_ipv6_link_local(const struct in6_addr *addr6) {
+bool is_ipv6_link_local(const struct in6_addr* addr6)
+{
     if (addr6 == nullptr) {
         return false;
     }
 
     const uint8_t* bytes = addr6->s6_addr;
-    
+
     if (bytes[0] != 0xfe) {
         return false;
     }
-    
+
     if ((bytes[1] & 0xc0) != 0x80) {
         return false;
     }
-    
+
     SHM_LOG_DEBUG("It is IPv6 link-local address (fe80::/10).");
     return true;
 }
 
-bool is_ipv4_loopback(const struct in_addr *addr4) {
+bool is_ipv4_loopback(const struct in_addr* addr4)
+{
+    if (addr4 == nullptr) {
+        return false;
+    }
     return ((ntohl(addr4->s_addr) >> 24) & 0xFF) == IN_LOOPBACKNET;
 }
 
-bool is_ipv4_link_local(const struct in_addr *addr4) {
+bool is_ipv4_link_local(const struct in_addr* addr4)
+{
     if (addr4 == nullptr) {
         return false;
     }
 
     uint32_t ip_addr = ntohl(addr4->s_addr);
-    
+
     uint8_t byte1 = (ip_addr >> 24) & 0xff;
     uint8_t byte2 = (ip_addr >> 16) & 0xff;
     if (byte1 != 169 || byte2 != 254) {
@@ -78,7 +85,8 @@ bool is_ipv4_link_local(const struct in_addr *addr4) {
     return true;
 }
 
-static bool is_loopback_addr(const sockaddr_t* addr) {
+static bool is_loopback_addr(const sockaddr_t* addr)
+{
     if (addr == nullptr) {
         return false;
     }
@@ -91,7 +99,8 @@ static bool is_loopback_addr(const sockaddr_t* addr) {
     }
 }
 
-static bool is_link_local_addr(const sockaddr_t* addr) {
+static bool is_link_local_addr(const sockaddr_t* addr)
+{
     if (addr == nullptr) {
         return false;
     }
@@ -104,15 +113,15 @@ static bool is_link_local_addr(const sockaddr_t* addr) {
     }
 }
 
-static int32_t aclshmemi_get_uid_magic(aclshmemi_bootstrap_uid_state_t *innerUId)
+static int32_t aclshmemi_get_uid_magic(aclshmemi_bootstrap_uid_state_t* innerUId)
 {
     std::ifstream urandom("/dev/urandom", std::ios::binary);
     if (!urandom) {
         SHM_LOG_ERROR("open random failed");
         return ACLSHMEM_INNER_ERROR;
     }
-    
-    urandom.read(reinterpret_cast<char *>(&innerUId->magic), sizeof(innerUId->magic));
+
+    urandom.read(reinterpret_cast<char*>(&innerUId->magic), sizeof(innerUId->magic));
     if (urandom.fail()) {
         SHM_LOG_ERROR("read random failed.");
         return ACLSHMEM_INNER_ERROR;
@@ -121,11 +130,10 @@ static int32_t aclshmemi_get_uid_magic(aclshmemi_bootstrap_uid_state_t *innerUId
     return ACLSHMEM_SUCCESS;
 }
 
-
-static int32_t aclshmemi_uid_parse_interface_with_type(const char *ipInfo, char *IP, sa_family_t &sockType, bool &flag)
+static int32_t aclshmemi_uid_parse_interface_with_type(const char* ipInfo, char* IP, sa_family_t& sockType, bool& flag)
 {
-    const char *delim = ":";
-    const char *sep = strchr(ipInfo, delim[0]);
+    const char* delim = ":";
+    const char* sep = strchr(ipInfo, delim[0]);
     if (sep != nullptr) {
         size_t leftLen = sep - ipInfo;
         if (leftLen >= MAX_IFCONFIG_LENGTH - 1 || leftLen == 0) {
@@ -136,23 +144,19 @@ static int32_t aclshmemi_uid_parse_interface_with_type(const char *ipInfo, char 
         IP[leftLen] = '\0';
         sockType = (strcmp(sep + 1, "inet6") != 0) ? AF_INET : AF_INET6;
         flag = true;
-        SHM_LOG_INFO("Parse ipInfo success: ifaPrefix=" << IP << ", sockType=" << (sockType == AF_INET ? "IPv4" : "IPv6"));
+        SHM_LOG_INFO(
+            "Parse ipInfo success: ifaPrefix=" << IP << ", sockType=" << (sockType == AF_INET ? "IPv4" : "IPv6"));
     }
     return ACLSHMEM_SUCCESS;
 }
 
 int32_t aclshmemi_traverse_ifa(
-    struct ifaddrs *ifaddr,
-    sa_family_t &sockType,
-    bool flag,
-    const char **prefixes,
-    bool exclude,
-    aclshmemi_bootstrap_uid_state_t *uid_args,
-    bool skipStateCheck = false,
-    bool allow_local = false
-) {
-    for (struct ifaddrs *ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
-        if (ifa->ifa_addr == nullptr) continue;
+    struct ifaddrs* ifaddr, sa_family_t& sockType, bool flag, const char** prefixes, bool exclude,
+    aclshmemi_bootstrap_uid_state_t* uid_args, bool skipStateCheck = false, bool allow_local = false)
+{
+    for (struct ifaddrs* ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
+        if (ifa->ifa_addr == nullptr)
+            continue;
         const char* ifname = ifa->ifa_name;
         if (!allow_local && (strstr(ifname, "lo") != nullptr || strstr(ifname, "docker") != nullptr)) {
             SHM_LOG_DEBUG("Skip interface: " << ifname << " (lo/docker, allow_local=false)");
@@ -160,8 +164,8 @@ int32_t aclshmemi_traverse_ifa(
         }
 
         bool match = false;
-        const char **p = prefixes;
-        
+        const char** p = prefixes;
+
         while (*p != nullptr) {
             if (**p == '\0') {
                 p++;
@@ -179,21 +183,26 @@ int32_t aclshmemi_traverse_ifa(
             }
             p++;
         }
-        if (exclude && match) continue;
-        if (!exclude && !match) continue;
+        if (exclude && match)
+            continue;
+        if (!exclude && !match)
+            continue;
 
-        if (!skipStateCheck && (!(ifa->ifa_flags & IFF_UP) || !(ifa->ifa_flags & IFF_RUNNING))) continue;
+        if (!skipStateCheck && (!(ifa->ifa_flags & IFF_UP) || !(ifa->ifa_flags & IFF_RUNNING)))
+            continue;
 
         if (flag) {
             if (ifa->ifa_addr->sa_family != sockType) {
-                SHM_LOG_DEBUG("Protocol family not match (flag=true), interface: " << ifa->ifa_name << ", get: " << ifa->ifa_addr->sa_family << ", expect: "<< sockType);
+                SHM_LOG_DEBUG(
+                    "Protocol family not match (flag=true), interface: "
+                    << ifa->ifa_name << ", get: " << ifa->ifa_addr->sa_family << ", expect: " << sockType);
                 continue;
             }
         }
         bool is_invalid_addr = false;
         if (!allow_local) {
             if (ifa->ifa_addr->sa_family == AF_INET) {
-                struct sockaddr_in *addr4 = (struct sockaddr_in *)ifa->ifa_addr;
+                struct sockaddr_in* addr4 = (struct sockaddr_in*)ifa->ifa_addr;
                 if (is_ipv4_link_local(&addr4->sin_addr)) {
                     SHM_LOG_INFO("Blocked ipv4 link local address.");
                     continue;
@@ -202,7 +211,7 @@ int32_t aclshmemi_traverse_ifa(
                     is_invalid_addr = true;
                 }
             } else if (ifa->ifa_addr->sa_family == AF_INET6) {
-                struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)ifa->ifa_addr;
+                struct sockaddr_in6* addr6 = (struct sockaddr_in6*)ifa->ifa_addr;
                 if (is_ipv6_link_local(&addr6->sin6_addr)) {
                     SHM_LOG_INFO("Blocked ipv6 link local address.");
                     continue;
@@ -218,11 +227,11 @@ int32_t aclshmemi_traverse_ifa(
         }
 
         if (ifa->ifa_addr->sa_family == AF_INET && (sockType == AF_UNSPEC || sockType == AF_INET)) {
-            std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr4), 
-                      reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in), 
-                      0);
+            std::fill(
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr4),
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in), 0);
             uid_args->addr.type = ADDR_IPv4;
-            uid_args->addr.addr.addr4 = *(struct sockaddr_in *)ifa->ifa_addr;
+            uid_args->addr.addr.addr4 = *(struct sockaddr_in*)ifa->ifa_addr;
             uid_args->addr.addr.addr4.sin_port = 0;
             sockType = AF_INET;
             SHM_LOG_INFO("Assign IPv4 from interface: " << ifa->ifa_name);
@@ -230,23 +239,26 @@ int32_t aclshmemi_traverse_ifa(
         }
 
         if (ifa->ifa_addr->sa_family == AF_INET6 && (sockType == AF_UNSPEC || sockType == AF_INET6)) {
-            std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr6), 
-                      reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 
-                      0);
+            std::fill(
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr6),
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 0);
             uid_args->addr.type = ADDR_IPv6;
-            uid_args->addr.addr.addr6 = *(struct sockaddr_in6 *)ifa->ifa_addr;
+            uid_args->addr.addr.addr6 = *(struct sockaddr_in6*)ifa->ifa_addr;
             uid_args->addr.addr.addr6.sin6_port = 0;
             uid_args->addr.addr.addr6.sin6_flowinfo = 0;
 
             sockType = AF_INET6;
-            SHM_LOG_INFO("Assign IPv6 from interface: " << ifa->ifa_name <<" scope_id: " << uid_args->addr.addr.addr6.sin6_scope_id);
+            SHM_LOG_INFO(
+                "Assign IPv6 from interface: " << ifa->ifa_name
+                                               << " scope_id: " << uid_args->addr.addr.addr6.sin6_scope_id);
             return ACLSHMEM_SUCCESS;
         }
     }
     return ACLSHMEM_INVALID_PARAM;
 }
 
-int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, const char *ipPort) {
+int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t* uid_args, const char* ipPort)
+{
     if (uid_args == nullptr || ipPort == nullptr || strlen(ipPort) == 0) {
         SHM_LOG_ERROR("Invalid param: uid_args is null or ipPort is empty");
         return ACLSHMEM_INVALID_PARAM;
@@ -255,7 +267,7 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
     aclshmemi_get_uid_magic(uid_args);
     SHM_LOG_DEBUG("get env SHMEM_UID_SESSION_ID value: " << ipPort);
     std::string ipPortStr = ipPort;
-    
+
     if (ipPort[0] == '[') {
         size_t bracketEnd = ipPortStr.find_last_of(']');
         if (bracketEnd == std::string::npos) {
@@ -272,9 +284,9 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
         std::string ipStr;
         std::string ifName;
 
-        std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr6), 
-                  reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 
-                  0);
+        std::fill(
+            reinterpret_cast<char*>(&uid_args->addr.addr.addr6),
+            reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 0);
         uid_args->addr.type = ADDR_IPv6;
         uid_args->addr.addr.addr6.sin6_family = AF_INET6;
 
@@ -295,7 +307,7 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
             SHM_LOG_ERROR("IPv6 port is empty");
             return ACLSHMEM_INVALID_PARAM;
         }
-        
+
         uint16_t port = 0;
         if (!shm::utils::aclshmemi_parse_port(portStr, port)) {
             return ACLSHMEM_INVALID_PARAM;
@@ -308,7 +320,7 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
             if (shm::utils::ResolveAddress(ipStr, AF_INET6, resolved) != ACLSHMEM_SUCCESS) {
                 return ACLSHMEM_NOT_INITED;
             }
-            auto sin6 = reinterpret_cast<const struct sockaddr_in6 *>(&resolved);
+            auto sin6 = reinterpret_cast<const struct sockaddr_in6*>(&resolved);
             uid_args->addr.addr.addr6.sin6_addr = sin6->sin6_addr;
         }
     } else {
@@ -328,17 +340,17 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
 
         char addr_buf[sizeof(struct in6_addr)] = {0};
         if (inet_pton(AF_INET6, ipStr.c_str(), addr_buf) == 1) {
-            std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr6), 
-                      reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 
-                      0);
+            std::fill(
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr6),
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 0);
             uid_args->addr.type = ADDR_IPv6;
             uid_args->addr.addr.addr6.sin6_family = AF_INET6;
             uid_args->addr.addr.addr6.sin6_port = htons(port);
             uid_args->addr.addr.addr6.sin6_addr = *reinterpret_cast<struct in6_addr*>(addr_buf);
         } else if (inet_pton(AF_INET, ipStr.c_str(), addr_buf) == 1) {
-            std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr4), 
-                      reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in), 
-                      0);
+            std::fill(
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr4),
+                reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in), 0);
             uid_args->addr.type = ADDR_IPv4;
             uid_args->addr.addr.addr4.sin_family = AF_INET;
             uid_args->addr.addr.addr4.sin_port = htons(port);
@@ -349,22 +361,22 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
                 return ACLSHMEM_NOT_INITED;
             }
             if (resolved.ss_family == AF_INET) {
-                std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr4),
-                          reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in),
-                          0);
+                std::fill(
+                    reinterpret_cast<char*>(&uid_args->addr.addr.addr4),
+                    reinterpret_cast<char*>(&uid_args->addr.addr.addr4) + sizeof(struct sockaddr_in), 0);
                 uid_args->addr.type = ADDR_IPv4;
                 uid_args->addr.addr.addr4.sin_family = AF_INET;
                 uid_args->addr.addr.addr4.sin_port = htons(port);
-                auto sin = reinterpret_cast<const struct sockaddr_in *>(&resolved);
+                auto sin = reinterpret_cast<const struct sockaddr_in*>(&resolved);
                 uid_args->addr.addr.addr4.sin_addr = sin->sin_addr;
             } else {
-                std::fill(reinterpret_cast<char*>(&uid_args->addr.addr.addr6),
-                          reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6),
-                          0);
+                std::fill(
+                    reinterpret_cast<char*>(&uid_args->addr.addr.addr6),
+                    reinterpret_cast<char*>(&uid_args->addr.addr.addr6) + sizeof(struct sockaddr_in6), 0);
                 uid_args->addr.type = ADDR_IPv6;
                 uid_args->addr.addr.addr6.sin6_family = AF_INET6;
                 uid_args->addr.addr.addr6.sin6_port = htons(port);
-                auto sin6 = reinterpret_cast<const struct sockaddr_in6 *>(&resolved);
+                auto sin6 = reinterpret_cast<const struct sockaddr_in6*>(&resolved);
                 uid_args->addr.addr.addr6.sin6_addr = sin6->sin6_addr;
             }
         }
@@ -374,13 +386,14 @@ int32_t aclshmemi_get_ip_from_env(aclshmemi_bootstrap_uid_state_t *uid_args, con
     return ACLSHMEM_SUCCESS;
 }
 
-int32_t aclshmemi_get_ip_from_ifa(aclshmemi_bootstrap_uid_state_t *uid_args, const char *ipInfo) {
+int32_t aclshmemi_get_ip_from_ifa(aclshmemi_bootstrap_uid_state_t* uid_args, const char* ipInfo)
+{
     if (uid_args == nullptr) {
         SHM_LOG_ERROR("uid_args is nullptr");
         return ACLSHMEM_INVALID_PARAM;
     }
 
-    struct ifaddrs *ifaddr = nullptr;
+    struct ifaddrs* ifaddr = nullptr;
     char ifaPrefix[MAX_IFCONFIG_LENGTH] = {0};
     bool flag = false;
     sa_family_t sockType = AF_INET;
@@ -404,19 +417,25 @@ int32_t aclshmemi_get_ip_from_ifa(aclshmemi_bootstrap_uid_state_t *uid_args, con
     }
 
     if (isIpInfoConfigured) {
-        const char *specifiedPrefixes[] = {ifaPrefix, nullptr};
+        const char* specifiedPrefixes[] = {ifaPrefix, nullptr};
         SHM_LOG_INFO("Search interface with specified prefix: " << ifaPrefix);
-        foundValidIp = (aclshmemi_traverse_ifa(ifaddr, sockType, flag, specifiedPrefixes, false, uid_args, false, allow_local) == ACLSHMEM_SUCCESS);
+        foundValidIp =
+            (aclshmemi_traverse_ifa(ifaddr, sockType, flag, specifiedPrefixes, false, uid_args, false, allow_local) ==
+             ACLSHMEM_SUCCESS);
     } else {
-        const char *ethPrefixes[] = {"eth", nullptr};
-        const char *excludePrefixes[] = {"docker", "lo", nullptr};
+        const char* ethPrefixes[] = {"eth", nullptr};
+        const char* excludePrefixes[] = {"docker", "lo", nullptr};
 
         SHM_LOG_INFO("Step 1: Search interfaces match 'eth'");
-        foundValidIp = (aclshmemi_traverse_ifa(ifaddr, sockType, flag, ethPrefixes, false, uid_args, false, allow_local) == ACLSHMEM_SUCCESS);
+        foundValidIp =
+            (aclshmemi_traverse_ifa(ifaddr, sockType, flag, ethPrefixes, false, uid_args, false, allow_local) ==
+             ACLSHMEM_SUCCESS);
 
         if (!foundValidIp) {
             SHM_LOG_INFO("Step 3: Search interfaces exclude 'docker' and 'lo/fe80'");
-            foundValidIp = (aclshmemi_traverse_ifa(ifaddr, sockType, flag, excludePrefixes, true, uid_args, false, allow_local) == ACLSHMEM_SUCCESS);
+            foundValidIp =
+                (aclshmemi_traverse_ifa(ifaddr, sockType, flag, excludePrefixes, true, uid_args, false, allow_local) ==
+                 ACLSHMEM_SUCCESS);
         }
     }
 
@@ -433,11 +452,11 @@ int32_t aclshmemi_get_ip_from_ifa(aclshmemi_bootstrap_uid_state_t *uid_args, con
     return ACLSHMEM_SUCCESS;
 }
 
-int32_t aclshmemi_set_ip_info(void *uid, sa_family_t &sockType, char *pta_env_ip, uint16_t pta_env_port,
-                          bool is_from_ifa)
+int32_t aclshmemi_set_ip_info(
+    void* uid, sa_family_t& sockType, char* pta_env_ip, uint16_t pta_env_port, bool is_from_ifa)
 {
     // init default uid
-    aclshmemi_bootstrap_uid_state_t *innerUID = (aclshmemi_bootstrap_uid_state_t *)(uid);
+    aclshmemi_bootstrap_uid_state_t* innerUID = (aclshmemi_bootstrap_uid_state_t*)(uid);
     SHM_LOG_INFO(" ENV IP: " << pta_env_ip << " ENV port: " << pta_env_port << " sockType: " << sockType);
     ACLSHMEM_CHECK_RET(aclshmemi_get_uid_magic(innerUID));
 
@@ -458,7 +477,7 @@ int32_t aclshmemi_set_ip_info(void *uid, sa_family_t &sockType, char *pta_env_ip
             if (shm::utils::ResolveAddress(pta_env_ip, AF_INET, resolved) != ACLSHMEM_SUCCESS) {
                 return ACLSHMEM_NOT_INITED;
             }
-            auto sin = reinterpret_cast<const struct sockaddr_in *>(&resolved);
+            auto sin = reinterpret_cast<const struct sockaddr_in*>(&resolved);
             innerUID->addr.addr.addr4.sin_addr = sin->sin_addr;
         }
         innerUID->addr.addr.addr4.sin_port = htons(port);
@@ -471,7 +490,7 @@ int32_t aclshmemi_set_ip_info(void *uid, sa_family_t &sockType, char *pta_env_ip
             if (shm::utils::ResolveAddress(pta_env_ip, AF_INET6, resolved) != ACLSHMEM_SUCCESS) {
                 return ACLSHMEM_NOT_INITED;
             }
-            auto sin6 = reinterpret_cast<const struct sockaddr_in6 *>(&resolved);
+            auto sin6 = reinterpret_cast<const struct sockaddr_in6*>(&resolved);
             innerUID->addr.addr.addr6.sin6_addr = sin6->sin6_addr;
         }
         innerUID->addr.addr.addr6.sin6_port = htons(port);
@@ -484,13 +503,14 @@ int32_t aclshmemi_set_ip_info(void *uid, sa_family_t &sockType, char *pta_env_ip
     return ACLSHMEM_SUCCESS;
 }
 
-static int aclshmemi_bootstrap_uid_finalize(aclshmemi_bootstrap_handle_t *handle) {
+static int aclshmemi_bootstrap_uid_finalize(aclshmemi_bootstrap_handle_t* handle)
+{
     if (!handle) {
         return ACLSHMEM_SUCCESS;
     }
 
     if (handle->bootstrap_state) {
-        uid_bootstrap_state* state = (uid_bootstrap_state*) handle->bootstrap_state;
+        uid_bootstrap_state* state = (uid_bootstrap_state*)handle->bootstrap_state;
         unexpected_conn_t* elem = state->unexpected_conns;
         while (elem != NULL) {
             unexpected_conn_t* next = elem->next;
@@ -517,20 +537,19 @@ static int aclshmemi_bootstrap_uid_finalize(aclshmemi_bootstrap_handle_t *handle
     return ACLSHMEM_SUCCESS;
 }
 
-
-static int aclshmemi_bootstrap_uid_allgather(const void *in, void *out, int len, aclshmemi_bootstrap_handle_t *handle) {
+static int aclshmemi_bootstrap_uid_allgather(const void* in, void* out, int len, aclshmemi_bootstrap_handle_t* handle)
+{
     if (!in || !out || !handle || !handle->bootstrap_state) {
         SHM_LOG_ERROR("bootstrap allgather: invalid arguments.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
 
-    uid_bootstrap_state* state = (uid_bootstrap_state*) handle->bootstrap_state;
+    uid_bootstrap_state* state = (uid_bootstrap_state*)handle->bootstrap_state;
     int rank = state->rank;
     int nranks = state->nranks;
     char* send_buf = (char*)in;
 
-    if (state->ring_send_sock.state != SOCKET_STATE_READY || 
-        state->ring_recv_sock.state != SOCKET_STATE_READY) {
+    if (state->ring_send_sock.state != SOCKET_STATE_READY || state->ring_recv_sock.state != SOCKET_STATE_READY) {
         SHM_LOG_ERROR("bootstrap allgather: rank " << rank << ": sockets not ready for allgather");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
@@ -543,21 +562,25 @@ static int aclshmemi_bootstrap_uid_allgather(const void *in, void *out, int len,
         size_t rslice = (rank - i - 1 + nranks) % nranks;
         size_t sslice = (rank - i + nranks) % nranks;
 
-        ACLSHMEM_CHECK_RET(socket_send(&state->ring_send_sock, ((char*)out + sslice * len), len), "pe " << rank << ": barrier send failed");
-        ACLSHMEM_CHECK_RET(socket_recv(&state->ring_recv_sock, ((char*)out + rslice * len), len), "pe " << rank << ": barrier recv failed");
+        ACLSHMEM_CHECK_RET(
+            socket_send(&state->ring_send_sock, ((char*)out + sslice * len), len),
+            "pe " << rank << ": barrier send failed");
+        ACLSHMEM_CHECK_RET(
+            socket_recv(&state->ring_recv_sock, ((char*)out + rslice * len), len),
+            "pe " << rank << ": barrier recv failed");
     }
     return ACLSHMEM_SUCCESS;
 }
 
-
-static int aclshmemi_bootstrap_uid_barrier(aclshmemi_bootstrap_handle_t *handle) {
+static int aclshmemi_bootstrap_uid_barrier(aclshmemi_bootstrap_handle_t* handle)
+{
     SHM_LOG_INFO("aclshmemi_bootstrap_uid_barrier");
     if (!handle || !handle->bootstrap_state) {
         SHM_LOG_ERROR("bootstrap barrier: invalid arguments");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
 
-    uid_bootstrap_state* state = (uid_bootstrap_state*) handle->bootstrap_state;
+    uid_bootstrap_state* state = (uid_bootstrap_state*)handle->bootstrap_state;
     int rank = state->rank;
     int nranks = state->nranks;
 
@@ -565,8 +588,7 @@ static int aclshmemi_bootstrap_uid_barrier(aclshmemi_bootstrap_handle_t *handle)
         return ACLSHMEM_SUCCESS;
     }
 
-    if (state->ring_send_sock.state != SOCKET_STATE_READY || 
-        state->ring_recv_sock.state != SOCKET_STATE_READY) {
+    if (state->ring_send_sock.state != SOCKET_STATE_READY || state->ring_recv_sock.state != SOCKET_STATE_READY) {
         SHM_LOG_ERROR("bootstrap barrier: rank " << rank << ": sockets not ready for barrier");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
@@ -581,7 +603,8 @@ static int aclshmemi_bootstrap_uid_barrier(aclshmemi_bootstrap_handle_t *handle)
     }
     return ACLSHMEM_SUCCESS;
 }
-static int unexpected_dequeue(uid_bootstrap_state* state, int peer, int tag, socket_t* sock, int* found) {
+static int unexpected_dequeue(uid_bootstrap_state* state, int peer, int tag, socket_t* sock, int* found)
+{
     SHM_LOG_INFO("unexpected_dequeue start.");
     if (state == NULL || sock == NULL || found == NULL) {
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -598,9 +621,7 @@ static int unexpected_dequeue(uid_bootstrap_state* state, int peer, int tag, soc
                 prev->next = elem->next;
             }
 
-            std::copy_n(reinterpret_cast<const char*>(&elem->sock), 
-                        sizeof(socket_t), 
-                        reinterpret_cast<char*>(sock));
+            std::copy_n(reinterpret_cast<const char*>(&elem->sock), sizeof(socket_t), reinterpret_cast<char*>(sock));
             ACLSHMEM_BOOTSTRAP_PTR_FREE(elem);
             *found = 1;
             return ACLSHMEM_SUCCESS;
@@ -612,7 +633,8 @@ static int unexpected_dequeue(uid_bootstrap_state* state, int peer, int tag, soc
     return ACLSHMEM_SUCCESS;
 }
 
-static int unexpected_enqueue(uid_bootstrap_state* state, int peer, int tag, socket_t* sock) {
+static int unexpected_enqueue(uid_bootstrap_state* state, int peer, int tag, socket_t* sock)
+{
     SHM_LOG_INFO("unexpected_enqueue start.");
     if (state == NULL || sock == NULL) {
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -626,9 +648,7 @@ static int unexpected_enqueue(uid_bootstrap_state* state, int peer, int tag, soc
 
     new_conn->peer = peer;
     new_conn->tag = tag;
-    std::copy_n(reinterpret_cast<const char*>(sock), 
-                sizeof(socket_t), 
-                reinterpret_cast<char*>(&new_conn->sock));
+    std::copy_n(reinterpret_cast<const char*>(sock), sizeof(socket_t), reinterpret_cast<char*>(&new_conn->sock));
     new_conn->next = NULL;
     if (state->unexpected_conns == NULL) {
         state->unexpected_conns = new_conn;
@@ -639,7 +659,8 @@ static int unexpected_enqueue(uid_bootstrap_state* state, int peer, int tag, soc
 
     return ACLSHMEM_SUCCESS;
 }
-static int bootstrap_send(void* comm_state, int peer, int tag, void* data, int size) {
+static int bootstrap_send(void* comm_state, int peer, int tag, void* data, int size)
+{
     if (comm_state == nullptr || data == nullptr || size < 0 || peer < 0) {
         SHM_LOG_ERROR("bootstrap_send: invalid arguments");
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -647,20 +668,27 @@ static int bootstrap_send(void* comm_state, int peer, int tag, void* data, int s
 
     uid_bootstrap_state* state = (uid_bootstrap_state*)comm_state;
     socket_t sock;
-    ACLSHMEM_CHECK_RET(socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, state->magic, &state->peer_addrs[peer]), "bootstrap_send: socket_init failed for peer " << peer);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, state->magic, &state->peer_addrs[peer]),
+        "bootstrap_send: socket_init failed for peer " << peer);
 
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_connect(&sock), "bootstrap_send: socket_connect failed for peer " << peer, sock);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_send(&sock, &state->rank, sizeof(int)), "bootstrap_send: send rank failed to peer " << peer, sock);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_send(&sock, &tag, sizeof(int)), "bootstrap_send: send tag " << tag << " failed to peer " << peer, sock);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_send(&sock, data, size), "bootstrap_send: send data (size=" << size << ") failed to peer " << peer, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_connect(&sock), "bootstrap_send: socket_connect failed for peer " << peer, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_send(&sock, &state->rank, sizeof(int)), "bootstrap_send: send rank failed to peer " << peer, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_send(&sock, &tag, sizeof(int)), "bootstrap_send: send tag " << tag << " failed to peer " << peer, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_send(&sock, data, size), "bootstrap_send: send data (size=" << size << ") failed to peer " << peer,
+        sock);
     if (sock.fd >= 0) {
         socket_close(&sock);
     }
     return ACLSHMEM_SUCCESS;
 }
 
-
-static int bootstrap_recv(void* comm_state, int peer, int tag, void* data, int size) {
+static int bootstrap_recv(void* comm_state, int peer, int tag, void* data, int size)
+{
     if (comm_state == NULL || data == NULL || size < 0 || peer < 0) {
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
@@ -681,20 +709,26 @@ static int bootstrap_recv(void* comm_state, int peer, int tag, void* data, int s
         socket_t new_sock;
         int new_peer = -1;
         int new_tag = -1;
-        ACLSHMEM_CHECK_RET(socket_init(&new_sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, NULL), "socket_init new_sock failed");
-        ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_accept(&new_sock, &state->listen_sock), "socket_accept new_sock failed", new_sock);
-        ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_recv(&new_sock, &new_peer, sizeof(int)), "socket_recv new_peer failed", new_sock);
-        ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_recv(&new_sock, &new_tag, sizeof(int)), "socket_recv new_tag failed", new_sock);
+        ACLSHMEM_CHECK_RET(
+            socket_init(&new_sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, NULL), "socket_init new_sock failed");
+        ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+            socket_accept(&new_sock, &state->listen_sock), "socket_accept new_sock failed", new_sock);
+        ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+            socket_recv(&new_sock, &new_peer, sizeof(int)), "socket_recv new_peer failed", new_sock);
+        ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+            socket_recv(&new_sock, &new_tag, sizeof(int)), "socket_recv new_tag failed", new_sock);
         if (new_peer == peer && new_tag == tag) {
             ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_recv(&new_sock, data, size), "socket_recv failed", new_sock);
             return ACLSHMEM_SUCCESS;
         } else {
-            ACLSHMEM_CHECK_RET_CLOSE_SOCK(unexpected_enqueue(state, new_peer, new_tag, &new_sock), "unexpected_enqueue failed", new_sock);
+            ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+                unexpected_enqueue(state, new_peer, new_tag, &new_sock), "unexpected_enqueue failed", new_sock);
         }
     }
 }
 
-static int aclshmemi_bootstrap_uid_barrier_v2(aclshmemi_bootstrap_handle_t *handle) {
+static int aclshmemi_bootstrap_uid_barrier_v2(aclshmemi_bootstrap_handle_t* handle)
+{
     SHM_LOG_INFO("aclshmemi_bootstrap_uid_barrier_v2");
     uid_bootstrap_state* state = (uid_bootstrap_state*)(handle->bootstrap_state);
     int rank = state->rank;
@@ -706,7 +740,7 @@ static int aclshmemi_bootstrap_uid_barrier_v2(aclshmemi_bootstrap_handle_t *hand
         return ACLSHMEM_SUCCESS;
     }
 
-    SHM_LOG_DEBUG("Barrier start. rank: " << rank << " nranks: " << nranks <<" tag: "<< tag);
+    SHM_LOG_DEBUG("Barrier start. rank: " << rank << " nranks: " << nranks << " tag: " << tag);
 
     int data[1];
     for (int mask = 1; mask < nranks; mask <<= 1) {
@@ -714,16 +748,21 @@ static int aclshmemi_bootstrap_uid_barrier_v2(aclshmemi_bootstrap_handle_t *hand
         int dst = (rank + mask) % nranks;
         tag++;
 
-        ACLSHMEM_CHECK_RET(bootstrap_send(state, dst, tag, data, sizeof(data)), "pe " << rank << ": barrier send failed, dst: " << dst << "tag: " << tag);
-        ACLSHMEM_CHECK_RET(bootstrap_recv(state, src, tag, data, sizeof(data)), "pe " << rank << ": barrier recv failed, src: " << src << "tag: " << tag);
+        ACLSHMEM_CHECK_RET(
+            bootstrap_send(state, dst, tag, data, sizeof(data)),
+            "pe " << rank << ": barrier send failed, dst: " << dst << "tag: " << tag);
+        ACLSHMEM_CHECK_RET(
+            bootstrap_recv(state, src, tag, data, sizeof(data)),
+            "pe " << rank << ": barrier recv failed, src: " << src << "tag: " << tag);
     }
 
-    SHM_LOG_DEBUG("Barrier end. rank: " << rank << " nranks: " << nranks <<" tag: "<< tag);
+    SHM_LOG_DEBUG("Barrier end. rank: " << rank << " nranks: " << nranks << " tag: " << tag);
     return ACLSHMEM_SUCCESS;
 }
 
-static int aclshmemi_bootstrap_uid_alltoall(const void *sendbuf, void *recvbuf, int length,
-                                  aclshmemi_bootstrap_handle_t *handle) {
+static int aclshmemi_bootstrap_uid_alltoall(
+    const void* sendbuf, void* recvbuf, int length, aclshmemi_bootstrap_handle_t* handle)
+{
     (void)sendbuf;
     (void)recvbuf;
     (void)length;
@@ -731,11 +770,10 @@ static int aclshmemi_bootstrap_uid_alltoall(const void *sendbuf, void *recvbuf, 
     return ACLSHMEM_NOT_SUPPORTED;
 }
 
-static void aclshmemi_bootstrap_uid_global_exit(int status, aclshmemi_bootstrap_handle_t *handle) {
+static void aclshmemi_bootstrap_uid_global_exit(int status, aclshmemi_bootstrap_handle_t* handle) {}
 
-}
-
-static bool matchSubnet(struct ifaddrs local_if, sockaddr_t* remote) {
+static bool matchSubnet(struct ifaddrs local_if, sockaddr_t* remote)
+{
     int family;
     bool is_lo_interface = (strncmp(local_if.ifa_name, "lo", 2) == 0);
     if (remote->type == ADDR_IPv4) {
@@ -745,7 +783,7 @@ static bool matchSubnet(struct ifaddrs local_if, sockaddr_t* remote) {
     } else {
         return false;
     }
-    
+
     SHM_LOG_DEBUG("local_if family: " << local_if.ifa_addr->sa_family << " remote family: " << family);
     if (family != local_if.ifa_addr->sa_family) {
         SHM_LOG_DEBUG(" matchSubnet family mismatch.");
@@ -781,13 +819,16 @@ static bool matchSubnet(struct ifaddrs local_if, sockaddr_t* remote) {
             return same;
         }
         same &= (local_addr->sin6_scope_id == remote_addr->sin6_scope_id);
-        SHM_LOG_DEBUG("ipv6 matchSubnet result:" << same << " local_addr->sin6_scope_id: " <<local_addr->sin6_scope_id << " remote_addr->sin6_scope_id: "<<  remote_addr->sin6_scope_id);
+        SHM_LOG_DEBUG(
+            "ipv6 matchSubnet result:" << same << " local_addr->sin6_scope_id: " << local_addr->sin6_scope_id
+                                       << " remote_addr->sin6_scope_id: " << remote_addr->sin6_scope_id);
         return same;
     }
     return false;
 }
 
-static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, sockaddr_t* remoteAddr) {
+static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, sockaddr_t* remoteAddr)
+{
     int found = 0;
     struct ifaddrs *interfaces, *interface;
     if (getifaddrs(&interfaces) != 0) {
@@ -796,14 +837,18 @@ static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, so
     if (remoteAddr) {
         if (remoteAddr->type == ADDR_IPv4) {
             char ip_str[INET_ADDRSTRLEN];
-            ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &remoteAddr->addr.addr4.sin_addr, ip_str, INET_ADDRSTRLEN) == nullptr, "convert remote ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+            ACLSHMEM_CHECK_RET(
+                inet_ntop(AF_INET, &remoteAddr->addr.addr4.sin_addr, ip_str, INET_ADDRSTRLEN) == nullptr,
+                "convert remote ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
             uint16_t port = ntohs(remoteAddr->addr.addr4.sin_port);
-            SHM_LOG_INFO(" Type: IPv4" << " IP: " << ip_str <<" Port: " << (port ? port : 0) << " (0 means not set)");
+            SHM_LOG_INFO(" Type: IPv4" << " IP: " << ip_str << " Port: " << (port ? port : 0) << " (0 means not set)");
         } else if (remoteAddr->type == ADDR_IPv6) {
             char ip_str[INET6_ADDRSTRLEN];
-            ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &remoteAddr->addr.addr6.sin6_addr, ip_str, INET6_ADDRSTRLEN) == nullptr, "convert remote ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+            ACLSHMEM_CHECK_RET(
+                inet_ntop(AF_INET6, &remoteAddr->addr.addr6.sin6_addr, ip_str, INET6_ADDRSTRLEN) == nullptr,
+                "convert remote ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
             uint16_t port = ntohs(remoteAddr->addr.addr6.sin6_port);
-            SHM_LOG_INFO(" Type: IPv6" << " IP: " << ip_str <<" Port: " << (port ? port : 0) << " (0 means not set)");
+            SHM_LOG_INFO(" Type: IPv6" << " IP: " << ip_str << " Port: " << (port ? port : 0) << " (0 means not set)");
         } else {
             SHM_LOG_ERROR(" remoteAddr: Unknown address type is not within IPv4 or IPv6.");
             return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -819,22 +864,25 @@ static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, so
     if (remote_is_loopback) {
         SHM_LOG_DEBUG("Remote address is loopback, check lo interface first");
         for (interface = interfaces; interface && !found; interface = interface->ifa_next) {
-            if (interface->ifa_addr == NULL) continue;
+            if (interface->ifa_addr == NULL)
+                continue;
             int family = interface->ifa_addr->sa_family;
-            if (family != AF_INET && family != AF_INET6) continue;
-            if (strcmp(interface->ifa_name, "lo") != 0) continue;
+            if (family != AF_INET && family != AF_INET6)
+                continue;
+            if (strcmp(interface->ifa_name, "lo") != 0)
+                continue;
 
             if (matchSubnet(*interface, remoteAddr)) {
                 if (family == AF_INET) {
                     localAddrs->type = ADDR_IPv4;
-                    std::copy_n(reinterpret_cast<const char*>(interface->ifa_addr), 
-                                sizeof(struct sockaddr_in), 
-                                reinterpret_cast<char*>(&localAddrs->addr.addr4));
+                    std::copy_n(
+                        reinterpret_cast<const char*>(interface->ifa_addr), sizeof(struct sockaddr_in),
+                        reinterpret_cast<char*>(&localAddrs->addr.addr4));
                 } else {
                     localAddrs->type = ADDR_IPv6;
-                    std::copy_n(reinterpret_cast<const char*>(interface->ifa_addr), 
-                                sizeof(struct sockaddr_in6), 
-                                reinterpret_cast<char*>(&localAddrs->addr.addr6));
+                    std::copy_n(
+                        reinterpret_cast<const char*>(interface->ifa_addr), sizeof(struct sockaddr_in6),
+                        reinterpret_cast<char*>(&localAddrs->addr.addr6));
                 }
                 strncpy(ifNames, interface->ifa_name, MAX_IF_NAME_SIZE);
                 ifNames[MAX_IF_NAME_SIZE] = '\0';
@@ -845,9 +893,11 @@ static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, so
     }
     if (!found) {
         for (interface = interfaces; interface && !found; interface = interface->ifa_next) {
-            if (interface->ifa_addr == NULL) continue;
+            if (interface->ifa_addr == NULL)
+                continue;
             int family = interface->ifa_addr->sa_family;
-            if (family != AF_INET && family != AF_INET6) continue;
+            if (family != AF_INET && family != AF_INET6)
+                continue;
 
             if (!remote_is_loopback && strcmp(interface->ifa_name, "lo") == 0) {
                 continue;
@@ -856,14 +906,14 @@ static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, so
             if (matchSubnet(*interface, remoteAddr)) {
                 if (family == AF_INET) {
                     localAddrs->type = ADDR_IPv4;
-                    std::copy_n(reinterpret_cast<const char*>(interface->ifa_addr), 
-                                sizeof(struct sockaddr_in), 
-                                reinterpret_cast<char*>(&localAddrs->addr.addr4));
+                    std::copy_n(
+                        reinterpret_cast<const char*>(interface->ifa_addr), sizeof(struct sockaddr_in),
+                        reinterpret_cast<char*>(&localAddrs->addr.addr4));
                 } else {
                     localAddrs->type = ADDR_IPv6;
-                    std::copy_n(reinterpret_cast<const char*>(interface->ifa_addr), 
-                                sizeof(struct sockaddr_in6), 
-                                reinterpret_cast<char*>(&localAddrs->addr.addr6));
+                    std::copy_n(
+                        reinterpret_cast<const char*>(interface->ifa_addr), sizeof(struct sockaddr_in6),
+                        reinterpret_cast<char*>(&localAddrs->addr.addr6));
                 }
                 strncpy(ifNames, interface->ifa_name, MAX_IF_NAME_SIZE);
                 ifNames[MAX_IF_NAME_SIZE] = '\0';
@@ -877,12 +927,12 @@ static int find_interface_match_subnet(char* ifNames, sockaddr_t* localAddrs, so
     return (found == 0) ? ACLSHMEM_BOOTSTRAP_ERROR : ACLSHMEM_SUCCESS;
 }
 
-static int bootstrap_get_sock_addr(socket_t* sock, sockaddr_t* addr) {
-    if (sock == NULL) return ACLSHMEM_BOOTSTRAP_ERROR;
+static int bootstrap_get_sock_addr(socket_t* sock, sockaddr_t* addr)
+{
+    if (sock == NULL)
+        return ACLSHMEM_BOOTSTRAP_ERROR;
     struct sockaddr_storage temp_storage;
-    std::fill(reinterpret_cast<char*>(&temp_storage), 
-              reinterpret_cast<char*>(&temp_storage) + sizeof(temp_storage), 
-              0);
+    std::fill(reinterpret_cast<char*>(&temp_storage), reinterpret_cast<char*>(&temp_storage) + sizeof(temp_storage), 0);
     struct sockaddr* temp_addr = reinterpret_cast<struct sockaddr*>(&temp_storage);
     socklen_t addr_len = 0;
     int ret = socket_get_sainfo(sock, temp_addr, &addr_len);
@@ -893,15 +943,15 @@ static int bootstrap_get_sock_addr(socket_t* sock, sockaddr_t* addr) {
     if (temp_storage.ss_family == AF_INET) {
         addr->type = ADDR_IPv4;
         const struct sockaddr_in* ipv4_src = reinterpret_cast<const struct sockaddr_in*>(&temp_storage);
-        std::copy_n(reinterpret_cast<const char*>(ipv4_src), 
-                    sizeof(struct sockaddr_in), 
-                    reinterpret_cast<char*>(&addr->addr.addr4));
+        std::copy_n(
+            reinterpret_cast<const char*>(ipv4_src), sizeof(struct sockaddr_in),
+            reinterpret_cast<char*>(&addr->addr.addr4));
     } else if (temp_storage.ss_family == AF_INET6) {
         addr->type = ADDR_IPv6;
         const struct sockaddr_in6* ipv6_src = reinterpret_cast<const struct sockaddr_in6*>(&temp_storage);
-        std::copy_n(reinterpret_cast<const char*>(ipv6_src), 
-                    sizeof(struct sockaddr_in6), 
-                    reinterpret_cast<char*>(&addr->addr.addr6));
+        std::copy_n(
+            reinterpret_cast<const char*>(ipv6_src), sizeof(struct sockaddr_in6),
+            reinterpret_cast<char*>(&addr->addr.addr6));
     } else {
         SHM_LOG_ERROR("Unknown address type is not within IPv4 or IPv6.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -910,8 +960,10 @@ static int bootstrap_get_sock_addr(socket_t* sock, sockaddr_t* addr) {
     return ACLSHMEM_SUCCESS;
 }
 
-// Network Initialization (Locating Local Interface Matching Subnet / initialize root node UID information when is_arg_init == false)
-static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_args, bool is_arg_init = true) {
+// Network Initialization (Locating Local Interface Matching Subnet / initialize root node UID information when
+// is_arg_init == false)
+static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_args, bool is_arg_init = true)
+{
     SHM_LOG_INFO(" Network Initialization, Finding Interfaces Matching Subnets");
     pthread_mutex_lock(&priv_info.bootstrap_netlock);
 
@@ -921,13 +973,14 @@ static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_arg
 
         if (env_ip_port != nullptr) {
             SHM_LOG_INFO("Environment variable SHMEM_UID_SESSION_ID has been set.");
-            ACLSHMEM_CHECK_RET(aclshmemi_get_ip_from_env(uid_args, env_ip_port), 
-                        "No available addresses were found with env_ip_port.");
+            ACLSHMEM_CHECK_RET(
+                aclshmemi_get_ip_from_env(uid_args, env_ip_port),
+                "No available addresses were found with env_ip_port.");
         } else {
             SHM_LOG_INFO("Environment variable SHMEM_UID_SESSION_ID is not set, automatically obtaining ipPort.");
             is_from_ifa = true;
-            ACLSHMEM_CHECK_RET(aclshmemi_get_ip_from_ifa(uid_args, env_ifname), 
-                        "No available addresses were found with auto.");
+            ACLSHMEM_CHECK_RET(
+                aclshmemi_get_ip_from_ifa(uid_args, env_ifname), "No available addresses were found with auto.");
         }
 
         SHM_LOG_INFO("Get uid arg success.");
@@ -936,16 +989,28 @@ static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_arg
 
     if (priv_info.bootstrap_netinitdone) {
         // Initialized, printing currently saved information
-        SHM_LOG_INFO(" priv_info already inited: " << " bootstrap_netifname: "
+        SHM_LOG_INFO(
+            " priv_info already inited: "
+            << " bootstrap_netifname: "
             << (priv_info.bootstrap_netifname[0] != '\0' ? priv_info.bootstrap_netifname : "nullptr"));
         if (priv_info.bootstrap_netifaddr.type == ADDR_IPv4) {
             char ip_str[INET_ADDRSTRLEN] = {0};
-            ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &priv_info.bootstrap_netifaddr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert bootstrap_netifaddr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
-            SHM_LOG_INFO(" bootstrap_netifaddr (IPv4): " << ip_str << ":" << ntohs(priv_info.bootstrap_netifaddr.addr.addr4.sin_port));
+            ACLSHMEM_CHECK_RET(
+                inet_ntop(AF_INET, &priv_info.bootstrap_netifaddr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) ==
+                    nullptr,
+                "convert bootstrap_netifaddr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+            SHM_LOG_INFO(
+                " bootstrap_netifaddr (IPv4): " << ip_str << ":"
+                                                << ntohs(priv_info.bootstrap_netifaddr.addr.addr4.sin_port));
         } else if (priv_info.bootstrap_netifaddr.type == ADDR_IPv6) {
             char ip_str[INET6_ADDRSTRLEN] = {0};
-            ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &priv_info.bootstrap_netifaddr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert bootstrap_netifaddr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
-            SHM_LOG_INFO(" bootstrap_netifaddr (IPv6): " << ip_str << ":" << ntohs(priv_info.bootstrap_netifaddr.addr.addr6.sin6_port));
+            ACLSHMEM_CHECK_RET(
+                inet_ntop(AF_INET6, &priv_info.bootstrap_netifaddr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) ==
+                    nullptr,
+                "convert bootstrap_netifaddr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+            SHM_LOG_INFO(
+                " bootstrap_netifaddr (IPv6): " << ip_str << ":"
+                                                << ntohs(priv_info.bootstrap_netifaddr.addr.addr6.sin6_port));
         } else {
             SHM_LOG_ERROR(" bootstrap_netifaddr: Unknown address type is not within IPv4 or IPv6.");
             return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -958,20 +1023,23 @@ static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_arg
     // Print the root node address to be matched (uid_args->addr)
     if (uid_args->addr.type == ADDR_IPv4) {
         char ip_str[INET_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &uid_args->addr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert uid_args addr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET, &uid_args->addr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert uid_args addr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         SHM_LOG_INFO(" Root address (IPv4): " << ip_str << ":" << ntohs(uid_args->addr.addr.addr4.sin_port));
     } else if (uid_args->addr.type == ADDR_IPv6) {
         char ip_str[INET6_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &uid_args->addr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert uid_args addr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET6, &uid_args->addr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert uid_args addr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         SHM_LOG_INFO(" Root address (IPv6): " << ip_str << ":" << ntohs(uid_args->addr.addr.addr6.sin6_port));
     } else {
         SHM_LOG_ERROR(" Root address: Unknown address type is not within IPv4 or IPv6.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
 
-    int find_result = find_interface_match_subnet(priv_info.bootstrap_netifname, 
-                                                &priv_info.bootstrap_netifaddr, 
-                                                &uid_args->addr);
+    int find_result =
+        find_interface_match_subnet(priv_info.bootstrap_netifname, &priv_info.bootstrap_netifaddr, &uid_args->addr);
     if (find_result != 0) {
         SHM_LOG_ERROR(" Failed to find matching interface.");
         pthread_mutex_unlock(&priv_info.bootstrap_netlock);
@@ -981,14 +1049,20 @@ static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_arg
     // Print the information of priv_info.
     if (priv_info.bootstrap_netifaddr.type == ADDR_IPv4) {
         char ip_str[INET_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &priv_info.bootstrap_netifaddr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert bootstrap_netifaddr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
-        SHM_LOG_INFO(" bootstrap_netifaddr (IPv4): " << ip_str 
-                  << ":" << ntohs(priv_info.bootstrap_netifaddr.addr.addr4.sin_port));
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET, &priv_info.bootstrap_netifaddr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert bootstrap_netifaddr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        SHM_LOG_INFO(
+            " bootstrap_netifaddr (IPv4): " << ip_str << ":"
+                                            << ntohs(priv_info.bootstrap_netifaddr.addr.addr4.sin_port));
     } else if (priv_info.bootstrap_netifaddr.type == ADDR_IPv6) {
         char ip_str[INET6_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &priv_info.bootstrap_netifaddr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert bootstrap_netifaddr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
-        SHM_LOG_INFO(" bootstrap_netifaddr (IPv6): " << ip_str 
-                  << ":" << ntohs(priv_info.bootstrap_netifaddr.addr.addr6.sin6_port));
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET6, &priv_info.bootstrap_netifaddr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert bootstrap_netifaddr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        SHM_LOG_INFO(
+            " bootstrap_netifaddr (IPv6): " << ip_str << ":"
+                                            << ntohs(priv_info.bootstrap_netifaddr.addr.addr6.sin6_port));
     } else {
         SHM_LOG_ERROR(" Root bootstrap_netifaddr: Unknown address type is not within IPv4 or IPv6.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -1000,11 +1074,14 @@ static int aclshmemi_bootstrap_net_init(aclshmemi_bootstrap_uid_state_t* uid_arg
     return ACLSHMEM_SUCCESS;
 }
 
-static int set_files_limit() {
+static int set_files_limit()
+{
     struct rlimit files_limit, old_limit;
 
     ACLSHMEM_CHECK_RET(getrlimit(RLIMIT_NOFILE, &old_limit), "getrlimit failed", ACLSHMEM_BOOTSTRAP_ERROR);
-    SHM_LOG_DEBUG("Original file descriptor limit - soft limit: " << old_limit.rlim_cur << ", hard limit: " << old_limit.rlim_max);
+    SHM_LOG_DEBUG(
+        "Original file descriptor limit - soft limit: " << old_limit.rlim_cur
+                                                        << ", hard limit: " << old_limit.rlim_max);
 
     files_limit = old_limit;
     files_limit.rlim_cur = files_limit.rlim_max;
@@ -1012,12 +1089,14 @@ static int set_files_limit() {
 
     struct rlimit new_limit;
     getrlimit(RLIMIT_NOFILE, &new_limit);
-    SHM_LOG_DEBUG("Updated file descriptor limit - soft limit: " << new_limit.rlim_cur << ", hard limit: " << new_limit.rlim_max);
+    SHM_LOG_DEBUG(
+        "Updated file descriptor limit - soft limit: " << new_limit.rlim_cur << ", hard limit: " << new_limit.rlim_max);
 
     return ACLSHMEM_SUCCESS;
 }
 
-static void* bootstrap_root(void* rargs) {
+static void* bootstrap_root(void* rargs)
+{
     struct bootstrap_root_args* args = (struct bootstrap_root_args*)rargs;
     if (args == NULL || args->listen_sock == NULL) {
         SHM_LOG_ERROR("bootstrap_root: invalid args");
@@ -1028,12 +1107,12 @@ static void* bootstrap_root(void* rargs) {
     uint64_t magic = args->magic;
     int root_version = args->version;
     int nranks = 0;
-    int c = 0;  // Number of received nodes.
+    int c = 0; // Number of received nodes.
     bootstrap_ext_info info;
     sockaddr_t* zero_addr = nullptr;
     ACLSHMEM_BOOTSTRAP_CALLOC(&zero_addr, 1);
-    sockaddr_t* rank_addrs = NULL;  // Store the common listening addresses of all nodes.
-    sockaddr_t* rank_addrs_root = NULL;  // Store the dedicated root addresses for all nodes.
+    sockaddr_t* rank_addrs = NULL;      // Store the common listening addresses of all nodes.
+    sockaddr_t* rank_addrs_root = NULL; // Store the dedicated root addresses for all nodes.
 
     if (zero_addr == NULL) {
         SHM_LOG_ERROR("bootstrap_root: calloc zero_addr failed");
@@ -1116,12 +1195,12 @@ static void* bootstrap_root(void* rargs) {
             break;
         }
 
-        std::copy_n(reinterpret_cast<const char*>(&info.ext_address_listen_root), 
-                    sizeof(sockaddr_t), 
-                    reinterpret_cast<char*>(&rank_addrs_root[info.rank]));
-        std::copy_n(reinterpret_cast<const char*>(&info.ext_addr_listen), 
-                    sizeof(sockaddr_t), 
-                    reinterpret_cast<char*>(&rank_addrs[info.rank]));
+        std::copy_n(
+            reinterpret_cast<const char*>(&info.ext_address_listen_root), sizeof(sockaddr_t),
+            reinterpret_cast<char*>(&rank_addrs_root[info.rank]));
+        std::copy_n(
+            reinterpret_cast<const char*>(&info.ext_addr_listen), sizeof(sockaddr_t),
+            reinterpret_cast<char*>(&rank_addrs[info.rank]));
         c++;
 
         if (c >= nranks) {
@@ -1168,7 +1247,8 @@ static void* bootstrap_root(void* rargs) {
     return NULL;
 }
 
-static int bootstrap_create_root(aclshmemi_bootstrap_uid_state_t* uid_args) {
+static int bootstrap_create_root(aclshmemi_bootstrap_uid_state_t* uid_args)
+{
     if (uid_args == NULL) {
         SHM_LOG_ERROR("bootstrap_create_root: invalid uid_args");
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -1176,17 +1256,22 @@ static int bootstrap_create_root(aclshmemi_bootstrap_uid_state_t* uid_args) {
 
     // 1. Create a dedicated listening socket for the root node.
     socket_t* listen_sock_root = nullptr;
-    ACLSHMEM_CHECK_RET(ACLSHMEM_BOOTSTRAP_CALLOC(&listen_sock_root, 1), "bootstrap_create_root: malloc listen_sock_root failed");
+    ACLSHMEM_CHECK_RET(
+        ACLSHMEM_BOOTSTRAP_CALLOC(&listen_sock_root, 1), "bootstrap_create_root: malloc listen_sock_root failed");
 
     // 2. Initialize the listening socket (using the global network interface address)
-    ACLSHMEM_CHECK_RET(socket_init(listen_sock_root, SOCKET_TYPE_BOOTSTRAP, uid_args->magic, &uid_args->addr), "bootstrap_create_root: socket_init failed");
+    ACLSHMEM_CHECK_RET(
+        socket_init(listen_sock_root, SOCKET_TYPE_BOOTSTRAP, uid_args->magic, &uid_args->addr),
+        "bootstrap_create_root: socket_init failed");
 
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_listen(listen_sock_root), "Listen_sock_root failed while executing listen. fd=" << listen_sock_root->fd, *listen_sock_root);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_listen(listen_sock_root), "Listen_sock_root failed while executing listen. fd=" << listen_sock_root->fd,
+        *listen_sock_root);
 
     // 3. Write the root node's listening address into uid_args (for slave nodes to connect to).
-    std::copy_n(reinterpret_cast<const char*>(&listen_sock_root->addr), 
-                sizeof(sockaddr_t), 
-                reinterpret_cast<char*>(&uid_args->addr));
+    std::copy_n(
+        reinterpret_cast<const char*>(&listen_sock_root->addr), sizeof(sockaddr_t),
+        reinterpret_cast<char*>(&uid_args->addr));
 
     // 4. Prepare thread parameters
     struct bootstrap_root_args* args = nullptr;
@@ -1212,9 +1297,8 @@ static int bootstrap_create_root(aclshmemi_bootstrap_uid_state_t* uid_args) {
     return ACLSHMEM_SUCCESS;
 }
 
-
-
-int aclshmemi_bootstrap_get_unique_id(void* uid) {
+int aclshmemi_bootstrap_get_unique_id(void* uid)
+{
     aclshmemi_bootstrap_uid_state_t* uid_args = (aclshmemi_bootstrap_uid_state_t*)uid;
 
     if (env_ip_port == nullptr) {
@@ -1236,13 +1320,14 @@ int aclshmemi_bootstrap_get_unique_id(void* uid) {
             SHM_LOG_DEBUG("The environment variable SHMEM_UID_SOCK_IFNAME is not set.");
         }
     }
-    
+
     ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_net_init(uid_args, false), "pe 0: failed to init bootstrap net.");
     ACLSHMEM_CHECK_RET(bootstrap_create_root(uid_args), "pe 0: failed to create root thread");
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemi_bootstrap_get_unique_id_static_magic(void* uid, bool is_root) {
+int aclshmemi_bootstrap_get_unique_id_static_magic(void* uid, bool is_root)
+{
     aclshmemi_bootstrap_uid_state_t* uid_args = (aclshmemi_bootstrap_uid_state_t*)uid;
 
     if (env_ip_port == nullptr) {
@@ -1253,12 +1338,12 @@ int aclshmemi_bootstrap_get_unique_id_static_magic(void* uid, bool is_root) {
         } else {
             SHM_LOG_DEBUG("The environment variable SHMEM_UID_SESSION_ID is not set.");
         }
-    } 
+    }
     if (env_ip_port == nullptr) {
         SHM_LOG_ERROR("Using method get_unique_id_static_magic requires setting SHMEM_UID_SESSION_ID.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
-    
+
     ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_net_init(uid_args, false), "pe 0: failed to init bootstrap net.");
     uid_args->magic = SOCKET_MAGIC + static_magic_count;
     static_magic_count++;
@@ -1268,14 +1353,14 @@ int aclshmemi_bootstrap_get_unique_id_static_magic(void* uid, bool is_root) {
     return ACLSHMEM_SUCCESS;
 }
 
-int aclshmemi_bootstrap_get_unique_id_by_ipport(void* uid, const char *ipport) {
+int aclshmemi_bootstrap_get_unique_id_by_ipport(void* uid, const char* ipport)
+{
     aclshmemi_bootstrap_uid_state_t* uid_args = (aclshmemi_bootstrap_uid_state_t*)uid;
 
     if (ipport != nullptr) {
         env_ip_port = ipport;
         SHM_LOG_DEBUG("The ipport param is: " << env_ip_port);
-     } else {
-        
+    } else {
         SHM_LOG_DEBUG("The ipport param is not set. Try to use SHMEM_UID_SESSION_ID.");
         const char* envip = std::getenv("SHMEM_UID_SESSION_ID");
         if (envip != nullptr) {
@@ -1289,7 +1374,7 @@ int aclshmemi_bootstrap_get_unique_id_by_ipport(void* uid, const char *ipport) {
         SHM_LOG_ERROR("Using method get_unique_id_by_ipport requires setting ipport or SHMEM_UID_SESSION_ID.");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
-    
+
     ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_net_init(uid_args, false), "pe 0: failed to init bootstrap net.");
     uid_args->magic = SOCKET_MAGIC + static_magic_count;
     static_magic_count++;
@@ -1299,8 +1384,9 @@ int aclshmemi_bootstrap_get_unique_id_by_ipport(void* uid, const char *ipport) {
     return ACLSHMEM_SUCCESS;
 }
 
-// Plugin pre-initialization entry function. 
-int aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t* handle) {
+// Plugin pre-initialization entry function.
+int aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t* handle)
+{
     if (handle->pre_init_ops == nullptr) {
         SHM_LOG_DEBUG(" bootstrap plugin pre init start.");
         ACLSHMEM_CHECK_RET(ACLSHMEM_BOOTSTRAP_CALLOC(&handle->pre_init_ops, 1));
@@ -1314,8 +1400,8 @@ int aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t* handle) {
     return ACLSHMEM_SUCCESS;
 }
 
-
-int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* handle) {
+int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* handle)
+{
     if (comm == nullptr || handle == nullptr) {
         SHM_LOG_ERROR(" aclshmemi_bootstrap_plugin_init: invalid arguments (nullptr)");
         return ACLSHMEM_BOOTSTRAP_ERROR;
@@ -1328,7 +1414,7 @@ int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* ha
     bootstrap_ext_info info = {};
     int rank = uid_args->my_pe;
     int nranks = uid_args->n_pes;
-    
+
     if (handle->use_attr_ipport && handle->ipport[0] != '\0') {
         SHM_LOG_DEBUG("aclshmemi_bootstrap_get_unique_id_by_ipport start. ipport: " << handle->ipport);
         aclshmemi_bootstrap_get_unique_id_by_ipport(comm, handle->ipport);
@@ -1358,22 +1444,40 @@ int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* ha
     handle->mype = rank;
     handle->npes = nranks;
 
-    ACLSHMEM_CHECK_RET(socket_init(&state->listen_sock, SOCKET_TYPE_BOOTSTRAP, state->magic, &priv_info.bootstrap_netifaddr), "State's listen_sock failed while executing init. fd=" << state->listen_sock.fd);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_listen(&state->listen_sock), "State's listen_sock failed while executing listen. fd=" << state->listen_sock.fd, state->listen_sock);
-    ACLSHMEM_CHECK_RET(bootstrap_get_sock_addr(&state->listen_sock, &info.ext_addr_listen), "Get addr failed, the listen_sock in state maybe null. fd=" << state->listen_sock.fd);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&state->listen_sock, SOCKET_TYPE_BOOTSTRAP, state->magic, &priv_info.bootstrap_netifaddr),
+        "State's listen_sock failed while executing init. fd=" << state->listen_sock.fd);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_listen(&state->listen_sock),
+        "State's listen_sock failed while executing listen. fd=" << state->listen_sock.fd, state->listen_sock);
+    ACLSHMEM_CHECK_RET(
+        bootstrap_get_sock_addr(&state->listen_sock, &info.ext_addr_listen),
+        "Get addr failed, the listen_sock in state maybe null. fd=" << state->listen_sock.fd);
 
-    ACLSHMEM_CHECK_RET(socket_init(&listen_sock_root, SOCKET_TYPE_BOOTSTRAP, state->magic, &priv_info.bootstrap_netifaddr), "Listen_sock_root failed while executing init. fd=" << listen_sock_root.fd);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_listen(&listen_sock_root), "listen_sock_root failed while executing listen. fd=" << listen_sock_root.fd, listen_sock_root);
-    ACLSHMEM_CHECK_RET(bootstrap_get_sock_addr(&listen_sock_root, &info.ext_address_listen_root), "Get addr failed, the listen_sock_root maybe null. fd=" << listen_sock_root.fd);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&listen_sock_root, SOCKET_TYPE_BOOTSTRAP, state->magic, &priv_info.bootstrap_netifaddr),
+        "Listen_sock_root failed while executing init. fd=" << listen_sock_root.fd);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_listen(&listen_sock_root), "listen_sock_root failed while executing listen. fd=" << listen_sock_root.fd,
+        listen_sock_root);
+    ACLSHMEM_CHECK_RET(
+        bootstrap_get_sock_addr(&listen_sock_root, &info.ext_address_listen_root),
+        "Get addr failed, the listen_sock_root maybe null. fd=" << listen_sock_root.fd);
 
-
-    ACLSHMEM_CHECK_RET(socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, magic, &uid_args->addr), "Sock failed while executing init. fd=" << sock.fd);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, magic, &uid_args->addr),
+        "Sock failed while executing init. fd=" << sock.fd);
     ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_connect(&sock), "Sock failed while executing connect. fd=" << sock.fd, sock);
     int peer_version = uid_args->version;
     int root_version;
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_send(&sock, &peer_version, sizeof(peer_version)), "Sock failed while executing send peer_version. fd=" << sock.fd, sock);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_recv(&sock, &root_version, sizeof(root_version)), "Sock failed while executing recv root_version. fd=" << sock.fd, sock);
-    ACLSHMEM_CHECK_RET(peer_version != root_version, " rank: " << rank << " . version mismatch with root", ACLSHMEM_SMEM_ERROR);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_send(&sock, &peer_version, sizeof(peer_version)),
+        "Sock failed while executing send peer_version. fd=" << sock.fd, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_recv(&sock, &root_version, sizeof(root_version)),
+        "Sock failed while executing recv root_version. fd=" << sock.fd, sock);
+    ACLSHMEM_CHECK_RET(
+        peer_version != root_version, " rank: " << rank << " . version mismatch with root", ACLSHMEM_SMEM_ERROR);
 
     info.rank = rank;
     info.nranks = nranks;
@@ -1381,60 +1485,88 @@ int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* ha
     if (info.ext_addr_listen.type == ADDR_IPv4) {
         struct sockaddr_in* ipv4 = &info.ext_addr_listen.addr.addr4;
         char ip_str[INET_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &ipv4->sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert ext_addr_listen ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET, &ipv4->sin_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert ext_addr_listen ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(ipv4->sin_port);
-        SHM_LOG_INFO(" Ext_addr_listen socket: Type: IPv4, IP: " << ip_str << ", Port: " << port << ", sa_family: " << ipv4->sin_family);
+        SHM_LOG_INFO(
+            " Ext_addr_listen socket: Type: IPv4, IP: " << ip_str << ", Port: " << port
+                                                        << ", sa_family: " << ipv4->sin_family);
 
     } else if (info.ext_addr_listen.type == ADDR_IPv6) {
         struct sockaddr_in6* ipv6 = &info.ext_addr_listen.addr.addr6;
         char ip_str[INET6_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &ipv6->sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert ext_addr_listen ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET6, &ipv6->sin6_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert ext_addr_listen ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(ipv6->sin6_port);
-        SHM_LOG_INFO(" Ext_addr_listen socket: Type: IPv6, IP: " << ip_str << ", Port: " << port << ", sa_family: " << ipv6->sin6_family);
+        SHM_LOG_INFO(
+            " Ext_addr_listen socket: Type: IPv6, IP: " << ip_str << ", Port: " << port
+                                                        << ", sa_family: " << ipv6->sin6_family);
     } else {
-        SHM_LOG_ERROR(" Ext_address_listen_root socket: Type: Unknown address type is not within IPv4 or IPv6. (type=" << info.ext_addr_listen.type << ")");
+        SHM_LOG_ERROR(
+            " Ext_address_listen_root socket: Type: Unknown address type is not within IPv4 or IPv6. (type="
+            << info.ext_addr_listen.type << ")");
         return ACLSHMEM_BOOTSTRAP_ERROR;
     }
 
     if (info.ext_address_listen_root.type == ADDR_IPv4) {
         struct sockaddr_in* ipv4 = &info.ext_address_listen_root.addr.addr4;
         char ip_str[INET_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &ipv4->sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert ext_address_listen_root ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET, &ipv4->sin_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert ext_address_listen_root ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(ipv4->sin_port);
-        SHM_LOG_INFO(" Ext_address_listen_root socket: Type: IPv4, IP: " << ip_str << ", Port: " << port << ", sa_family: " << ipv4->sin_family);
+        SHM_LOG_INFO(
+            " Ext_address_listen_root socket: Type: IPv4, IP: " << ip_str << ", Port: " << port
+                                                                << ", sa_family: " << ipv4->sin_family);
 
     } else if (info.ext_address_listen_root.type == ADDR_IPv6) {
         struct sockaddr_in6* ipv6 = &info.ext_address_listen_root.addr.addr6;
         char ip_str[INET6_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &ipv6->sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert ext_address_listen_root ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET6, &ipv6->sin6_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert ext_address_listen_root ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(ipv6->sin6_port);
-        SHM_LOG_INFO(" Ext_address_listen_root socket: Type: IPv6, IP: " << ip_str << ", Port: " << port << ", sa_family: " << ipv6->sin6_family);
+        SHM_LOG_INFO(
+            " Ext_address_listen_root socket: Type: IPv6, IP: " << ip_str << ", Port: " << port
+                                                                << ", sa_family: " << ipv6->sin6_family);
     } else {
-        SHM_LOG_ERROR(" Ext_address_listen_root socket: Type: Unknown address type is not within IPv4 or IPv6. (type=" << info.ext_address_listen_root.type << ")");
+        SHM_LOG_ERROR(
+            " Ext_address_listen_root socket: Type: Unknown address type is not within IPv4 or IPv6. (type="
+            << info.ext_address_listen_root.type << ")");
         return ACLSHMEM_BOOTSTRAP_ERROR;
-
     }
 
-
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_send(&sock, &info, sizeof(info)), "Sock failed while executing send info. fd=" << sock.fd, sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_send(&sock, &info, sizeof(info)), "Sock failed while executing send info. fd=" << sock.fd, sock);
     ACLSHMEM_CHECK_RET(socket_close(&sock), "Sock failed while executing close. fd=" << sock.fd);
 
-
-    ACLSHMEM_CHECK_RET(socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, nullptr), "Sock failed while executing init. fd=" << sock.fd);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_accept(&sock, &listen_sock_root), "Sock failed while executing accept listen_sock_root. fd=" << sock.fd, sock);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_recv(&sock, &next_addr, sizeof(next_addr)), "Sock failed while executing recv next_addr. fd=" << sock.fd, sock);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, nullptr),
+        "Sock failed while executing init. fd=" << sock.fd);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_accept(&sock, &listen_sock_root), "Sock failed while executing accept listen_sock_root. fd=" << sock.fd,
+        sock);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_recv(&sock, &next_addr, sizeof(next_addr)), "Sock failed while executing recv next_addr. fd=" << sock.fd,
+        sock);
     ACLSHMEM_CHECK_RET(socket_close(&sock), "Sock failed while executing close. fd=" << sock.fd);
-    ACLSHMEM_CHECK_RET(socket_close(&listen_sock_root), "Listen_sock_root failed while executing close. fd=" << listen_sock_root.fd);
+    ACLSHMEM_CHECK_RET(
+        socket_close(&listen_sock_root), "Listen_sock_root failed while executing close. fd=" << listen_sock_root.fd);
 
-    
     if (next_addr.type == ADDR_IPv4) {
         char ip_str[INET_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET, &next_addr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr, "convert next_addr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET, &next_addr.addr.addr4.sin_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert next_addr ipv4 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(next_addr.addr.addr4.sin_port);
         SHM_LOG_INFO(" Received next socket: Type: IPv4, IP: " << ip_str << ", Port: " << port);
     } else if (next_addr.type == ADDR_IPv6) {
         char ip_str[INET6_ADDRSTRLEN] = {0};
-        ACLSHMEM_CHECK_RET(inet_ntop(AF_INET6, &next_addr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr, "convert next_addr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
+        ACLSHMEM_CHECK_RET(
+            inet_ntop(AF_INET6, &next_addr.addr.addr6.sin6_addr, ip_str, sizeof(ip_str)) == nullptr,
+            "convert next_addr ipv6 to string failed. ", ACLSHMEM_BOOTSTRAP_ERROR);
         uint16_t port = ntohs(next_addr.addr.addr6.sin6_port);
         SHM_LOG_INFO(" Received next socket: Type: IPv6, IP: " << ip_str << ", Port: " << port);
     } else {
@@ -1443,13 +1575,27 @@ int aclshmemi_bootstrap_plugin_init(void* comm, aclshmemi_bootstrap_handle_t* ha
     }
 
     // Initialize ring send socket
-    ACLSHMEM_CHECK_RET(socket_init(&state->ring_send_sock, SOCKET_TYPE_BOOTSTRAP, magic, &next_addr), "State's ring_send_sock failed while executing init. fd=" << state->ring_send_sock.fd);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_connect(&state->ring_send_sock), "State's ring_send_sock failed while executing connect. fd=" << state->ring_send_sock.fd, state->ring_send_sock);
-    ACLSHMEM_CHECK_RET(socket_init(&state->ring_recv_sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, nullptr), "State's ring_recv_sock failed while executing init. fd=" << state->ring_recv_sock.fd);
-    ACLSHMEM_CHECK_RET_CLOSE_SOCK(socket_accept(&state->ring_recv_sock, &state->listen_sock),"State's ring_recv_sock failed while executing accept State's listen_sock. fd=" << state->ring_recv_sock.fd, state->ring_recv_sock);
-    ACLSHMEM_CHECK_RET(bootstrap_get_sock_addr(&state->listen_sock, state->peer_addrs + handle->mype), "Get addr failed, the listen_sock in state maybe null. fd=" << state->listen_sock.fd);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&state->ring_send_sock, SOCKET_TYPE_BOOTSTRAP, magic, &next_addr),
+        "State's ring_send_sock failed while executing init. fd=" << state->ring_send_sock.fd);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_connect(&state->ring_send_sock),
+        "State's ring_send_sock failed while executing connect. fd=" << state->ring_send_sock.fd,
+        state->ring_send_sock);
+    ACLSHMEM_CHECK_RET(
+        socket_init(&state->ring_recv_sock, SOCKET_TYPE_BOOTSTRAP, SOCKET_MAGIC, nullptr),
+        "State's ring_recv_sock failed while executing init. fd=" << state->ring_recv_sock.fd);
+    ACLSHMEM_CHECK_RET_CLOSE_SOCK(
+        socket_accept(&state->ring_recv_sock, &state->listen_sock),
+        "State's ring_recv_sock failed while executing accept State's listen_sock. fd=" << state->ring_recv_sock.fd,
+        state->ring_recv_sock);
+    ACLSHMEM_CHECK_RET(
+        bootstrap_get_sock_addr(&state->listen_sock, state->peer_addrs + handle->mype),
+        "Get addr failed, the listen_sock in state maybe null. fd=" << state->listen_sock.fd);
 
-    ACLSHMEM_CHECK_RET(aclshmemi_bootstrap_uid_allgather(BOOTSTRAP_IN_PLACE, state->peer_addrs, sizeof(sockaddr_t), handle), "Bootstrap_uid_allgather failed");
+    ACLSHMEM_CHECK_RET(
+        aclshmemi_bootstrap_uid_allgather(BOOTSTRAP_IN_PLACE, state->peer_addrs, sizeof(sockaddr_t), handle),
+        "Bootstrap_uid_allgather failed");
 
     handle->allgather = aclshmemi_bootstrap_uid_allgather;
     handle->barrier = aclshmemi_bootstrap_uid_barrier_v2;
