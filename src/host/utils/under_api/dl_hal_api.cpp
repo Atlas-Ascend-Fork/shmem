@@ -17,9 +17,9 @@
 namespace shm {
 bool DlHalApi::gLoaded = false;
 std::mutex DlHalApi::gMutex;
-void *DlHalApi::halHandle;
+void* DlHalApi::halHandle;
 
-const char *DlHalApi::gAscendHalLibName = "libascend_hal.so";
+const char* DlHalApi::gAscendHalLibName = "libascend_hal.so";
 
 halSvmModuleAllocedSizeIncFunc DlHalApi::pSvmModuleAllocedSizeInc = nullptr;
 halVirtAllocMemFromBaseFunc DlHalApi::pVirtAllocMemFromBase = nullptr;
@@ -34,7 +34,7 @@ halVaToHeapIdxFunc DlHalApi::pVaToHeapIdx = nullptr;
 halVirtGetHeapFromQueueFunc DlHalApi::pVirtGetHeapFromQueue = nullptr;
 halVirtNormalHeapUpdateInfoFunc DlHalApi::pVirtNormalHeapUpdateInfo = nullptr;
 halVaToHeapFunc DlHalApi::pVaToHeap = nullptr;
-int *DlHalApi::pHalFd = nullptr;
+int* DlHalApi::pHalFd = nullptr;
 
 halAssignNodeDataFunc DlHalApi::pAssignNodeData = nullptr;
 halInsertIdleSizeTreeFunc DlHalApi::pInsertIdleSizeTree = nullptr;
@@ -68,18 +68,19 @@ Result DlHalApi::loadModernLibrary(AscendSocType socType)
     DL_LOAD_SYM(pHalMemUnmap, halMemUnmapFunc, halHandle, "halMemUnmap");
     DL_LOAD_SYM(pHalMemExport, halMemExportFunc, halHandle, "halMemExportToShareableHandleV2");
     DL_LOAD_SYM(pHalMemImport, halMemImportFunc, halHandle, "halMemImportFromShareableHandleV2");
-    DL_LOAD_SYM(pHalMemShareHandleSetAttribute, halMemShareHandleSetAttributeFunc, halHandle,
-                    "halMemShareHandleSetAttribute");
+    DL_LOAD_SYM(
+        pHalMemShareHandleSetAttribute, halMemShareHandleSetAttributeFunc, halHandle, "halMemShareHandleSetAttribute");
     DL_LOAD_SYM(pHalMemTransShareableHandle, halMemTransShareableHandleFunc, halHandle, "halMemTransShareableHandle");
-    DL_LOAD_SYM(pHalMemGetAllocationGranularity, halMemGetAllocationGranularityFunc, halHandle,
-                "halMemGetAllocationGranularity");
+    DL_LOAD_SYM(
+        pHalMemGetAllocationGranularity, halMemGetAllocationGranularityFunc, halHandle,
+        "halMemGetAllocationGranularity");
     return ACLSHMEM_SUCCESS;
 }
 
 Result DlHalApi::LoadLegacyLibrary()
 {
     /* load sym */
-    DL_LOAD_SYM(pHalFd, int *, halHandle, "g_devmm_mem_dev");
+    DL_LOAD_SYM(pHalFd, int*, halHandle, "g_devmm_mem_dev");
     DL_LOAD_SYM(pVirtAllocMemFromBase, halVirtAllocMemFromBaseFunc, halHandle, "devmm_virt_alloc_mem_from_base");
     DL_LOAD_SYM(pIoctlEnableHeap, halIoctlEnableHeapFunc, halHandle, "devmm_ioctl_enable_heap");
     DL_LOAD_SYM(pGetHeapListByType, halGetHeapListByTypeFunc, halHandle, "devmm_get_heap_list_by_type");
@@ -88,31 +89,27 @@ Result DlHalApi::LoadLegacyLibrary()
     DL_LOAD_SYM(pIoctlFreePages, halIoctlFreePagesFunc, halHandle, "devmm_ioctl_free_pages");
     DL_LOAD_SYM(pVaToHeapIdx, halVaToHeapIdxFunc, halHandle, "devmm_va_to_heap_idx");
     DL_LOAD_SYM(pVirtGetHeapFromQueue, halVirtGetHeapFromQueueFunc, halHandle, "devmm_virt_get_heap_from_queue");
-    DL_LOAD_SYM(pVirtNormalHeapUpdateInfo, halVirtNormalHeapUpdateInfoFunc, halHandle,
-                "devmm_virt_normal_heap_update_info");
+    DL_LOAD_SYM(
+        pVirtNormalHeapUpdateInfo, halVirtNormalHeapUpdateInfoFunc, halHandle, "devmm_virt_normal_heap_update_info");
     DL_LOAD_SYM(pVaToHeap, halVaToHeapFunc, halHandle, "devmm_va_to_heap");
     if (HybmGetGvaVersion() == HYBM_GVA_V1 or HybmGetGvaVersion() == HYBM_GVA_V2) {
         if (HybmGetGvaVersion() == HYBM_GVA_V1) {
             DL_LOAD_SYM(pVirtDestroyHeapV1, halVirtDestroyHeapV1Func, halHandle, "devmm_virt_destroy_heap");
         } else {
-            DL_LOAD_SYM(pSvmModuleAllocedSizeInc, halSvmModuleAllocedSizeIncFunc, halHandle,
-                        "svm_module_alloced_size_inc");
+            DL_LOAD_SYM(
+                pSvmModuleAllocedSizeInc, halSvmModuleAllocedSizeIncFunc, halHandle, "svm_module_alloced_size_inc");
         }
         DL_LOAD_SYM(pAssignNodeData, halAssignNodeDataFunc, halHandle, "devmm_assign_rbtree_node_data");
-        DL_LOAD_SYM(pInsertIdleSizeTree, halInsertIdleSizeTreeFunc, halHandle,
-                    "devmm_rbtree_insert_idle_size_tree");
-        DL_LOAD_SYM(pInsertIdleVaTree, halInsertIdleVaTreeFunc, halHandle,
-                    "devmm_rbtree_insert_idle_va_tree");
+        DL_LOAD_SYM(pInsertIdleSizeTree, halInsertIdleSizeTreeFunc, halHandle, "devmm_rbtree_insert_idle_size_tree");
+        DL_LOAD_SYM(pInsertIdleVaTree, halInsertIdleVaTreeFunc, halHandle, "devmm_rbtree_insert_idle_va_tree");
         DL_LOAD_SYM(pAllocRbtreeNode, halAllocRbtreeNodeFunc, halHandle, "devmm_alloc_rbtree_node");
         DL_LOAD_SYM(pEraseIdleVaTree, halEraseIdleVaTreeFunc, halHandle, "devmm_rbtree_erase_idle_va_tree");
-        DL_LOAD_SYM(pEraseIdleSizeTree, halEraseIdleSizeTreeFunc, halHandle,
-                    "devmm_rbtree_erase_idle_size_tree");
-        DL_LOAD_SYM(pGetAllocedNodeInRange, halGetAllocedNodeInRangeFunc, halHandle,
-                    "devmm_rbtree_get_alloced_node_in_range");
-        DL_LOAD_SYM(pGetIdleVaNodeInRange, halGetIdleVaNodeInRangeFunc, halHandle,
-                    "devmm_rbtree_get_idle_va_node_in_range");
-        DL_LOAD_SYM(pInsertAllocedTree, halInsertAllocedTreeFunc, halHandle,
-                    "devmm_rbtree_insert_alloced_tree");
+        DL_LOAD_SYM(pEraseIdleSizeTree, halEraseIdleSizeTreeFunc, halHandle, "devmm_rbtree_erase_idle_size_tree");
+        DL_LOAD_SYM(
+            pGetAllocedNodeInRange, halGetAllocedNodeInRangeFunc, halHandle, "devmm_rbtree_get_alloced_node_in_range");
+        DL_LOAD_SYM(
+            pGetIdleVaNodeInRange, halGetIdleVaNodeInRangeFunc, halHandle, "devmm_rbtree_get_idle_va_node_in_range");
+        DL_LOAD_SYM(pInsertAllocedTree, halInsertAllocedTreeFunc, halHandle, "devmm_rbtree_insert_alloced_tree");
     } else { // HYBM_GVA_V3
         DL_LOAD_SYM(pSvmModuleAllocedSizeInc, halSvmModuleAllocedSizeIncFunc, halHandle, "svm_module_alloced_size_inc");
         DL_LOAD_SYM(pVirtDestroyHeapV2, halVirtDestroyHeapV2Func, halHandle, "devmm_virt_destroy_heap");
@@ -129,14 +126,22 @@ Result DlHalApi::LoadLibrary(AscendSocType socType)
 
     halHandle = dlopen(gAscendHalLibName, RTLD_NOW);
     if (halHandle == nullptr) {
-        SHM_LOG_ERROR("Failed to open library [" << gAscendHalLibName << "], please source ascend-toolkit set_env.sh,"
-                     << " or add ascend driver lib path into LD_LIBRARY_PATH," << " error: " << dlerror());
+        SHM_LOG_ERROR(
+            "Failed to open library [" << gAscendHalLibName << "], please source ascend-toolkit set_env.sh,"
+                                       << " or add ascend driver lib path into LD_LIBRARY_PATH,"
+                                       << " error: " << dlerror());
         return ACLSHMEM_DL_FUNC_FAILED;
     }
 
-    SHM_ASSERT_RETURN(HybmGetGvaVersion() != HYBM_GVA_UNKNOWN, ACLSHMEM_NOT_INITED);
+    const HybmGvaVersion gvaVersion = HybmGetGvaVersion();
+    if (gvaVersion == HYBM_GVA_UNKNOWN) {
+        SHM_LOG_ERROR("Assert HybmGetGvaVersion() != HYBM_GVA_UNKNOWN");
+        dlclose(halHandle);
+        halHandle = nullptr;
+        return ACLSHMEM_NOT_INITED;
+    }
     Result ret = 0;
-    if ((socType == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
+    if ((socType == AscendSocType::ASCEND_950) || (gvaVersion == HYBM_GVA_V4)) {
         ret = DlHalApi::loadModernLibrary(socType);
     } else {
         ret = DlHalApi::LoadLegacyLibrary();
@@ -201,4 +206,4 @@ void DlHalApi::CleanupLibrary()
 
     gLoaded = false;
 }
-}
+} // namespace shm
