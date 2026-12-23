@@ -83,7 +83,8 @@ template <const aclshmemx_udma_op_config_t& CONFIG>
 ACLSHMEM_DEVICE constexpr void aclshmemi_udma_require_submit_cqe()
 {
     aclshmemi_udma_check_config<CONFIG>();
-    static_assert(CONFIG.cqe != 0U, "UDMA aggregate submit operations require CONFIG.cqe != 0");
+    // The cqe=0 submit is allowed for callers that do not want a CQE, but its completion is not
+    // guaranteed. Keep the config validity check above and leave the WQE flag as configured.
 }
 
 template <const aclshmemx_udma_op_config_t& CONFIG>
@@ -1142,6 +1143,7 @@ ACLSHMEM_DEVICE void aclshmemi_udma_poll_before_aggregate_flush(
     }
 }
 
+template <bool REQUEST_CQE>
 ACLSHMEM_DEVICE void aclshmemi_udma_flush_aggregate_wqes(
     __ubuf__ uint8_t* ub_wqe_base, __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry, uint32_t pe, uint32_t qp_idx,
     uint32_t sync_id, uint32_t pending_wqe_cnt, uint32_t wqe_size)
@@ -1155,7 +1157,13 @@ ACLSHMEM_DEVICE void aclshmemi_udma_flush_aggregate_wqes(
     constexpr uint32_t max_copy_wqe_cnt = depth - ACLSHMEM_UDMA_AGGREGATE_CREDIT_GUARD;
     __gm__ aclshmemi_udma_queue_state_t* state = (__gm__ aclshmemi_udma_queue_state_t*)qp_ctx_entry->state_addr;
     const uint32_t prev_cqe_cnt = state->cqe_cnt;
-    const uint32_t batch_cqe_cnt = prev_cqe_cnt + 1U;
+    uint32_t batch_cqe_cnt = prev_cqe_cnt;
+    // A cqe=0 submit is permitted for callers that do not want a CQE, but its completion is not
+    // guaranteed. Do not advance the poll target when no CQE is requested, so quiet returns
+    // immediately instead of waiting for a CQE that will never arrive.
+    if constexpr (REQUEST_CQE) {
+        batch_cqe_cnt++;
+    }
     ACLSHMEM_DEBUG_FUNC(aclshmemi_udma_debug_check_aggregate_batch_size, pending_wqe_cnt);
     uint32_t cur_head = state->sq_head;
     uint32_t ub_slot = 0;
@@ -1231,7 +1239,7 @@ ACLSHMEM_DEVICE void aclshmemi_udma_submit_send_wqes(
         remote_addr, local_addr, pe, qp_idx, message_len, ub_scratch, state, relay_pe);
     __gm__ aclshmemi_aiv_udma_info_t* udma_info = aclshmemi_udma_qp_info_fetch();
     __gm__ aclshmemi_udma_wq_ctx_t* qp_ctx_entry = aclshmemi_udma_get_qp_ctx(udma_info, slot, qp_idx);
-    aclshmemi_udma_flush_aggregate_wqes(
+    aclshmemi_udma_flush_aggregate_wqes<CONFIG.cqe != 0U>(
         ub_scratch, qp_ctx_entry, slot, qp_idx, sync_id, state.pending_count, ACLSHMEM_UDMA_DATA_MOVER_WQE_SIZE);
     state.pending_count = 0;
 }
