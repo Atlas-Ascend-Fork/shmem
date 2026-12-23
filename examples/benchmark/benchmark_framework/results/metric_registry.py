@@ -7,13 +7,26 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 """Metric names, units and completion preconditions shared with the offline UI."""
 
-from ..common import DTYPE_BYTES
+from fractions import Fraction
+
+from ..common import DTYPE_BYTES, TEAM_SCOPES
 from ..common.p2p_qp_layout import core_payload_bytes
 
 _OVERALL = '该方向总有效载荷除以该方向最长核耗时'
 _CORE_SUM = '该方向内，每核按自己的载荷和耗时算带宽，再相加'
 _LATENCY = '该方向最长核耗时除以正式轮数'
 METRICS = {
+    'collective_epoch_us': ('平均每轮耗时', 'µs/epoch', False, '集合通信计时区间除以正式轮数'),
+    'collective_payload_gbps': ('有效带宽', 'GB/s', True, '有效远端字节数除以集合通信计时区间'),
+    'atomic_mops': ('原子操作率', 'Mops/s', True, '每秒完成的原子操作数，以百万次计'),
+    'operation_completion_us': ('协议轮 / 原语组平均成本', 'µs', False, '按协议轮或原语组计算的平均完成时间'),
+    'atomic_operation_amortized_us': ('每原子操作摊销成本', 'µs/op', False, '协议总耗时除以原子操作总数'),
+    'payload_rate_gbps': ('诊断吞吐', 'GB/s', True, '集合通信数据字节数除以取整到纳秒的计时区间'),
+    'useful_remote_bytes': ('有效远端载荷', 'B/trial', True, '本次测量中远端实际接收的有效字节数'),
+    'source_payload_bytes': ('源端载荷', 'B/trial', True, '源端提供的有效字节数，广播只计算源数据一次'),
+    'logical_messages': ('逻辑消息数', 'messages/trial', True, '按非空通信边和正式轮数计数'),
+    'atomic_operations': ('原子操作数', 'ops/trial', True, '每轮批量乘以正式轮数'),
+    'elapsed_ns': ('记录区间时长', 'ns', False, '该用例的原生计时区间，按设备频率换算到纳秒'),
     'aggregate_bandwidth_gbps': ('双向整体带宽之和', 'GB/s', True, '两个方向分别计算整体带宽后相加'),
     'bidirectional_sum_core_bandwidth_gbps': ('双向各核带宽之和', 'GB/s', True, '两个方向的各核带宽相加，每核独立计时'),
     'diagnostic_gbps': ('双向总吞吐（按较长方向耗时）', 'GB/s', True, '双向总有效载荷除以两个方向中较长的耗时'),
@@ -61,7 +74,57 @@ def _cores(samples, hz, payloads, rounds):
         yield core
 
 
+def team_counts(task, sample):
+    """Count AIVs assigned nonempty edges separately from launched cores."""
+    ex, edges = task["execution"], task["edges"]
+    world, cores = len(edges) + 1, ex["cores"]
+    if sample["worker"] == "alltoall":
+        issuers = [set() for _ in range(world)]
+        concurrency = ex["peer_concurrency"]
+        for source in range(world):
+            for index, size in enumerate(edges):
+                if not size:
+                    break  # nonempty edges precede the zero tail
+                dest = index + (index >= source)
+                distance = (dest - source) % world
+                edge_in_group = (distance - 1) % concurrency
+                owner = source if task["operation"] == "put" else dest
+                issuers[owner].add(edge_in_group % cores)
+        scheduled = list(map(len, issuers))
+    else:
+        broadcast = sample["worker"] == "broadcast"
+        from_root = broadcast == (task["operation"] == "put")
+        count = min(cores, world - 1 if from_root else 1)
+        scheduled = [count if (pe == ex["root"]) == from_root else 0 for pe in range(world)]
+    return dict(scheduled_aivs_per_pe=scheduled)
+
+
 def measure(task, samples):
+    if "schedule" in task["execution"]:
+        return _measure_p2p(task, samples)
+    timer = samples[task["execution"].get("timer_rank", 0)]
+    timing, worker = timer["timing"], timer["worker"]
+    ex, counts = timer["execution"], timer["counts"]
+    ns = max(1, round(Fraction(timing["total_cycles"] * 10**9, timing["frequency_hz"])))
+    metrics = dict(elapsed_ns=ns)
+    if worker == "atomic":
+        operations = counts["atomic_operations"]
+        metrics.update(atomic_operations=operations, atomic_mops=operations * 1000 / ns,
+                       operation_completion_us=ns / ex["iterations"] / 1000,
+                       atomic_operation_amortized_us=ns / operations / 1000)
+        return dict(metrics=metrics)
+    if worker in TEAM_SCOPES:
+        payload = counts["useful_remote_bytes"]
+        seconds = timing["total_cycles"] / timing["frequency_hz"]
+        metrics.update(collective_epoch_us=seconds * 1e6 / ex["rounds"], collective_payload_gbps=payload / seconds / 1e9,
+                       useful_remote_bytes=payload, source_payload_bytes=counts["source_payload_bytes"],
+                       logical_messages=counts["logical_messages"], diagnostic_gbps=payload / ns)
+        _add_gibps(metrics)
+        return dict(metrics=metrics, payload_bytes=payload)
+    raise ValueError(f"unexpected worker: {worker}")
+
+
+def _measure_p2p(task, samples):
     """Compute each rate from the corresponding direction or core timer."""
     timer = samples[0]
     timing = timer["timing"]

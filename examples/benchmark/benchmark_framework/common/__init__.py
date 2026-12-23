@@ -11,6 +11,7 @@ import re
 import tempfile
 from pathlib import Path
 
+TEAM_SCOPES = {"broadcast": "root_team_window", "incast": "root_team_window", "alltoall": "team_window"}
 P2P_PATH_FIELDS = ("source_memory", "destination_memory", "layout_kind", "submit_kind", "protocol")
 UDMA_SELECTOR_FIELDS = ("udma_wqe_pipe", "udma_order", "udma_fence")
 
@@ -58,7 +59,8 @@ def is_contiguous_gm_rma(attributes):
 
 def supports_p2p_shared_jetty(config, attributes=None):
     """Find ordinary two-PE AIV UDMA P2P requests with a native Shared Jetty option."""
-    return (config["engine"] == "udma" and config["launch"]["world_size"] == 2
+    return (config["case"] == "p2p" and config["engine"] == "udma"
+            and config["launch"]["world_size"] == 2
             and config["operation"] in ("put", "get")
             and is_contiguous_gm_rma(attributes if attributes is not None else p2p_attributes(config)))
 

@@ -9,12 +9,12 @@
 
 from copy import deepcopy
 
-from ..common import DTYPE_BYTES, fingerprint, is_contiguous_gm_rma, p2p_attributes, require
-from ..common.buffer_layout import check_arena_budget, p2p_buffer_layout
-from ..common.constants import UDMA_MAX_REQUEST_BYTES, UINT32_MAX, UINT64_MAX
+from ..common import DTYPE_BYTES, TEAM_SCOPES, fingerprint, is_contiguous_gm_rma, p2p_attributes, require
+from ..common.buffer_layout import align_up, check_arena_budget, check_buffer_budget, p2p_buffer_layout
+from ..common.constants import ATOMIC_STAGING_BYTES, CACHE_LINE, UDMA_MAX_REQUEST_BYTES, UINT32_MAX, UINT64_MAX
 from ..common.p2p_qp_layout import multi_qp_core_gap, payload_size, qp_plan, qp_slice
 from ..common.project_paths import BENCHMARK_ROOT
-from .tasks import sizes
+from .tasks import sizes, team_edges
 from .build.spec import create_build_spec, resolve_build_environment
 
 
@@ -24,6 +24,8 @@ def task_count(config):
 
 def execution_layout(config):
     """Materialize only ordinary AIV P2P layout. Reuse this derivation for frozen Plan verification."""
+    if config["case"] != "p2p":
+        return None
     case = config["case_config"]
     attributes = p2p_attributes(config)
     backend, queues, cores = (attributes[key] for key in ("backend", "qp_per_peer", "cores"))
@@ -58,19 +60,38 @@ def execution_layout(config):
 
 def _geometry(config, layout):
     case, res = config["case_config"], config["resources"]
+    worker, engine = config["case"], config["engine"]
     budget = res["max_arena_bytes"]
     measure, check = config["measurement"], config["validation"]
     rounds = measure["iterations"]
     epochs = check["correctness_iterations"] if check["mode"] == "full" else 0
     limit = UINT64_MAX // max(rounds, epochs)
-    directions = 2 if case["direction"] == "bidirectional" else 1
-    check_slots = epochs > 0 and is_contiguous_gm_rma(p2p_attributes(config))
-    for point in layout["points"]:
-        size = point["size_bytes"]
-        require(size * directions <= limit, "P2P payload exceeds uint64")
-        # Special paths may need larger spans, slots and signals. Host checks the final allocation.
-        buffers = p2p_buffer_layout(config, point, check=check_slots)
-        check_arena_budget(buffers["arena_bytes"], budget, f"P2P size={size}")
+    if worker == "atomic":
+        batch = case["atomic_batch"]
+        require(rounds * batch * max(1, epochs) <= UINT64_MAX, "Atomic operation count exceeds uint64")
+        target = batch * DTYPE_BYTES[case["dtype"]]
+        check_buffer_budget(target, 0, CACHE_LINE, budget, worker)
+        return ATOMIC_STAGING_BYTES[engine]
+    if worker in TEAM_SCOPES:
+        world = config["launch"]["world_size"]
+        sources = world if worker == "alltoall" else 1
+        require(sources * (world - 1) <= 262144, "logical flow expansion exceeds planner budget")
+        for size in sizes(config):
+            require(size <= UINT32_MAX, "team --size exceeds uint32")
+            edges = team_edges(config, size)
+            require(sum(edges) * sources <= limit, "team payload or messages exceed uint64")
+            dst = size if worker == "broadcast" else (world - 1) * align_up(edges[0], CACHE_LINE)
+            src = dst if worker == "alltoall" else size
+            check_buffer_budget(dst, src, CACHE_LINE, budget, worker)
+    else:
+        directions = 2 if case["direction"] == "bidirectional" else 1
+        check_slots = epochs > 0 and is_contiguous_gm_rma(p2p_attributes(config))
+        for point in layout["points"]:
+            size = point["size_bytes"]
+            require(size * directions <= limit, "P2P payload exceeds uint64")
+            # Special paths may need larger spans, slots and signals. Host checks the final allocation.
+            buffers = p2p_buffer_layout(config, point, check=check_slots)
+            check_arena_budget(buffers["arena_bytes"], budget, f"P2P size={size}")
     return res["ub_bytes_per_owner"]
 
 
@@ -78,14 +99,15 @@ def check_resources(config, layout, devices):
     count = task_count(config)
     require(count <= 4096, f"task expansion: {count} tasks exceed the planner limit 4096")
     ub = _geometry(config, layout)
-    for device in devices:
+    # Only PE0 issues Atomic operations and needs staging space.
+    for device in devices[:1] if config["case"] == "atomic" else devices:
         caps = device["capabilities"]
         observed = caps.get("ub_bytes", {})
         if observed.get("status") == "observed":
             require(ub <= observed["value"], f"PE {device['pe']}, runtime device {device['device_id']} needs "
                     f"{ub} B of UB per owner, observed {observed['value']} B ({observed['source']})")
         cores = caps.get("vector_cores", {})
-        if layout["qp"] and config["engine"] == "sdma" and cores.get("status") == "observed":
+        if layout and layout["qp"] and config["engine"] == "sdma" and cores.get("status") == "observed":
             queues = config["engine_config"]["local_qps"]
             require(queues <= cores["value"], f"PE {device['pe']}: local_qps={queues} exceeds observed capacity")
 
@@ -97,7 +119,9 @@ def _environment_summary(environment, target):
         summary["rdma_devices"] = [
             {"name": nic["name"], "backend": nic["backend"],
              "ports": [{"port": port.get("port"), "state": port.get("state")} for port in nic.get("ports", [])]}
-            for nic in environment["rdma_devices"]]
+            for nic in environment["rdma_devices"]
+            if nic["backend"] == target["rdma_backend"]
+        ]
     return summary
 
 

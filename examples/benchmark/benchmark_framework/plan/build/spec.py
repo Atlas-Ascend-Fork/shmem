@@ -10,7 +10,7 @@ import logging
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from ...common import RDMA_BACKENDS, file_hash, fingerprint, map_visible_device_ids, require
+from ...common import RDMA_BACKENDS, TEAM_SCOPES, file_hash, fingerprint, map_visible_device_ids, require
 from ...common.p2p_qp_layout import P2P_EXECUTION_CONTRACT
 from ...common.project_paths import CONFIG_ROOT, REPOSITORY_ROOT
 
@@ -46,31 +46,38 @@ def _build_feature(config):
 
 
 def _validate_target(config, soc, rdma):
-    # A previously resolved SIMT request can also have case=p2p.
-    require(config["case"] == "p2p" and "simt_scope" not in config["case_config"],
-            "expected an AIV P2P request")
-    engine = config["engine"]
+    case, engine = config["case"], config["engine"]
+    team = case in TEAM_SCOPES
     feature = _build_feature(config)
+    require(case in ("p2p", "atomic") or team,
+            f"unsupported case={case}: no native suite worker for this request")
     require(soc in ("Ascend910B", "Ascend950"), f"environment: unknown build platform {soc}")
     if engine == "rdma" and soc == "Ascend950":
         require(rdma in RDMA_BACKENDS,
                 "environment: Ascend950 RDMA needs a unique backend; specify --rdma-backend XSCALE or HNS_1825")
     else:
         require(rdma is None, "rdma_backend is a compile option only for Ascend950 RDMA")
-    explicit = engine == "sdma" or (engine == "udma" and feature != "relay") or (engine == "rdma" and rdma)
-    api = "qp" if explicit else "default"
-    require(config["api_variant"] == api, f"api_variant: {soc} {engine} requires {api} for this path")
+    if case == "p2p":
+        explicit = engine == "sdma" or (engine == "udma" and feature != "relay") or (engine == "rdma" and rdma)
+        api = "qp" if explicit else "default"
+        require(config["api_variant"] == api, f"api_variant: {soc} {engine} requires {api} for this path")
     if feature == "relay":
         require(soc == "Ascend950", "algorithm=relay requires Ascend950 UDMA")
         return
+    if case == "atomic":
+        require(soc == "Ascend950", "engine: Atomic requires Ascend950")
+        require(engine != "rdma" or rdma == "XSCALE", "Atomic RDMA requires XSCALE")
+        return
     require(engine != "udma" or soc == "Ascend950", "engine: direct UDMA requires Ascend950")
-    require(not (engine == "sdma" and config["operation"] == "put" and soc == "Ascend950"),
-            "operation: SDMA Put requires Ascend910B")
+    if engine == "sdma" and (team or config["operation"] == "put"):
+        require(soc == "Ascend910B", f"operation: SDMA {config['operation'].capitalize()} requires Ascend910B")
     if engine == "rdma":
         queues = config["engine_config"]["qps_per_peer"]
         if soc == "Ascend910B":
             require(config["api_variant"] == "default" and queues == 1,
                     "api_variant: IN_DIE requires default and one QP")
+        elif team:
+            require(config["api_variant"] == "qp", f"api_variant: {rdma} team requires explicit QP")
         if config["engine_config"]["mode"] == "aggregate":
             require(rdma != "HNS_1825", "engine_config.mode: HNS_1825 has no aggregate API")
             require(rdma != "XSCALE" or config["api_variant"] == "qp",
@@ -161,8 +168,9 @@ def create_build_spec(config, target, environment, build_dir, *, project_root=RE
                     rdma=target["rdma_backend"], feature=feature,
                     source=source_digest(project_root), cann_home=home,
                     cann_version=cann.get("version"),
-                    compiler=file_hash(compiler) if compiler and compiler.is_file() else None,
-                    p2p_execution_contract=P2P_EXECUTION_CONTRACT)
+                    compiler=file_hash(compiler) if compiler and compiler.is_file() else None)
+    if worker == "p2p":
+        identity["p2p_execution_contract"] = P2P_EXECUTION_CONTRACT
     directory = build_dir / worker / engine / fingerprint(identity)
     return dict(identity, cwd=str(project_root), binaries={engine: str(directory / "bin" / BUILD_TARGET)})
 

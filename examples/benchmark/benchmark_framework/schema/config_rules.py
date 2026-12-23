@@ -31,8 +31,8 @@ def validate_engine_config(raw):
         require(params.get("qp_mapping") == "rank_qp",
                 "engine_config.qp_mapping: the shared-jetty configuration policy requires rank_qp")
     if engine == "udma":
-        attributes = p2p_attributes(raw)
-        has_udma_selector = is_contiguous_gm_rma(attributes)
+        attributes = p2p_attributes(raw) if raw["case"] == "p2p" else None
+        has_udma_selector = attributes is not None and is_contiguous_gm_rma(attributes)
         if has_udma_selector and attributes["submit_kind"] == "aggregate":
             require(params["udma_wqe_pipe"] == "mte3",
                     "engine_config.udma_wqe_pipe: aggregate requires mte3")

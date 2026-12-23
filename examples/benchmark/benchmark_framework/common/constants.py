@@ -13,9 +13,10 @@ GIB = 1 << 30
 UINT32_MAX = (1 << 32) - 1
 UINT64_MAX = (1 << 64) - 1
 
-# Mirrors ACLSHMEM_MAX_AIV_PER_NPU and ACLSHMEM_MAX_LOCAL_SIZE
+# Mirrors ACLSHMEM_MAX_AIV_PER_NPU, ACLSHMEM_MAX_PES and ACLSHMEM_MAX_LOCAL_SIZE
 # in include/host_device/shmem_common_types.h. AIV count is a software ceiling.
 MAX_AIV_PER_NPU = 72
+MAX_INSTANCE_PES = 16384
 MAX_LOCAL_SIZE = 40 * GIB
 # ACLSHMEM_MAX_QP_NUM in include/host/shmem_host_def.h, per peer for UDMA/RDMA.
 MAX_QP_PER_PEER = 56
@@ -34,6 +35,7 @@ UDMA_MIN_STAGING_BYTES = 128  # ACLSHMEM_UDMA_MTE_STAGING_UB_SIZE
 RDMA_MIN_STAGING_BYTES = 128  # ACLSHMEM_RDMA_MTE_STAGING_UB_SIZE
 STAGING_BYTES = {"mte": MTE_MIN_STAGING_BYTES, "sdma": SDMA_MIN_STAGING_BYTES,
                  "udma": UDMA_MIN_STAGING_BYTES, "rdma": RDMA_MIN_STAGING_BYTES}
+ATOMIC_STAGING_BYTES = {"mte": 0, "rdma": RDMA_MIN_STAGING_BYTES, "udma": 0}
 
 # DataCopyExtParams blockCount and byte blockLen (CANN 9.1 beta2 reference).
 MTE_MAX_BLOCK_COUNT = 4095

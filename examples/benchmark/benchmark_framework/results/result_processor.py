@@ -18,7 +18,7 @@ from ..launch.runtime_environment import build_runtime_environment
 from ..plan.artifact.contract import load_plan, ready_hash, verify_plan
 from ..plan.tasks import tasks
 from ..plan.task_planner import task_count
-from .metric_registry import measure, p2p_counts
+from .metric_registry import measure, p2p_counts, team_counts
 from .result_parser import ValidationFailure
 from .result_validator import collect, read_logs
 
@@ -114,8 +114,9 @@ def analyze(artifact, launch, *, base=None, logs=None):
             fact["id"] = task["id"]
             if samples:
                 fact["ranks"] = samples
-                fact.update(slot_capacity=samples[0]["slot_capacity"],
-                            checked_window_rounds=samples[0]["checked_window_rounds"])
+                if "schedule" in task["execution"]:
+                    fact.update(slot_capacity=samples[0]["slot_capacity"],
+                                checked_window_rounds=samples[0]["checked_window_rounds"])
             checks[point] = fact
             continue
         check = checks.get(point)
@@ -124,7 +125,9 @@ def analyze(artifact, launch, *, base=None, logs=None):
             samples = None
         if samples:
             fact.update(measure(task, samples))
-            if point not in counts:
+            if "edges" in task and point not in counts:
+                counts[point] = team_counts(task, samples[0])
+            elif "schedule" in task["execution"] and point not in counts:
                 counts[point] = p2p_counts(task)
                 if check:
                     check["covers_measured_window"] = min(

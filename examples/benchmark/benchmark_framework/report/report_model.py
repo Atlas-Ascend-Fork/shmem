@@ -10,8 +10,9 @@ from collections import defaultdict
 from itertools import islice
 from pathlib import Path
 
-from ..common import fingerprint, read_json, require, require_format
+from ..common import TEAM_SCOPES, fingerprint, read_json, require, require_format
 from ..common.p2p_qp_layout import is_identity_mapping
+from ..plan.tasks import sizes
 from ..results.metric_registry import catalog
 from ..results.statistics import describe
 from ..results.result_processor import read_results
@@ -28,17 +29,53 @@ def _chart_key(conditions, axis):
         engine = {k: v for k, v in engine.items() if k not in omit}
         if axis == "cores":
             res = {k: v for k, v in res.items() if k != "cores"}
-    elif axis == "size_bytes":
-        case = {k: v for k, v in case.items() if k != "sizes_bytes"}
+    elif axis == "pe_count" and config["case"] in TEAM_SCOPES:
+        # Team uses the complete WORLD. Match shared rank placements separately.
+        launch = {k: v for k, v in config["launch"].items() if k not in ("world_size", "rank_map")}
+        config = dict(config, launch=launch)
+        case = {k: v for k, v in case.items() if k != "participants_list"}
+        # Probe descriptions include the physical device ID, even on identical cards.
+        profiles = {fingerprint({name: (item.get("value"), item["status"]) for name, item in caps.items()})
+                    for _, caps in conditions["devices"]}
+        conditions = dict(conditions, devices=sorted(profiles))
+    elif axis != "pe_count":
+        key = "sizes_bytes" if axis == "size_bytes" else axis
+        case = {k: v for k, v in case.items() if k != key}
     c = dict(config, case_config=case, engine_config=engine, resources=res)
     return fingerprint(dict(conditions, config=c))
+
+
+def _team_pe_series(summaries, runs):
+    """Connect runs only when adding PEs preserves the existing PE-to-device mapping."""
+    layouts = {}
+    for run in runs:
+        if run["has_coverage"] and run["plan"]["plan"]["config"]["case"] in TEAM_SCOPES:
+            plan = run["plan"]["plan"]
+            devices = {d["pe"]: (d["inventory_device_id"], d["capabilities"]) for d in plan["target"]["devices"]}
+            layouts[run["run_id"]] = [
+                (r, devices[r["pe"]])
+                for r in sorted(plan["config"]["launch"]["rank_map"], key=lambda r: r["pe"])
+            ]
+    groups = defaultdict(list)
+    for point in sorted(summaries, key=lambda s: -s["dimensions"]["pe_count"]):
+        if point["case"] not in TEAM_SCOPES:
+            continue
+        layout = layouts[point["run_id"]]
+        key = point["chart_keys"]["pe_count"]
+        for larger, series in groups[key]:
+            if larger[:len(layout)] == layout:
+                break
+        else:
+            series = fingerprint([key, layout])
+            groups[key].append((layout, series))
+        point["chart_keys"]["pe_count"] = series
 
 
 def _core_durations(rows):
     """Group full-trial durations by direction and core. Never pool different cores."""
     samples = defaultdict(list)
     for row in rows:
-        for rates in row["directions"]:
+        for rates in row.get("directions", ()):
             for core in rates.get("cores", ()):
                 samples[rates["direction_id"], core["core_id"]].append(core["duration_us"])
     return [dict(direction_id=direction, core_id=core, **describe(values))
@@ -49,15 +86,21 @@ def _summary(artifact, run_id, index, rows):
     plan = artifact["plan"]
     c, env, target = plan["config"], plan["environment"], plan["target"]
     case, engine, res = c["case_config"], c["engine_config"], c["resources"]
-    requested = case["sizes_bytes"][index]
+    requested = sizes(c)[index]
     size = rows[0]["size_bytes"]
     config = {k: v for k, v in c.items() if k != "case_id"}
     config["launch"] = dict(c["launch"], rank_map=sorted(c["launch"]["rank_map"], key=lambda r: r["pe"]))
     config["measurement"] = {k: v for k, v in c["measurement"].items() if k != "repetitions"}
-    config["case_config"] = dict(case, sizes_bytes=[requested])
-    timer = rows[0]["ranks"][0]
+    if "sizes_bytes" in case:
+        config["case_config"] = dict(case, sizes_bytes=[requested])
+    timer = rows[0]["ranks"][case.get("root", 0)]
     timing, ex = timer["timing"], timer["execution"]
-    completion = ex["completion_effective"]
+    if c["case"] in TEAM_SCOPES:
+        completion = "team_synchronized"
+    elif c["case"] == "atomic":
+        completion = ex["completion_policy"]
+    else:
+        completion = ex["completion_effective"]
     build = plan["build"]
     software = env["software"]
     conditions = dict(config=config, hostname=env["host"].get("hostname"), soc=target["soc_type"], rdma=target["rdma_backend"],
@@ -69,10 +112,17 @@ def _summary(artifact, run_id, index, rows):
                       timing={k: timing[k] for k in ("source", "scope", "sample_scope", "frequency_hz", "frequency_source")})
     dimensions = dict(size_bytes=size, cores=res["cores"], pe_count=c["launch"]["world_size"],
                       qps=engine.get("qps_per_peer", engine.get("local_qps")))
+    if "atomic_batch" in case:
+        dimensions["atomic_batch"] = case["atomic_batch"]
     stats = {k: describe([r["metrics"][k] for r in rows]) for k in rows[0]["metrics"]}
+    # Team archives use the same key for a different rate. Keep it out of the two-direction P2P series.
+    if timer["worker"] in TEAM_SCOPES and "diagnostic_gbps" in stats:
+        stats["payload_rate_gbps"] = stats.pop("diagnostic_gbps")
+        stats["payload_rate_gibps"] = stats.pop("diagnostic_gibps")
     keys = {k: _chart_key(conditions, k) for k in dimensions}
-    return dict(run_id=run_id, point_id=index, case=c["case"], case_id=c["case_id"], operation=c["operation"],
-                engine=c["engine"], algorithm=case.get("algorithm", "direct"), size_bytes=size,
+    return dict(run_id=run_id, point_id=index, case=c["case"], case_id=c["case_id"],
+                operation=case.get("atomic_operation", c["operation"]), engine=c["engine"],
+                algorithm=case.get("algorithm", "direct"), size_bytes=size,
                 requested_size_bytes=requested, size_scope=ex.get("size_scope", case.get("size_scope")), completion=completion,
                 timing_scope=timing["scope"], sample_scope=timing["sample_scope"], sample_unit="batch_mean",
                 samples=len(rows), metric_statistics=stats, core_duration_us=_core_durations(rows),
@@ -85,6 +135,9 @@ def _open(path, produced):
     if path.is_dir() and (path/"manifest.json").is_file():
         manifest = read_json(path/"manifest.json")
         require_format(manifest, "run")
+        # The inline report is the last output before run_cli publishes the completed manifest.
+        if produced is not None and manifest["state"] == "rendering":
+            manifest["state"] = "completed"
         path = path/"results"
         if (manifest["state"] in ("failed", "interrupted")
                 and (not path.exists() or path.is_dir() and not any(path.iterdir()))):
@@ -149,13 +202,13 @@ def load_model(paths, *, produced=None):
                          log_preview=dict(total=len(run["logs"]), shown=len(logs), omitted=len(run["logs"]) - len(logs)),
                          logs=logs, checks=data["checks"], counts=data["counts"], has_coverage=True))
         groups = defaultdict(list)
-        requested = config["case_config"]["sizes_bytes"]
+        requested = sizes(config)
         for original in data["records"]:
             row = dict(original)
             index = row["point_id"]
             ok = row["status"] == "pass"
             row.update(run_id=run_id, case_id=config["case_id"], case=config["case"],
-                       size_bytes=plan["layout"]["points"][index]["size_bytes"],
+                       size_bytes=plan["layout"]["points"][index]["size_bytes"] if plan["layout"] else requested[index],
                        capability="supported" if ok else "unknown", correctness="unknown")
             if ok:
                 row["correctness"] = "passed" if index in data["checks"] else "not_requested"
@@ -168,6 +221,7 @@ def load_model(paths, *, produced=None):
             passed = [r for r in rows if r["status"] == "pass"]
             if passed:
                 summaries.append(_summary(run["artifact"], run_id, index, passed))
+    _team_pe_series(summaries, runs)
     return dict(runs=runs, records=records, coverage=coverage, summaries=summaries, metric_catalog=catalog(summaries),
                 coverage_scope="计划清单" if all(r["has_coverage"] for r in runs) else "部分运行没有完整计划",
                 notes=["性能数据仅供分析参考。实际库版本、计时分辨率和通信路径尚未完整采集。",

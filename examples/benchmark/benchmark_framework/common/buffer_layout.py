@@ -23,6 +23,12 @@ def check_arena_budget(arena, budget, where):
             f"{where}: arena {arena} B needs an aligned SHMEM heap of {heap} B, limit {MAX_LOCAL_SIZE} B")
 
 
+def check_buffer_budget(dst, src, results, budget, where):
+    src_off = align_up(dst, CACHE_LINE)
+    arena = align_up(src_off + src, CACHE_LINE) + results
+    check_arena_budget(arena, budget, where)
+
+
 def p2p_buffer_layout(config, point, *, check):
     """Symmetric span for ordinary P2P, a budget floor for Host-specific paths."""
     cores = config["resources"]["cores"]

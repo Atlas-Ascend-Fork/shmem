@@ -11,7 +11,7 @@ from copy import deepcopy
 
 from jsonschema import Draft7Validator, validators
 
-from .cases import validate_p2p
+from .cases import CASES
 from ..common import BenchmarkError, fingerprint, read_json, require, require_format
 from ..common.p2p_qp_layout import normalize_qp_mapping, uses_qp_layout
 from .config_rules import validate_engine_config, validate_launch_config
@@ -24,8 +24,13 @@ StrictValidator = validators.extend(Draft7Validator, type_checker=
 
 
 def _block_schema(config, name):
-    definition = ("case_" + config["case"] if name == "case_config" else
-                  "engine_" + config["engine"] if name == "engine_config" else name)
+    definition = name
+    if name == "case_config":
+        definition = "case_" + config["case"]
+    elif name == "engine_config":
+        definition = "engine_" + config["engine"]
+    elif name == "measurement" and config["case"] != "p2p":
+        definition = "measurement_atomic" if config["case"] == "atomic" else "measurement_team"
     return CONFIG_SCHEMA["definitions"][definition]
 
 
@@ -50,11 +55,11 @@ def resolve(raw):
     case = config["case_config"]
     if uses_qp_layout(config):
         normalize_qp_mapping(config)
-    else:
+    elif config["case"] == "p2p":
         require(case["size_scope"] != "per_qp", "case_config.size_scope=per_qp: requires ordinary explicit QP P2P")
 
     validate_launch_config(config)
-    validate_p2p(config)
+    CASES[config["case"]](config)
     validate_engine_config(config)
     case.pop("chunk_bytes", None)
     return {"format": "resolved", "config": config}

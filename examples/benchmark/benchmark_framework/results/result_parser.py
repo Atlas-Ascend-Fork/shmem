@@ -20,8 +20,7 @@ def integer(value, minimum=0):
 def _timing(timing):
     require(isinstance(timing, dict) and all(isinstance(timing.get(k), str) and timing[k]
             for k in ('source', 'frequency_source', 'scope', 'sample_scope')), 'invalid native timer identity')
-    hz = timing.get('frequency_hz')
-    require(type(hz) in (int, float) and hz > 0 and integer(timing.get('total_cycles'), 1),
+    require(integer(timing.get('frequency_hz'), 1) and integer(timing.get('total_cycles'), 1),
             'invalid frequency or elapsed cycles')
     directions = timing.get('directions')
     require(isinstance(directions, list) and all(isinstance(d, dict) and
@@ -76,7 +75,7 @@ def parse_log(text):
                 values = [v for k, v in counts.items() if k not in ('scope', 'source', 'interval')]
                 require(all(v is None or integer(v) for v in values), 'invalid native count')
                 if any(v is not None for v in values) or 'scope' in counts or 'source' in counts:
-                    require(counts.get('scope') in ('issuer', 'per_pe') and
+                    require(counts.get('scope') in ('issuer', 'per_pe', 'team') and
                             isinstance(counts.get('source'), str) and counts['source'] and
                             counts.get('interval') == row['phase'], 'invalid count scope, interval or source')
         records.append((tag, row))
@@ -89,3 +88,9 @@ def expect_fields(row, **fields):
         value = row.get(key)
         require(key in row and type(value) is type(expected) and value == expected,
                 f'result: native {key} differs from request/evidence')
+
+
+def expect_counts(counts, **expected):
+    expect_fields(counts, **expected)
+    require(all(v is None for k, v in counts.items() if k not in expected),
+            'result: native worker does not account for the additional counter')

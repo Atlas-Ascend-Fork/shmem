@@ -23,8 +23,10 @@ def verify_plan(artifact):
     require(artifact["plan_hash"] == fingerprint(plan), "plan_hash mismatch")
     config, target, env, build = (plan[k] for k in ("config", "target", "environment", "build"))
     require(set(plan) == {"config", "layout", "environment", "build", "target"}, "unexpected Plan fields")
-    require(build.get("p2p_execution_contract") == P2P_EXECUTION_CONTRACT,
-            "incompatible P2P launch contract; re-plan and rebuild from the original configuration")
+    worker, engine = config["case"], config["engine"]
+    if worker == "p2p":
+        require(build.get("p2p_execution_contract") == P2P_EXECUTION_CONTRACT,
+                "incompatible P2P launch contract; re-plan and rebuild from the original configuration")
     resolved = resolve(config)
     require(fingerprint(resolved["config"]) == fingerprint(config)
             and fingerprint(execution_layout(config)) == fingerprint(plan["layout"]),
@@ -33,7 +35,6 @@ def verify_plan(artifact):
     cann = env["software"].get("cann", {})
     _validate_target(config, target["soc_type"], target["rdma_backend"])
     binary = binary_path(build)
-    worker, engine = config["case"], config["engine"]
     suffix = (worker, engine, fingerprint(build_identity(build)), "bin", BUILD_TARGET)
     require(binary.is_absolute() and binary.parts[-5:] == suffix and set(build["binaries"]) == {engine}
             and build["case"] == worker and build["backend"] == engine

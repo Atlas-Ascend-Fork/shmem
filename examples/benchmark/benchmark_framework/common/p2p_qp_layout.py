@@ -18,8 +18,9 @@ P2P_EXECUTION_CONTRACT = "qp-map-v3+host-workspace-v1"
 
 
 def uses_qp_layout(config):
-    return (config["api_variant"] == "qp" and config["engine"] in ("sdma", "udma", "rdma") and
-            config["operation"] in ("put", "get") and config["launch"]["world_size"] == 2 and
+    return (config["case"] == "p2p" and config["api_variant"] == "qp" and
+            config["engine"] in ("sdma", "udma", "rdma") and config["operation"] in ("put", "get") and
+            config["launch"]["world_size"] == 2 and
             is_contiguous_gm_rma(p2p_attributes(config)))
 
 

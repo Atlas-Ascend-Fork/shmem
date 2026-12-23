@@ -44,11 +44,29 @@ def _p2p(config, task):
     return args
 
 
+def _options(worker, config, task):
+    if worker == "p2p":
+        return _p2p(config, task)
+    case, ex = config["case_config"], task["execution"]
+    if worker == "atomic":
+        return dict(atomic_operation=task["operation"], datatype=case["dtype"], atomic_batch=ex["batch"],
+                    atomic_mode=ex["mode"], iterations=ex["iterations"], repetitions=ex["repetitions"],
+                    warmup=ex["warmup"], correctness_epochs=ex["correctness_epochs"])
+    args = dict(operation=task["operation"], datatype=case["dtype"], size=task["size"], ub_size=ex["ub_size_bytes"],
+                cores=ex["cores"], qp_per_peer=ex["qp_count"] or 1, rounds=ex["rounds"], warmup=ex["warmup_rounds"],
+                correctness_epochs=ex["correctness_epochs"], validate=config["validation"]["mode"])
+    if worker == "alltoall":
+        args.update(size_scope=ex["size_scope"], algorithm=ex["algorithm"], peer_concurrency=ex["peer_concurrency"])
+    else:
+        args["root"] = ex["root"]
+    return args
+
+
 def commands(plan, task, endpoint):
     build, config = plan["build"], plan["config"]
     engine, worker = build["backend"], build["case"]
     args = ["--case", worker, "--pes", str(config["launch"]["world_size"]), "--ipport", endpoint, "--backend", engine]
-    for name, value in _p2p(config, task).items():
+    for name, value in _options(worker, config, task).items():
         args.extend(["--" + name.replace("_", "-"), " ".join(map(str, value)) if isinstance(value, list) else str(value)])
     return [[build["binaries"][engine], "--pe-id", str(d["pe"]), "--fnpu", str(d["device_id"]),
              "--vector-capacity", "runtime", *args] for d in plan["target"]["devices"]]

@@ -13,10 +13,11 @@ import json
 from pathlib import Path
 import re
 
-from ..common import BenchmarkError, fingerprint, require
+from ..common import BenchmarkError, TEAM_SCOPES, fingerprint, require
 from ..common.buffer_layout import check_arena_budget
 from ..common.constants import CACHE_LINE, P2P_SIGNAL_BASE
-from .result_parser import ValidationFailure, expect_fields, integer, parse_log
+from .worker_evidence import atomic
+from .result_parser import ValidationFailure, expect_counts, expect_fields, integer, parse_log
 
 
 # This table is also compiled into the native writer via measurement.h.
@@ -126,13 +127,42 @@ def _p2p(plan, task, row, messages):
 def validate_direction_samples(timing, count, cores=None):
     directions = timing['directions']
     require([d['direction_id'] for d in directions] == list(range(count)), 'wrong native direction samples')
-    expect_fields(timing, total_cycles=max(d['total_cycles'] for d in directions))
+    if count:
+        expect_fields(timing, total_cycles=max(d['total_cycles'] for d in directions))
     if cores is not None:
         for direction in directions:
             samples = direction.get('core_samples')
             require(isinstance(samples, list) and [s['core_id'] for s in samples] == list(range(cores)),
                     'missing or misordered P2P core samples')
             expect_fields(direction, total_cycles=max(s['cycles'] for s in samples))
+
+
+def _team(plan, task, row):
+    case, rank, edges = row["worker"], row["rank"], task["edges"]
+    ex = task["execution"]
+    if row["engine"] == "rdma":
+        expect_fields(row["execution"], rdma_backend=plan["target"]["rdma_backend"] or "IN_DIE")
+    # All-to-All sources below this rank skip themselves before the destination.
+    peers, size = len(edges), task["size"]
+    if case == "alltoall":
+        left = edges[rank - 1] if rank else 0
+        right = edges[rank] if rank < peers else 0
+        messages = rank * bool(left) + (peers - rank) * bool(right)
+        received = rank * left + (peers - rank) * right
+    else:
+        messages = int(rank != ex["root"]) if case == "broadcast" else peers * int(rank == ex["root"])
+        received = messages * size
+    checked = plan["config"]["validation"]["mode"] == "full"
+    expect_fields(row["validation"], status="pass" if checked else "not_requested",
+                  checked_messages=messages if checked else 0, checked_bytes=received if checked else 0, failures=0)
+    if row["timing"] is None:
+        require(row["counts"] is None, "unexpected repeated team counters")
+    else:
+        groups = ex["rounds"] * (peers + 1 if case == "alltoall" else 1)
+        payload = sum(edges) * groups
+        expect_counts(row["counts"], scope="team", source="native_software_accounting", interval="measurement",
+                      useful_remote_bytes=payload, source_payload_bytes=size * groups if case == "broadcast" else payload,
+                      logical_messages=sum(map(bool, edges)) * groups)
 
 
 def _identity(plan, task, row, rank, epoch):
@@ -151,22 +181,34 @@ def _identity(plan, task, row, rank, epoch):
             expect_fields(execution, **{key: expected})
     require(("qp_plan" in execution) == ("qp_plan" in fields), "unexpected QP mapping")
     timing = row["timing"]
-    timed = rank == 0 and epoch is None
+    timed = rank == fields.get("timer_rank", 0) and epoch is None
     require((timing is not None) == timed, "wrong timing publisher or missing timer")
     if timed:
-        expect_fields(timing, scope="max_core_duration", sample_scope="active_direction_spans",
+        directions = 0
+        if worker in TEAM_SCOPES:
+            scope, sample = TEAM_SCOPES[worker], "single_timing_rank"
+        elif worker == "atomic":
+            scope, sample = "device_protocol", "atomic_issuer_interval"
+        else:
+            scope, sample = "max_core_duration", "active_direction_spans"
+            directions = 2 if task["operation"].startswith("bi_") else 1
+        expect_fields(timing, scope=scope, sample_scope=sample,
                       source="AscendC::GetSystemCycle", frequency_source="native_soc_cycles_per_microsecond",
                       frequency_hz=_soc_timer_rates()[plan["target"]["soc_type"]])
-        directions = 2 if task["operation"].startswith("bi_") else 1
         validate_direction_samples(timing, directions, fields["cores"] if "qp_plan" in fields else None)
         for direction in timing["directions"]:
             if "frequency_hz" in direction:
                 expect_fields(direction, frequency_hz=timing["frequency_hz"])
-    messages = int(case["direction"] == "bidirectional" or rank == case["pairs"][0][1])
-    if epoch is not None:
-        expect_fields(row["validation"], status="pass" if messages else "not_applicable",
-                      checked_messages=messages, checked_bytes=messages * task["size"], failures=0)
-    _p2p(plan, task, row, messages)
+    if worker == "atomic":
+        atomic(row)
+    elif worker in TEAM_SCOPES:
+        _team(plan, task, row)
+    else:
+        messages = int(case["direction"] == "bidirectional" or rank == case["pairs"][0][1])
+        if epoch is not None:
+            expect_fields(row["validation"], status="pass" if messages else "not_applicable",
+                          checked_messages=messages, checked_bytes=messages * task["size"], failures=0)
+        _p2p(plan, task, row, messages)
 
 
 def _checked_layout(config, task, schedule):
@@ -217,7 +259,7 @@ def collect(plan, task, job, logs):
             totals = Counter()
             for index, (_, row) in enumerate(records):
                 _identity(plan, task, row, rank, index if check else None)
-                if "arena_bytes" not in task["execution"]["schedule"]:
+                if row["worker"] == "p2p" and "arena_bytes" not in task["execution"]["schedule"]:
                     schedule = row["execution"]["schedule"]
                     if layout is None:
                         layout = _checked_layout(plan["config"], task, schedule)
@@ -230,10 +272,12 @@ def collect(plan, task, job, logs):
                 else:
                     result.append(row)
             if check:
-                observed = row["execution"]["schedule"]
-                result.append(dict(rank=rank, checked_epochs=expected, **totals,
-                                   slot_capacity=observed["slot_capacity"],
-                                   checked_window_rounds=observed["window_rounds"]))
+                summary = dict(rank=rank, checked_epochs=expected, **totals)
+                if "schedule" in task["execution"]:
+                    observed = row["execution"]["schedule"]
+                    summary.update(slot_capacity=observed["slot_capacity"],
+                                   checked_window_rounds=observed["window_rounds"])
+                result.append(summary)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             errors.append(f"rank {rank}: {exc}")
     if errors:

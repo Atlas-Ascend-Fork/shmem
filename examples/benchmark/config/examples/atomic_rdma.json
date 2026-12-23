@@ -1,0 +1,49 @@
+{
+  "schema_version": "p2p-v1",
+  "case_id": "atomic_rdma",
+  "case": "atomic",
+  "engine": "rdma",
+  "operation": "atomic",
+  "api_variant": "default",
+  "launch": {
+    "launcher": "local",
+    "world_size": 2,
+    "rank_map": [
+      {
+        "pe": 0,
+        "host": "localhost",
+        "local_rank": 0,
+        "device_id": 0
+      },
+      {
+        "pe": 1,
+        "host": "localhost",
+        "local_rank": 1,
+        "device_id": 1
+      }
+    ]
+  },
+  "case_config": {
+    "participants_list": [
+      0,
+      1
+    ],
+    "atomic_operation": "add",
+    "atomic_batch": 1,
+    "dtype": "uint32"
+  },
+  "resources": {},
+  "engine_config": {
+    "qps_per_peer": 1,
+    "qp_mapping": "fixed_owner"
+  },
+  "measurement": {
+    "iterations": 100,
+    "warmup": 2,
+    "repetitions": 1
+  },
+  "validation": {
+    "mode": "full",
+    "correctness_iterations": 17
+  }
+}

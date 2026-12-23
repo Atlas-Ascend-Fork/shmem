@@ -1,0 +1,55 @@
+{
+  "schema_version": "p2p-v1",
+  "case_id": "broadcast_mte",
+  "case": "broadcast",
+  "engine": "mte",
+  "operation": "put",
+  "api_variant": "default",
+  "launch": {
+    "launcher": "local",
+    "world_size": 2,
+    "rank_map": [
+      {
+        "pe": 0,
+        "host": "localhost",
+        "local_rank": 0,
+        "device_id": 0
+      },
+      {
+        "pe": 1,
+        "host": "localhost",
+        "local_rank": 1,
+        "device_id": 1
+      }
+    ]
+  },
+  "case_config": {
+    "participants_list": [
+      0,
+      1
+    ],
+    "root": 0,
+    "algorithm": "flat_push",
+    "sizes_bytes": [
+      4096,
+      5000
+    ],
+    "dtype": "uint8"
+  },
+  "resources": {
+    "cores": 1,
+    "ub_bytes_per_owner": 4096
+  },
+  "engine_config": {},
+  "measurement": {
+    "completion": "team_synchronized",
+    "timing_scope": "device_protocol",
+    "warmup": 2,
+    "iterations": 17,
+    "repetitions": 1
+  },
+  "validation": {
+    "mode": "full",
+    "correctness_iterations": 3
+  }
+}
