@@ -11,6 +11,8 @@
 - **辅助用途**：本工具主要用于辅助用户查看和了解组网拓扑、EID地址等信息，便于开发和调试
 - **非必需操作**：正常使用SHMEM时，用户不需要手动运行此工具
 
+同一作业中，如果部分 PE 使用自动生成的 rootinfo，其他 PE 使用回退文件，同一个 layer-0 UDMA 路由域在两种来源中须使用相同的 `net_instance_id`。标识不同时，两端不会通过该域建立直连。
+
 ## 背景知识
 
 ### 简介
@@ -175,7 +177,7 @@ ls -l build/bin/root_info_generate
 完整编译安装后生成安装包：
 
 ```bash
-install/aarch64/SHMEM_1.0.0_linux-aarch64.run
+install/{arch}/SHMEM_{version}_linux-{arch}.run
 ```
 
 ## 使用方法

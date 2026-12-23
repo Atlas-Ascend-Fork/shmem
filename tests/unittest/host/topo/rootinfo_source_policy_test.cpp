@@ -257,8 +257,11 @@ TEST_F(RootInfoSourcePolicyTest, CardUeQueryFailureReportsOnlyTerminalError)
     }
 }
 
-TEST_F(RootInfoSourcePolicyTest, OptionalFileComparesOnlyCurrentDeviceLayerZero)
+TEST_F(RootInfoSourcePolicyTest, OptionalFileNeverOverridesGeneration)
 {
+    // The fallback file is consulted only when generation fails. Even a file
+    // carrying extra layers or foreign-device instances must not influence a
+    // working generation result.
     for (const auto* type : {"TOPO_FILE_DESC", "CLOS"}) {
         const auto generator = +[](uint32_t phyId, int, nlohmann::json& out) {
             out = PolicyJson("same-domain", 7);
@@ -284,9 +287,13 @@ TEST_F(RootInfoSourcePolicyTest, OptionalFileComparesOnlyCurrentDeviceLayerZero)
             other["device_id"] = 2;
             file["rank_list"].insert(file["rank_list"].begin(), other);
             std::ofstream(path_) << file;
+            topology_log_capture_t logs;
             RootInfo out{};
             ASSERT_TRUE(TopoReader::ParseRootInfo(phyId, out, generator, path_));
-            EXPECT_EQ(out.localId, std::string(instance) == "same-domain" ? 7U : 3U);
+            EXPECT_EQ(out.localId, 7U);
+            EXPECT_EQ(out.levels[0]->netInstanceId, "same-domain");
+            EXPECT_EQ(logs.Count(aclshmem_log::WARN_LEVEL), 0U);
+            EXPECT_EQ(logs.Count(aclshmem_log::ERROR_LEVEL), 0U);
         }
     }
 }
@@ -516,34 +523,6 @@ TEST_F(RootInfoSourcePolicyTest, FileAndGeneratedSourcesYieldIdenticalParsedRoot
     EXPECT_FALSE(HasMeshRoute(parsed_mutated, peer));
 }
 
-TEST_F(RootInfoSourcePolicyTest, MixedSourcesTwoPesRetainMeshRoute)
-{
-    // Independent provisioned file: both PEs share the operator's machine identity.
-    const auto fileJson = nlohmann::json::parse(R"json({
-      "topo_file_path":"/driver-root/driver/topo/950/atlas_650E.json",
-      "rank_list":[
-        {"device_id":0,"local_id":0,"level_list":[{"net_layer":0,"net_type":"TOPO_FILE_DESC",
-          "net_instance_id":"file-machine","rank_addr_list":[{"addr_type":"EID","addr":"01",
-          "plane_id":"plane_0","ports":["0/8"]}]}]},
-        {"device_id":1,"local_id":1,"level_list":[{"net_layer":0,"net_type":"TOPO_FILE_DESC",
-          "net_instance_id":"file-machine","rank_addr_list":[{"addr_type":"EID","addr":"02",
-          "plane_id":"plane_0","ports":["1/8"]}]}]}
-      ]})json");
-    {
-        std::ofstream file(path_, std::ios::trunc);
-        file << fileJson;
-        ASSERT_TRUE(file.good());
-    }
-    RootInfo local{};
-    RootInfo peer{};
-    ASSERT_TRUE(TopoReader::ParseRootInfo(0, local, PolicyGenerated, path_));
-    ASSERT_TRUE(TopoReader::ParseRootInfo(1, peer, Failed, path_));
-    EXPECT_EQ(local.localId, 0U);
-    EXPECT_EQ(peer.localId, 1U);
-    EXPECT_TRUE(HasMeshRoute(local, peer));
-    EXPECT_TRUE(HasMeshRoute(peer, local));
-}
-
 TEST_F(RootInfoSourcePolicyTest, UnusableGeneratedRdmaAddressAlwaysTriesFile)
 {
     // A wrong-family result need not contain a UBOE plane.
@@ -590,6 +569,18 @@ TEST_F(RootInfoSourcePolicyTest, UnusableGeneratedRdmaAddressAlwaysTriesFile)
     EXPECT_EQ(logs.Count(aclshmem_log::ERROR_LEVEL), 1U);
 }
 
+TEST_F(RootInfoSourcePolicyTest, MixedSourcesDivergedInstanceKeepsGenerated)
+{
+    WritePolicyFile("sp_1_srv_1");
+    topology_log_capture_t logs;
+    RootInfo out{};
+    ASSERT_TRUE(TopoReader::ParseRootInfo(0, out, PolicyGenerated, path_));
+    EXPECT_EQ(out.localId, 7U);
+    EXPECT_EQ(out.levels[0]->netInstanceId, "os_x");
+    EXPECT_EQ(logs.Count(aclshmem_log::WARN_LEVEL), 0U);
+    EXPECT_EQ(logs.Count(aclshmem_log::ERROR_LEVEL), 0U);
+}
+
 TEST_F(RootInfoSourcePolicyTest, MixedSourcesSameInstanceKeepsGenerated)
 {
     WritePolicyFile("os_x");
@@ -602,16 +593,33 @@ TEST_F(RootInfoSourcePolicyTest, MixedSourcesSameInstanceKeepsGenerated)
     EXPECT_EQ(logs.Count(aclshmem_log::ERROR_LEVEL), 0U);
 }
 
-TEST_F(RootInfoSourcePolicyTest, MixedSourcesDivergedInstancePrefersFile)
+TEST_F(RootInfoSourcePolicyTest, MixedSourcesMeshRouteRequiresMatchingInstance)
 {
-    WritePolicyFile("sp_1_srv_1");
-    topology_log_capture_t logs;
-    RootInfo out{};
-    ASSERT_TRUE(TopoReader::ParseRootInfo(0, out, PolicyGenerated, path_));
-    EXPECT_EQ(out.localId, 3U);
-    EXPECT_EQ(out.levels[0]->netInstanceId, "sp_1_srv_1");
-    EXPECT_EQ(logs.Count(aclshmem_log::WARN_LEVEL, "layer-0 instance mismatch"), 1U);
-    EXPECT_EQ(logs.Count(aclshmem_log::ERROR_LEVEL), 0U);
+    const auto generate = +[](uint32_t, int, nlohmann::json& out) {
+        out = PolicyJson("os_x", 0);
+        return true;
+    };
+    for (const std::string instance : {"os_x", "file-machine"}) {
+        SCOPED_TRACE(instance);
+        auto json = PolicyJson(instance, 1);
+        auto& rank = json["rank_list"][0];
+        rank["device_id"] = 1;
+        auto& addr = rank["level_list"][0]["rank_addr_list"][0];
+        addr["addr"] = "02";
+        addr["ports"] = {"1/8"};
+        {
+            std::ofstream file(path_, std::ios::trunc);
+            file << json;
+            ASSERT_TRUE(file.good());
+        }
+        RootInfo local{};
+        RootInfo peer{};
+        ASSERT_TRUE(TopoReader::ParseRootInfo(0, local, generate, path_));
+        ASSERT_TRUE(TopoReader::ParseRootInfo(1, peer, Failed, path_));
+        const bool sameInstance = instance == "os_x";
+        EXPECT_EQ(HasMeshRoute(local, peer), sameInstance);
+        EXPECT_EQ(HasMeshRoute(peer, local), sameInstance);
+    }
 }
 
 TEST_F(RootInfoSourcePolicyTest, GenerationOnlyStaysGenerated)

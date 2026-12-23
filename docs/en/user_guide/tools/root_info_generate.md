@@ -10,6 +10,8 @@
 - **Auxiliary**: This tool helps you view and understand information such as network topologies and EID addresses, making development and commissioning easier.
 - **Optional**: When the SHMEM is used properly, you do not need to manually run this tool.
 
+When some PEs use generated rootinfo and others use a fallback file, both sources must use the same `net_instance_id` for the same layer-0 UDMA routing domain. PEs with different instance IDs cannot establish a direct route through that domain.
+
 ## Background Information
 
 ### Introduction
@@ -167,7 +169,7 @@ ls -l build/bin/root_info_generate
 
 After full build and installation, an installation package is generated:
 ```
-install/aarch64/SHMEM_1.0.0_linux-aarch64.run
+install/{arch}/SHMEM_{version}_linux-{arch}.run
 ```
 
 ## Instructions

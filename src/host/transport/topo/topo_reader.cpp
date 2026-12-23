@@ -205,22 +205,6 @@ const nlohmann::json* GetRequiredArray(
     return &(*item);
 }
 
-bool IsUsableNetInstanceId(const std::string& instanceId);
-
-// Only endpoints parsed for the current device participate in the comparison.
-std::array<std::set<std::string>, 2> CollectL0NetInstances(const RootInfo& root)
-{
-    std::array<std::set<std::string>, 2> ids;
-    for (const auto& entry : root.eidIndexToRankAddr) {
-        const auto& level = *entry.second->levelInfo;
-        if (level.netLayer == 0 && entry.second->addrType == RankAddrType::EID &&
-            !EidConverter::IsUbRtp(entry.second->eidData) && IsUsableNetInstanceId(level.netInstanceId)) {
-            ids[level.netType == NetType::Clos ? 1 : 0].insert(level.netInstanceId);
-        }
-    }
-    return ids;
-}
-
 } // namespace
 
 EndpointResourceKey TopoReader::MakeEndpointResourceKey(const RankAddr& rankAddr, TopoFabric fabric)
@@ -339,30 +323,23 @@ bool TopoReader::ParseRootInfo(
     std::string generatedDiagnostic = "generation unavailable";
     const bool generated = generator(phyId, AF_UNSPEC, generatedJson) &&
                            ParseRootInfoJson(generatedJson, phyId, generatedRoot, &generatedDiagnostic);
-    const auto [generatedMesh, generatedClos] = CollectL0NetInstances(generatedRoot);
-    std::string fileDiagnostic = "file missing, unreadable or invalid JSON";
-    if (!generated || !generatedMesh.empty() || !generatedClos.empty()) {
-        nlohmann::json fileJson;
-        RootInfo fileRoot;
-        if (TryLoadRootInfoFile(fallback_path, fileJson, true) &&
-            ParseRootInfoJson(fileJson, phyId, fileRoot, &fileDiagnostic)) {
-            const auto [fileMesh, fileClos] = CollectL0NetInstances(fileRoot);
-            // An extra CLOS level must not override a matching Mesh identity.
-            const bool conflict = (!generatedMesh.empty() && !fileMesh.empty() && generatedMesh != fileMesh) ||
-                                  (!generatedClos.empty() && !fileClos.empty() && generatedClos != fileClos);
-            if (!generated || conflict) {
-                SHM_LOG_WARN(
-                    "Rootinfo served by fallback file for phyId "
-                    << phyId << ": " << fallback_path << " ("
-                    << (generated ? "layer-0 instance mismatch" : generatedDiagnostic) << ")");
-                out = std::move(fileRoot);
-                return true;
-            }
-        }
-    }
     if (generated) {
+        // Auto-generation is authoritative when its own validation passes; the
+        // fallback file is consulted only when generation is unavailable. The
+        // provisioned file is never allowed to override a working generation.
         SHM_LOG_INFO("Rootinfo served by auto-generation for phyId " << phyId);
         out = std::move(generatedRoot);
+        return true;
+    }
+    nlohmann::json fileJson;
+    RootInfo fileRoot;
+    std::string fileDiagnostic = "file missing, unreadable or invalid JSON";
+    if (TryLoadRootInfoFile(fallback_path, fileJson, true) &&
+        ParseRootInfoJson(fileJson, phyId, fileRoot, &fileDiagnostic)) {
+        SHM_LOG_WARN(
+            "Rootinfo served by fallback file for phyId " << phyId << ": " << fallback_path << " ("
+                                                          << generatedDiagnostic << ")");
+        out = std::move(fileRoot);
         return true;
     }
     SHM_LOG_ERROR(
