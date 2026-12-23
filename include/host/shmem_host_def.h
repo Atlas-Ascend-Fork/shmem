@@ -102,6 +102,14 @@ enum aclshmem_error_code_t : int {
 #define shmem_error_code_t aclshmem_error_code_t
 
 /**
+ * @brief In-place fault recovery modes for aclshmemx_resume().
+ */
+enum aclshmemx_resume_mode_t : unsigned int {
+    ACLSHMEMX_RESUME_RECONNECT = 1U, ///< Replace data channels within a frozen WORLD.
+    ACLSHMEMX_RESUME_KEEP_LINK = 0U, ///< Reserved; not supported in this implementation.
+};
+
+/**
  * @brief init flags
  */
 enum aclshmemx_bootstrap_t : unsigned int {

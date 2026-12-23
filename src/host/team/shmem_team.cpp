@@ -50,7 +50,9 @@ void aclshmemi_team_restore_mask_for_test()
 #endif
 namespace {
 uint8_t* g_team_exchange_buffer = nullptr;
+size_t g_team_exchange_buffer_bytes = 0;
 uint64_t g_team_rounds[ACLSHMEM_MAX_TEAMS] = {};
+size_t g_core_sync_pool_size = 0;
 
 constexpr uint32_t core_sync_stride_for_aiv_count(uint32_t aiv_count)
 {
@@ -376,6 +378,7 @@ int32_t aclshmemi_team_init_core_sync_pool(uint32_t aiv_count)
         SHM_LOG_ERROR("memset core sync pool failed.");
         return ACLSHMEM_INNER_ERROR;
     }
+    g_core_sync_pool_size = core_sync_pool_size;
     return ACLSHMEM_SUCCESS;
 }
 
@@ -451,6 +454,7 @@ int32_t aclshmemi_team_init(int32_t rank, int32_t size, uint32_t aiv_count)
         const auto batch = std::min<uint32_t>(size, TEAM_RECV_BATCH);
         size_t bytes = ACLSHMEM_MAX_TEAMS * team_exchange_stride(size) + (1ULL + batch) * sizeof(TeamMask);
         g_team_exchange_buffer = static_cast<uint8_t*>(aclshmem_malloc(bytes));
+        g_team_exchange_buffer_bytes = g_team_exchange_buffer != nullptr ? bytes : 0;
         int32_t local_status = g_team_exchange_buffer == nullptr ? ACLSHMEM_INNER_ERROR :
                                                                    aclrtMemset(g_team_exchange_buffer, bytes, 0, bytes);
         // 初始化时汇总准备结果，失败后由实例回收各自已经取得的资源。
@@ -471,9 +475,13 @@ void aclshmemi_team_switch_context(aclshmemi_team_context& current, const aclshm
     std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
     current.pool = g_aclshmem_team_pool;
     current.exchange_buffer = g_team_exchange_buffer;
+    current.exchange_buffer_bytes = g_team_exchange_buffer_bytes;
+    current.core_sync_pool_size = g_core_sync_pool_size;
     current.mask = g_team_mask;
     g_aclshmem_team_pool = next.pool;
     g_team_exchange_buffer = next.exchange_buffer;
+    g_team_exchange_buffer_bytes = next.exchange_buffer_bytes;
+    g_core_sync_pool_size = next.core_sync_pool_size;
     g_team_mask = next.mask;
 }
 
@@ -499,6 +507,7 @@ int32_t aclshmemi_team_finalize(bool collective)
             aclshmem_free(g_team_exchange_buffer);
         }
         g_team_exchange_buffer = nullptr;
+        g_team_exchange_buffer_bytes = 0;
     }
     if (g_state.sync_counter != 0) {
         if (collective) {
@@ -527,7 +536,57 @@ int32_t aclshmemi_team_finalize(bool collective)
     if (g_instance_ctx->id == 0) {
         g_team_mask.reset();
     }
+    g_core_sync_pool_size = 0;
     return 0;
+}
+
+int32_t aclshmemi_team_reset_for_resume(uint64_t instance_id)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_team_mutex);
+    if (g_state.sync_pool == 0 || g_state.sync_counter == 0 || g_state.core_sync_pool == 0 ||
+        g_state.core_sync_counter == 0) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " sync buffers are not initialized.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    // Zero BOTH even and odd generation banks of sync_pool, plus all team sync counters.
+    if (aclrtMemset(reinterpret_cast<void*>(g_state.sync_pool), SYNC_POOL_SIZE, 0, SYNC_POOL_SIZE) != ACL_SUCCESS) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " failed to reset sync_pool.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (aclrtMemset(reinterpret_cast<void*>(g_state.sync_counter), SYNC_COUNTERS_SIZE, 0, SYNC_COUNTERS_SIZE) !=
+        ACL_SUCCESS) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " failed to reset sync_counter.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+
+    const size_t core_sync_pool_size = g_core_sync_pool_size;
+    if (core_sync_pool_size == 0) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " invalid core_sync_pool_size=0.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (aclrtMemset(reinterpret_cast<void*>(g_state.core_sync_pool), core_sync_pool_size, 0, core_sync_pool_size) !=
+        ACL_SUCCESS) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " failed to reset core_sync_pool.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+    if (aclrtMemset(
+            reinterpret_cast<void*>(g_state.core_sync_counter), ACLSHMEM_CORE_SYNC_COUNTER_SIZE, 0,
+            ACLSHMEM_CORE_SYNC_COUNTER_SIZE) != ACL_SUCCESS) {
+        SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " failed to reset core_sync_counter.");
+        return ACLSHMEM_INNER_ERROR;
+    }
+
+    if (instance_id == 0) {
+        std::fill_n(g_team_rounds, ACLSHMEM_MAX_TEAMS, 0ULL);
+        if (g_team_exchange_buffer != nullptr && g_team_exchange_buffer_bytes > 0) {
+            if (aclrtMemset(g_team_exchange_buffer, g_team_exchange_buffer_bytes, 0, g_team_exchange_buffer_bytes) !=
+                ACL_SUCCESS) {
+                SHM_LOG_ERROR("[RESUME][TEAM] instance=" << instance_id << " failed to reset team_exchange_buffer.");
+                return ACLSHMEM_INNER_ERROR;
+            }
+        }
+    }
+    return ACLSHMEM_SUCCESS;
 }
 void aclshmemi_team_populate_from_world_pe_mapping(aclshmemx_team_t* team)
 {

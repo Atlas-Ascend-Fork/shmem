@@ -8,7 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <iostream>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
@@ -22,6 +26,8 @@
 #include "utils/exception/shmem_exception_report.h"
 #include "utils/under_api/dl_hccp_def.h"
 #include "unittest_main_test.h"
+#include "unittest/recovery_test_hooks.h"
+#include "unittest/recovery_kernel.h"
 
 extern int test_gnpu_num;
 extern int test_first_npu;
@@ -46,10 +52,11 @@ uint32_t rdma_aggregate_expected_value(uint32_t pe, uint32_t slot, uint32_t elem
 }
 } // namespace
 
-static void test_rdma_put_get(aclrtStream stream, uint8_t* gva, uint32_t rank_id, uint32_t rank_size)
+static void test_rdma_put_get(
+    aclrtStream stream, uint8_t* gva, uint32_t rank_id, uint32_t rank_size, uint32_t rank_offset = 10)
 {
     size_t messageSize = 64;
-    uint32_t rankOffset = 10;
+    const uint32_t rankOffset = rank_offset;
     uint32_t* inHost;
     uint32_t* outHost;
     size_t totalSize = messageSize * rank_size;
@@ -107,6 +114,100 @@ static void test_rdma_put_get(aclrtStream stream, uint8_t* gva, uint32_t rank_id
     ASSERT_EQ(aclrtFreeHost(inHost), 0);
     ASSERT_EQ(aclrtFreeHost(outHost), 0);
 }
+
+void CheckReconnectMte(aclrtStream stream, uint8_t* symmetric, int rank, int count)
+{
+    std::vector<float> input(16 * count, 0);
+    std::fill_n(input.begin() + rank * 16, 16, static_cast<float>(rank + 10));
+    std::vector<float> output(input.size());
+    uint8_t* local = nullptr;
+    const size_t bytes = input.size() * sizeof(float);
+    ASSERT_EQ(aclrtMalloc(reinterpret_cast<void**>(&local), bytes, ACL_MEM_MALLOC_NORMAL_ONLY), 0);
+    for (int op : {0, 1}) {
+        ASSERT_EQ(aclrtMemcpy(symmetric, bytes, input.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+        ASSERT_EQ(aclrtMemcpy(local, bytes, input.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        test_reconnect_mte(1, stream, symmetric, local, op, util_get_ffts_config());
+        ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        ASSERT_EQ(aclrtMemcpy(output.data(), bytes, op == 0 ? symmetric : local, bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+        for (int i = 0; i < 16 * count; ++i) {
+            EXPECT_EQ(output[i], static_cast<float>(i / 16 + 10));
+        }
+    }
+    EXPECT_EQ(aclrtFree(local), 0);
+}
+static void run_reconnect_rdma(int engines)
+{
+    if (test_global_ranks < 2 || test_global_ranks > 8 || test_gnpu_num < test_global_ranks || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two to eight local PEs";
+    }
+    test_mutil_task(
+        [engines](int rank, int count, uint64_t size) {
+            shm::test::ScopedReconnectTestHooks reconnect_hooks;
+            aclrtStream stream{};
+            ASSERT_EQ(aclInit(nullptr), 0);
+            ASSERT_EQ(aclrtSetDevice(rank % test_gnpu_num + test_first_npu), 0);
+            ASSERT_EQ(aclrtCreateStream(&stream), 0);
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), 0);
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(test_set_attr(rank, count, size, test_global_ipport, &attr), 0);
+            attr.option_attr.data_op_engine_type = static_cast<data_op_engine_type_t>(engines);
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+            auto* buffer = static_cast<uint8_t*>(aclshmem_malloc(1024));
+            ASSERT_NE(buffer, nullptr);
+            constexpr int recoveries = 2;
+            for (int round = 0; round <= recoveries; ++round) {
+                if (round != 0) {
+                    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+                    const auto begin = std::chrono::steady_clock::now();
+                    shm::test::reset_recovery_test_hooks();
+                    const int result = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+                    const auto& hooks = shm::test::recovery_test_hooks();
+                    EXPECT_EQ(hooks.close_calls, 1U);
+                    EXPECT_EQ(hooks.register_calls, 1U);
+                    EXPECT_EQ(hooks.rdma_connects, 1U);
+                    EXPECT_EQ(hooks.publish_calls, 1U);
+                    shm::test::reset_recovery_test_hooks();
+                    const double elapsed_ms =
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+                    std::printf(
+                        "RECONNECT_TIMING rank=%d round=%d ms=%.3f result=%d engines=%d\n", rank, round, elapsed_ms,
+                        result, engines);
+                    std::fflush(stdout);
+                    ASSERT_EQ(result, 0);
+                }
+                if (engines & ACLSHMEM_DATA_OP_ROCE) {
+                    test_rdma_put_get(stream, buffer, rank, count, 10U + count * round);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                }
+                if (engines & ACLSHMEM_DATA_OP_MTE) {
+                    CheckReconnectMte(stream, buffer, rank, count);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                }
+            }
+            aclshmem_free(buffer);
+#if defined(ACLSHMEM_RDMA_V2_SUPPORT)
+            if (engines == ACLSHMEM_DATA_OP_ROCE && count == 2) {
+                shm::test::reset_recovery_test_hooks();
+                auto& hooks = shm::test::recovery_test_hooks();
+                hooks.fail_connect = rank == 0;
+                hooks.connect_status = ACLSHMEM_MALLOC_FAILED;
+                const int result = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+                EXPECT_EQ(hooks.failure_injected, rank == 0);
+                shm::test::reset_recovery_test_hooks();
+                EXPECT_EQ(result, ACLSHMEM_MALLOC_FAILED);
+                EXPECT_EQ(g_state.qp_info, 0U);
+            }
+#endif
+            test_finalize(stream, rank % test_gnpu_num + test_first_npu);
+        },
+        64UL * 1024 * 1024, test_global_ranks);
+}
+
+TEST(ResumeReconnect, RdmaReplay) { run_reconnect_rdma(ACLSHMEM_DATA_OP_ROCE); }
+
+TEST(ResumeReconnect, RdmaMteReplay) { run_reconnect_rdma(ACLSHMEM_DATA_OP_ROCE | ACLSHMEM_DATA_OP_MTE); }
 
 void test_aclshmem_rdma_mem(int rank_id, int n_ranks, uint64_t local_mem_size)
 {

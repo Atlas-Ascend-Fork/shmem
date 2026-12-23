@@ -118,6 +118,7 @@ If the current device is incorrect, or if device synchronization, clearing the d
 | `aclshmem_finalize` | Collectively finalizes the active instance during normal shutdown, or finishes pending local initialization rollback. |
 | `aclshmemx_finalize` | Selects `instance_id` and performs the same cleanup. |
 | `aclshmemx_abort` | Cleans up the active local instance without participation from other PEs. |
+| `aclshmemx_resume` | Collectively recovers data channels for the selected instance. |
 
 ### In-Operator Helpers
 
@@ -457,3 +458,11 @@ When `init_manager == nullptr`, directly clear the flags and destroy the instanc
 | Only rank 0 calls init | Every PE must call `aclshmemx_init_attr` |
 | Port conflicts between multiple instances | `SHMEM_INSTANCE_PORT_RANGE`, set the template port to **0** |
 | Atlas A2 products/Atlas A3 products barrier exceptions | Call `util_set_ffts_config(util_get_ffts_config())` at the operator entry |
+
+## 7. Data channel recovery
+
+`aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT)` rebuilds supported data channels while retaining the process, WORLD, Bootstrap, and symmetric heap addresses. Before the call, the application must stop new submissions across WORLD, ensure old computation, DMA, network retries, and inbound writes can no longer access the instance, and keep retained mappings valid. All PEs must select the same instance and call in the same order. Threads sharing a process must serialize instance selection and resume with other operations on the current instance.
+
+Existing symmetric allocations and teams remain valid after a successful call. The call does not replay requests or restore application data; the application decides which operations to replay. Resume submissions only after all PEs and related instances and communication libraries succeed. On failure, keep submissions stopped and finalize the affected initialized instance on all PEs. `KEEP_LINK` is reserved and returns `ACLSHMEM_NOT_SUPPORTED`. RECONNECT does not support instances initialized with SDMA, including mixed configurations and Ascend 950 CMO-only use. ROCE is limited to instance 0; multi-PE UDMA/ROCE requires a library-managed HBM heap without user-provided device buffers or an allocated host heap. Engine availability also depends on the platform and build configuration.
+
+The available engines depend on the platform and build. A2 uses the Ascend910B backend; A3 uses the same backend when configured for Ascend910B. Ascend 950 builds may enable UDMA and RDMA backends. Hardware validation is required for each product and backend configuration; in particular, the shared build backend does not establish A3 validation. A mixed RDMA + UDMA configuration retains the existing risk of mismatched collective calls if a rank fails while connecting one backend.

@@ -73,6 +73,7 @@ private:
     int CheckPrepareOptions(const HybmTransPrepareOptions& options);
     void PrintHostInfo(AiQpRMAQueueInfo& copyInfo);
     Result FillRdmaInfo();
+    Result ResetQueueIndexMirrors(const AiQpRMAQueueInfo& info);
     void CopyAiWQInfo(struct AiQpRMAWQ& dest, const SqContext& src) noexcept;
     void CopyAiCQInfo(struct AiQpRMACQ& dest, const CqContext& src) noexcept;
     bool ReserveRdmaInfoSpace() noexcept;

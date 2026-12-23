@@ -73,6 +73,14 @@ public:
     int32_t Mmap() noexcept override;
     int32_t Unmap() noexcept override;
     int32_t CloseTransport() noexcept override;
+    int32_t PrepareTransportForReconnect(hybm_mem_slice_t slice);
+    int32_t ReopenTransport(hybm_mem_slice_t slice, EntityExportInfo& endpoint, SliceExportTransportKey& key);
+    int32_t ConnectTransport(const transport::HybmTransPrepareOptions& peers);
+    int32_t PublishTransport() noexcept { return UpdateHybmDeviceInfo(0); }
+    bool HasUdmaTransportInfo() const noexcept
+    {
+        return transportManager_ != nullptr && transportManager_->GetDeviceInfo().udmaInfoAddress != 0U;
+    }
 
     bool CheckAddressInEntity(const void* ptr, uint64_t length) const noexcept override;
     bool SdmaReaches(uint32_t remoteRank) const noexcept override;

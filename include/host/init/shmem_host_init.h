@@ -549,6 +549,38 @@ ACLSHMEM_HOST_API aclshmem_instance_ctx* aclshmemx_instance_ctx_get();
  */
 ACLSHMEM_HOST_API int aclshmemx_instance_ctx_set(uint64_t instance_id);
 
+/**
+ * @brief Collectively rebuild data channels on the selected ACLSHMEM instance.
+ *
+ * One call rebuilds the data channels. Call it after WORLD-wide isolation of old kernels, DMA, retries and
+ * inbound writes and verification of retained mappings, in identical instance order
+ * on every PE. Keep submissions frozen until every communication library and instance has succeeded
+ * on every PE. Successful RECONNECT preserves symmetric allocations, teams, and Bootstrap.
+ * The caller is responsible for restoring application data and deciding which operations to replay.
+ * All PEs must select the same instance and call resume with the same mode in the same order. When threads
+ * share a process, serialize instance selection and resume with other operations on the current instance.
+ * On failure, keep WORLD submissions frozen and finalize the affected initialized instance on all PEs.
+ *
+ * The following configurations return ACLSHMEM_NOT_SUPPORTED:
+ * - Instances initialized with SDMA, including mixed engine configurations and Ascend 950 CMO-only use.
+ * - ROCE on an instance other than instance 0.
+ * - Multi-PE UDMA or ROCE instances without a library-managed device heap, with caller-provided device
+ *   buffers, or with an allocated host heap (D2H).
+ *
+ * Platform and engine availability (subject to runtime and topology support):
+ * - Ascend A2 and A3 (Ascend910B build): MTE, ROCE (IN_DIE), and MTE + ROCE.
+ * - Ascend 950: MTE, UDMA, ROCE (XSCALE or HNS_1825), and MTE combined with either network engine.
+ * - ROCE requires RDMA support enabled at build time. UDMA is available on Ascend 950.
+ * - RDMA + UDMA on Ascend 950 uses the existing composite transport; asymmetric connection failures
+ *   may cause mismatched collective calls.
+ * The instance and heap restrictions above apply to all platforms.
+ *
+ * @param mode [in] ACLSHMEMX_RESUME_RECONNECT. The reserved ACLSHMEMX_RESUME_KEEP_LINK mode returns
+ *        ACLSHMEM_NOT_SUPPORTED.
+ * @return ACLSHMEM_SUCCESS on success or a negative ACLSHMEM error code on failure.
+ */
+ACLSHMEM_HOST_API int aclshmemx_resume(aclshmemx_resume_mode_t mode);
+
 #ifdef __cplusplus
 }
 #endif

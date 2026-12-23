@@ -28,6 +28,7 @@ int32_t test_sdma_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtS
 int32_t test_udma_init(int rank_id, int n_ranks, uint64_t local_mem_size, aclrtStream* st);
 void test_cross_init(int pe_id, int n_pes, uint64_t local_mem_size, aclrtStream* st);
 void test_multi_instance_init(int pe_id, int n_pes, uint64_t local_mem_size, aclrtStream* st, int inst_count);
+void CheckReconnectMte(aclrtStream stream, uint8_t* symmetric, int rank, int count);
 void test_finalize(aclrtStream stream, int device_id);
 void test_multi_instance_finalize(aclrtStream stream, int device_id, int inst_count);
 const std::string& get_multi_instance_port_range();

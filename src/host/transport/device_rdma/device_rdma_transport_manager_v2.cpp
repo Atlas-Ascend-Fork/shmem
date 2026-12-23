@@ -1017,8 +1017,49 @@ void RdmaTransportManagerV2::FillQpPostSettingCopyInfo(AiQpRMAQueueInfo*& copyIn
     copyInfo->mr = (RdmaMemRegionInfo*)(void*)pointer;
 }
 
+Result RdmaTransportManagerV2::ResetQueueIndexMirrors(const AiQpRMAQueueInfo& info)
+try {
+    std::vector<uint64_t> addresses;
+    for (const auto& record : channelRecords_) {
+        const auto index = static_cast<uint64_t>(record.peer) * qpNum_ + record.qpIdx;
+        const auto& sq = info.sq[index];
+        const auto& scq = info.scq[index];
+        const auto& rcq = info.rcq[index];
+        if (!sq.headAddr || !sq.tailAddr || !scq.tailAddr) {
+            SHM_LOG_ERROR(
+                "rank[" << rankId_ << "] missing RDMA queue index address for peer=" << record.peer
+                        << ", qp=" << record.qpIdx);
+            return ACLSHMEM_INNER_ERROR;
+        }
+        for (auto address : {sq.headAddr, sq.tailAddr, scq.headAddr, scq.tailAddr, rcq.headAddr, rcq.tailAddr}) {
+            if (address != 0) {
+                if (address % alignof(uint32_t) != 0) {
+                    SHM_LOG_ERROR("rank[" << rankId_ << "] unaligned RDMA queue index address");
+                    return ACLSHMEM_INNER_ERROR;
+                }
+                addresses.push_back(address);
+            }
+        }
+    }
+    std::sort(addresses.begin(), addresses.end());
+    addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
+    const uint32_t initialIndex = 0;
+    for (auto address : addresses) {
+        auto ret = DlAclApi::AclrtMemcpy(
+            reinterpret_cast<void*>(address), sizeof(initialIndex), &initialIndex, sizeof(initialIndex),
+            ACL_MEMCPY_HOST_TO_DEVICE);
+        if (ret != ACLSHMEM_SUCCESS) {
+            SHM_LOG_ERROR("rank[" << rankId_ << "] initialize RDMA queue index failed: " << ret);
+            return ACLSHMEM_INNER_ERROR;
+        }
+    }
+    return ACLSHMEM_SUCCESS;
+} catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
+}
+
 Result RdmaTransportManagerV2::FillRdmaInfo()
-{
+try {
     std::vector<uint8_t> qpInfoBuffer(qpInfoSize_);
     auto copyInfo = (AiQpRMAQueueInfo*)(void*)qpInfoBuffer.data();
 
@@ -1029,6 +1070,13 @@ Result RdmaTransportManagerV2::FillRdmaInfo()
         (IN_DIE_RDMA && rankCount_ == 1) ? ACLSHMEM_SUCCESS : GetRdmaInfoFromChannelEntity(copyInfo, channelPtrs_);
     if (ret != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("rank[" << rankId_ << "] GetRdmaInfoFromChannelEntity failed: " << ret);
+        return ret;
+    }
+
+    // Initialize the new queues' GM index mirrors before publishing the table.
+    // Channel creation may reuse the backing memory across QP generations.
+    ret = ResetQueueIndexMirrors(*copyInfo);
+    if (ret != ACLSHMEM_SUCCESS) {
         return ret;
     }
 
@@ -1043,6 +1091,8 @@ Result RdmaTransportManagerV2::FillRdmaInfo()
     }
     SHM_LOG_INFO("rank[" << rankId_ << "] copy qp info success");
     return ACLSHMEM_SUCCESS;
+} catch (const std::bad_alloc&) {
+    return ACLSHMEM_MALLOC_FAILED;
 }
 
 Result RdmaTransportManagerV2::GetRdmaInfoFromChannelEntity(

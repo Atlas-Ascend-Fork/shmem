@@ -27,8 +27,8 @@
 
 #include "utils/mstx/mstx_mem_register.h"
 
-#include "transport/transport_def.h"
 #include "shmemi_pcie_host_heap.h"
+#include "transport/transport_manager.h"
 
 enum class host_heap_backend_t { disabled, vmm, pcie };
 
@@ -111,6 +111,8 @@ public:
     int get_qp_num(uint64_t instance_id, data_op_engine_type_t engine, uint32_t* out);
     int get_qp_net_layer(
         uint64_t instance_id, data_op_engine_type_t engine, uint32_t peer, uint32_t qp_idx, uint32_t& net_layer);
+    const entity_member* get_entity_member(uint64_t instance_id);
+    static void update_rdma_quiet_state(const entity_member& elem, const shm::transport::TransportDeviceInfo& info);
 
 private:
     entity_member* current_entity();

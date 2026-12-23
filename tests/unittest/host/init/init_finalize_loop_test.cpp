@@ -20,10 +20,10 @@
 #include "shmemi_host_def.h"
 #include "init/shmemi_init.h"
 #include "unittest_main_test.h"
+#include "unittest/recovery_test_hooks.h"
+#include "init/shmemi_user_buffer_heap.h"
 #include "store_factory.h"
 #include "store_utils.h"
-
-void aclshmemi_fail_next_backend_release_for_test();
 
 namespace {
 constexpr int kInjectedSdmaFreeError = ACLSHMEM_DL_FUNC_FAILED;
@@ -218,6 +218,25 @@ TEST(TestFinalizeBarrier, AbortRetainsSdmaResourcesAfterCloseFailure)
         256UL * 1024UL * 1024UL, test_gnpu_num, 2);
 }
 
+TEST(TestFinalizeBarrier, CollectiveStatusGatePropagatesFailureAcrossRanks)
+{
+    if (test_gnpu_num < 2 || test_global_ranks != test_gnpu_num || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires multiple PEs on one host";
+    }
+    test_mutil_task_uid_loop(
+        [](int rank, int ranks, uint64_t bytes, aclshmemx_uniqueid_t& uid) {
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
+            const int32_t local_status = rank == 0 ? ACLSHMEM_INNER_ERROR : ACLSHMEM_SUCCESS;
+            EXPECT_EQ(aclshmemi_collective_status_gate(local_status, ranks, &g_boot_handle), ACLSHMEM_INNER_ERROR);
+            EXPECT_EQ(aclshmemi_collective_status_gate(ACLSHMEM_SUCCESS, ranks, &g_boot_handle), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
+            EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);
+        },
+        256UL * 1024UL * 1024UL, test_gnpu_num, 2);
+}
+
 TEST(TestFinalizeBarrier, FinalizeReturnsBackendFailureOnAllRanks)
 {
     if (test_gnpu_num < 2 || test_global_ranks != test_gnpu_num || test_first_rank != 0) {
@@ -229,9 +248,10 @@ TEST(TestFinalizeBarrier, FinalizeReturnsBackendFailureOnAllRanks)
             ASSERT_EQ(aclshmemx_set_attr_uniqueid_args(rank, ranks, bytes, &uid, &attr), ACLSHMEM_SUCCESS);
             ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_UNIQUEID, &attr), ACLSHMEM_SUCCESS);
             if (rank == 0) {
-                aclshmemi_fail_next_backend_release_for_test();
+                shm::test::recovery_test_hooks().fail_backend_release = true;
             }
             ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_INNER_ERROR);
+            EXPECT_FALSE(shm::test::recovery_test_hooks().fail_backend_release);
             EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_SHM_CREATED);
             ASSERT_EQ(aclshmem_finalize(), ACLSHMEM_SUCCESS);
             EXPECT_EQ(aclshmemx_init_status(), ACLSHMEM_STATUS_NOT_INITIALIZED);

@@ -617,6 +617,9 @@
 ## shmem._pyshmem API
 
 ### External APIs
+
+The following APIs expose the same operations as their Host counterparts. Address and stream parameters are represented by non-bool integers; `0` selects the default stream, and a nonzero stream must remain valid during the call. Entries with collective semantics state their participant set, matching-order requirement, and completion condition explicitly.
+
 1. **aclshmem_init** — Initialize the shared memory module. This is a collective operation.
     ```python
     def aclshmem_init(attributes: InitAttr) -> int
@@ -1437,10 +1440,6 @@
     |stream|[in]|Integer ACL stream address for the quiet operation; pass `0` for the default stream. `None` is not accepted.|
     |Return Value|-|No return value.|
 
-##### Extended Host API Bindings
-
-The following APIs expose the same operations as their Host counterparts. Address and stream parameters are represented by non-bool integers; `0` selects the default stream, and a nonzero stream must remain valid during the call. Entries with collective semantics state their participant set, matching-order requirement, and completion condition explicitly.
-
 65. **aclshmemx_finalize** — Finalize a specified SHMEM instance and release its resources.
 
     ```python
@@ -2031,7 +2030,7 @@ The following APIs expose the same operations as their Host counterparts. Addres
     print(layer)
     ```
 
-94. **aclshmemx_get_host_heap_access** — Query HOST_SIDE address access for the active instance. <!-- markdownlint-disable-line MD029 -->
+94. **aclshmemx_get_host_heap_access** — Query HOST_SIDE address access for the active instance.
 
     This local query is available after initialization, before any allocation. It returns two integers `(status, access)`. A zero status indicates success. On success, `access` is a bitmask of `MemAccess` flags. `NONE` means HOST_SIDE is disabled.
 
@@ -2042,6 +2041,43 @@ The following APIs expose the same operations as their Host counterparts. Addres
     ```
 
     `HOST` allows direct CPU reads and writes. `DEVICE` allows supported device operations. Fabric VMM returns both flags. PCIe returns only `DEVICE` and supports explicit AIV MTE within one shared pool. Scalar p/g and aclrtMemcpy are unsupported on PCIe aliases.
+
+95. **aclshmemx_abort** — Release the active local instance without collective synchronization.
+
+    ```python
+    def aclshmemx_abort() -> int
+    ```
+
+    Select the instance with `aclshmemx_instance_ctx_set()` first and serialize selection and abort with all operations that use the active instance. The instance must use non-MPI bootstrap. Stop application work and peer access to the heap, and keep the device context current. Abort forcibly destroys the instance default stream. Other instances may remain active.
+
+    Returns the native status code (`0` on success). If team, heap or backend cleanup fails, the instance cannot be used and collective finalize is rejected. Retry abort on the same instance before reinitialization. A bootstrap shutdown error may be reported after the context is already retired.
+
+96. **aclshmemx_resume** — Collectively rebuild supported data channels for the active instance.
+
+    ```python
+    def aclshmemx_resume(mode: ResumeMode) -> int
+    ```
+
+    `ResumeMode` is available from `shmem`. `RECONNECT` (1) rebuilds data channels; `KEEP_LINK` (0) is reserved and returns `ACLSHMEM_NOT_SUPPORTED` (-100) in this implementation. The argument must be a `ResumeMode` value (incompatible types raise `TypeError`). The call returns the native status; an uninitialized instance returns `ACLSHMEM_NOT_INITED` (-5).
+
+    All PEs must freeze submissions, isolate prior computation and communication, keep retained mappings valid, and select the same instance and mode in matching order. Serialize instance selection and resume with other active-instance operations. Successful reconnect preserves symmetric allocations and teams. The application restores business data and decides which operations to replay. Keep submissions frozen until all related communication libraries and instances succeed. On failure, keep submissions frozen and finalize the affected initialized instance on all PEs. Platform, engine and heap constraints follow the Host API.
+
+    Example (each PE has initialized the same instance, and old work is isolated):
+
+    ```python
+    import shmem
+
+    # All PEs execute the same selection and resume calls.
+    if shmem.aclshmemx_instance_ctx_set(instance_id) != 0:
+        raise RuntimeError("instance selection failed")
+    ret = shmem.aclshmemx_resume(shmem.ResumeMode.RECONNECT)
+    if ret != 0:
+        shmem.aclshmemx_finalize(instance_id)
+        raise RuntimeError(ret)
+    # The framework releases submissions after all libraries and instances succeed.
+    ```
+
+    For local abort, after the target is isolated from application work and peer access, use `ret = shmem.aclshmemx_abort()` and handle its return code as described above.
 
 #### Class
 1. **OpEngineType** enumeration class — Data transfer engine types

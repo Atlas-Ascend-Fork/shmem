@@ -41,8 +41,17 @@ Result CompositeTransportManager::OpenDevice(const TransportOptions& options)
                                        status;
     };
     for (auto type : order_) {
-        auto manager = managerFactory_(type);
-        auto ret = synchronize_status(manager == nullptr ? ACLSHMEM_NOT_SUPPORTED : ACLSHMEM_SUCCESS);
+        TransManagerPtr manager;
+        Result create_status = ACLSHMEM_SUCCESS;
+        try {
+            manager = managerFactory_(type);
+            if (manager == nullptr) {
+                create_status = ACLSHMEM_NOT_SUPPORTED;
+            }
+        } catch (const std::bad_alloc&) {
+            create_status = ACLSHMEM_MALLOC_FAILED;
+        }
+        auto ret = synchronize_status(create_status);
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("create transport manager failed, type: " << type);
             (void)CloseDevice();

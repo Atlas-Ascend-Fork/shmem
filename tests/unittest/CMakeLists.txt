@@ -36,6 +36,13 @@ set_target_properties(aclshmem_unittest PROPERTIES
     LINK_FLAGS "-rdynamic"
 )
 
+target_link_options(aclshmem_unittest PRIVATE
+    -Wl,--wrap=_ZN3shm9transport16TransportManager19CreateForDataOpTypeEj
+    -Wl,--wrap=_Z19update_device_statev
+    -Wl,--wrap=_ZN3shm8recovery23validate_mte_for_resumeEmRK28aclshmem_device_host_state_tRK21aclshmem_host_state_tPK13entity_member
+    -Wl,--wrap=_ZN22aclshmemi_init_backend23release_aclshmem_entityEm
+)
+
 if(IS_NEW_VERSION)
     set(UT_LIBRARIES
         ascendc_runtime

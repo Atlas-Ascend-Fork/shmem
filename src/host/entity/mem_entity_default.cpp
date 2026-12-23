@@ -493,6 +493,67 @@ int32_t MemEntityDefault::SetExtraContext(const void* context, uint32_t size) no
     return UpdateHybmDeviceInfo(size);
 }
 
+int32_t MemEntityDefault::PrepareTransportForReconnect(hybm_mem_slice_t slice)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (transportManager_ || !hbmSegment_ || !hbmSegment_->GetMemSlice(slice)) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    try {
+        transportManager_ = transport::TransportManager::CreateForDataOpType(options_.bmDataOpType);
+    } catch (const std::bad_alloc&) {
+        return ACLSHMEM_MALLOC_FAILED;
+    }
+    return transportManager_ ? ACLSHMEM_SUCCESS : ACLSHMEM_NOT_SUPPORTED;
+}
+
+int32_t MemEntityDefault::ReopenTransport(
+    hybm_mem_slice_t slice, EntityExportInfo& endpoint, SliceExportTransportKey& key)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!transportManager_ || !hbmSegment_) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    auto memory = hbmSegment_->GetMemSlice(slice);
+    if (!memory) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    ACLSHMEM_CHECK_RET(transportManager_->OpenDevice(transportOptions_));
+    transport::TransportMemoryRegion mr{};
+    mr.addr = memory->vAddress_;
+    mr.size = memory->size_;
+    mr.flags = transport::REG_MR_FLAG_HBM;
+    mr.access = transport::REG_MR_ACCESS_FLAG_BOTH_READ_WRITE;
+    ACLSHMEM_CHECK_RET(transportManager_->RegisterMemoryRegion(mr));
+    key = SliceExportTransportKey(HBM_SLICE_EXPORT_INFO_MAGIC, options_.rankId, mr.addr);
+    ACLSHMEM_CHECK_RET(transportManager_->QueryMemoryKey(mr.addr, key.key));
+    const auto& nic = transportManager_->GetNic();
+    if (nic.size() >= sizeof(endpoint.nic)) {
+        return ACLSHMEM_INVALID_VALUE;
+    }
+    endpoint.rankId = options_.rankId;
+    endpoint.role = static_cast<uint16_t>(options_.role);
+    std::copy(nic.begin(), nic.end(), endpoint.nic);
+    return ACLSHMEM_SUCCESS;
+}
+
+int32_t MemEntityDefault::ConnectTransport(const transport::HybmTransPrepareOptions& peers)
+{
+    if (!transportManager_ || peers.options.size() != options_.rankCount) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    const auto ret = transportManager_->ConnectWithOptions(peers);
+    if (ret != ACLSHMEM_SUCCESS) {
+        SHM_LOG_ERROR("Reconnect failed, transport status=" << ret);
+        return ret;
+    }
+    const auto info = transportManager_->GetDeviceInfo();
+    if ((options_.bmDataOpType & HYBM_DOP_TYPE_DEVICE_RDMA) && !info.rdmaInfoAddress) {
+        return ACLSHMEM_INNER_ERROR;
+    }
+    return ACLSHMEM_SUCCESS;
+}
+
 int32_t MemEntityDefault::CloseTransport() noexcept
 {
     std::lock_guard<std::mutex> lock(mutex_);

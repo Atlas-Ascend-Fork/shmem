@@ -384,11 +384,14 @@ std::shared_ptr<MemSlice> MemSegmentDevice::GetMemSlice(hybm_mem_slice_t slice) 
 
 bool MemSegmentDevice::MemoryInRange(const void* begin, uint64_t size) const noexcept
 {
-    if (begin < globalVirtualAddress_) {
+    const auto begin_addr = reinterpret_cast<uintptr_t>(begin);
+    const auto base_addr = reinterpret_cast<uintptr_t>(globalVirtualAddress_);
+    if (begin_addr < base_addr) {
         return false;
     }
 
-    if (static_cast<const uint8_t*>(begin) + size >= globalVirtualAddress_ + totalVirtualSize_) {
+    const uint64_t offset = static_cast<uint64_t>(begin_addr - base_addr);
+    if (size > totalVirtualSize_ || offset > totalVirtualSize_ - size) {
         return false;
     }
 

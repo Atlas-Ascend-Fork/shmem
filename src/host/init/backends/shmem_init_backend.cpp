@@ -32,6 +32,12 @@
 #include "mem_entity_def.h"
 
 namespace {
+aclshmemi_device_runtime_config_t& device_runtime_config(const entity_member& elem)
+{
+    auto* base = reinterpret_cast<uint8_t*>(elem.entity_device_state);
+    return *reinterpret_cast<aclshmemi_device_runtime_config_t*>(base + sizeof(aclshmem_device_host_state_t));
+}
+
 static_assert(
     sizeof(aclshmem_device_host_state_t) % alignof(aclshmemi_device_runtime_config_t) == 0,
     "The private device configuration must follow an aligned public state");
@@ -116,9 +122,7 @@ try {
         return ACLSHMEM_INNER_ERROR;
     }
     elem->entity_device_state = device_state.get();
-    auto config = reinterpret_cast<aclshmemi_device_runtime_config_t*>(
-        reinterpret_cast<uint8_t*>(elem->entity_device_state) + sizeof(aclshmem_device_host_state_t));
-    config->sync_timeout_us = sync_timeout_us;
+    device_runtime_config(*elem).sync_timeout_us = sync_timeout_us;
     elem->entity_boot_handle = handle;
     elem->user_buffer_heap_input = std::move(user_buffer_heap_input);
     elem->udma_qp_config = udma_qp_config;
@@ -213,6 +217,24 @@ int aclshmemi_init_backend::get_qp_net_layer(
         return ACLSHMEM_NOT_INITED;
     }
     return hybm_get_qp_net_layer(it->second->hbm_entity, engine, peer, qp_idx, net_layer);
+}
+
+void aclshmemi_init_backend::update_rdma_quiet_state(
+    const entity_member& elem, const shm::transport::TransportDeviceInfo& info)
+{
+    auto& quiet = device_runtime_config(elem).quiet;
+    quiet.rdma_active_qp_offsets = info.rdmaActiveQpOffsetsAddress;
+    quiet.rdma_active_qp_indices = info.rdmaActiveQpIndicesAddress;
+}
+
+const entity_member* aclshmemi_init_backend::get_entity_member(uint64_t instance_id)
+{
+    std::lock_guard<std::mutex> lock(entity_map_mutex_);
+    const auto it = entity_map_.find(instance_id);
+    if (it == entity_map_.end()) {
+        return nullptr;
+    }
+    return it->second;
 }
 
 int aclshmemi_init_backend::release_aclshmem_entity(uint64_t instance_id)
@@ -690,14 +712,12 @@ int aclshmemi_init_backend::reach_info_init(void*& gva)
     }
 
     auto aligned = ALIGN_UP(host_state->heap_size, ACLSHMEM_HEAP_ALIGNMENT_SIZE);
-    auto quiet_state = reinterpret_cast<aclshmemi_device_quiet_state_t*>(
-        reinterpret_cast<uint8_t*>(elem->entity_device_state) + sizeof(aclshmem_device_host_state_t));
+    auto* quiet_state = &device_runtime_config(*elem).quiet;
     quiet_state->quiet_transport_mask = 0;
     static_assert(sizeof(aclshmem_device_host_state_t) % 8 == 0, "Private state must be aligned");
     shm::transport::TransportDeviceInfo transport_info;
     ACLSHMEM_CHECK_RET(hybm_get_transport_device_info(elem->hbm_entity, transport_info));
-    quiet_state->rdma_active_qp_offsets = transport_info.rdmaActiveQpOffsetsAddress;
-    quiet_state->rdma_active_qp_indices = transport_info.rdmaActiveQpIndicesAddress;
+    update_rdma_quiet_state(*elem, transport_info);
 
     constexpr uint32_t remoteTransportMask =
         HYBM_DOP_TYPE_MTE | HYBM_DOP_TYPE_DEVICE_RDMA | HYBM_DOP_TYPE_DEVICE_SDMA | HYBM_DOP_TYPE_DEVICE_UDMA;
