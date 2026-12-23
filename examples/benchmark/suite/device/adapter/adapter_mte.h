@@ -11,6 +11,7 @@
 #define SHMEMI_BENCHMARK_ADAPTER_MTE_H
 
 #include "adapter_rma_base.h"
+#include "adapter_amo_base.h"
 #include "device/gm2gm/engine/shmem_device_mte.h"
 #include "device/ub2gm/engine/shmem_device_mte.h"
 
@@ -103,6 +104,61 @@ struct aclshmem_benchmark_rma<aclshmem_benchmark_backend_t::MTE, Options> {
         (void)qp_idx;
         (void)sync_id;
         aclshmemx_mte_quiet();
+    }
+};
+
+// Preserve the native atomic API's workspace, queue ownership and completion requirements.
+template <typename Options>
+struct aclshmem_benchmark_amo<aclshmem_benchmark_backend_t::MTE, Options> {
+    static constexpr bool supports_atomic = true;
+    static constexpr bool supports_atomic_bitwise = false;
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch(__gm__ T* src, int32_t pe)
+    {
+        return aclshmemx_mte_atomic_fetch<T>(src, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_set(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_mte_atomic_set<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_compare_swap(__gm__ T* dst, T cond, T value, int32_t pe)
+    {
+        return aclshmemx_mte_atomic_compare_swap<T>(dst, cond, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_swap(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_mte_atomic_swap<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_inc(__gm__ T* dst, int32_t pe)
+    {
+        aclshmemx_mte_atomic_inc<T>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_mte_atomic_add<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_inc(__gm__ T* dst, int32_t pe)
+    {
+        return aclshmemx_mte_atomic_fetch_inc<T>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_mte_atomic_fetch_add<T>(dst, value, pe);
     }
 };
 

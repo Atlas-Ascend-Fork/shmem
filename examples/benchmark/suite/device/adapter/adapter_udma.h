@@ -11,6 +11,7 @@
 #define SHMEMI_BENCHMARK_ADAPTER_UDMA_H
 
 #include "adapter_rma_base.h"
+#include "adapter_amo_base.h"
 #include "device/gm2gm/engine/shmem_device_udma.h"
 
 template <pipe_t PIPE = PIPE_MTE3, uint32_t ODR = ACLSHMEMX_UDMA_ODR_NO, uint32_t FENCE = 0>
@@ -24,6 +25,14 @@ struct aclshmem_benchmark_udma_rma_options {
 
 template <>
 struct aclshmem_benchmark_rma_options<aclshmem_benchmark_backend_t::UDMA> : aclshmem_benchmark_udma_rma_options<> {};
+
+template <uint32_t ODR = ACLSHMEMX_UDMA_ODR_NO, uint32_t FENCE = 0>
+struct aclshmem_benchmark_udma_amo_options {
+    inline static constexpr aclshmemx_udma_op_config_t config{1U, 0U, FENCE, ODR};
+};
+
+template <>
+struct aclshmem_benchmark_amo_options<aclshmem_benchmark_backend_t::UDMA> : aclshmem_benchmark_udma_amo_options<> {};
 
 template <typename Options>
 struct aclshmem_benchmark_rma<aclshmem_benchmark_backend_t::UDMA, Options> {
@@ -189,6 +198,97 @@ struct aclshmem_benchmark_rma<aclshmem_benchmark_backend_t::UDMA, Options> {
 #else
         aclshmemx_udma_qp_quiet(pe, qp_idx);
 #endif
+    }
+};
+
+// Preserve the native atomic API's workspace, queue ownership and completion requirements.
+template <typename Options>
+struct aclshmem_benchmark_amo<aclshmem_benchmark_backend_t::UDMA, Options> {
+    static constexpr bool supports_atomic = true;
+    static constexpr bool supports_atomic_bitwise = true;
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch(__gm__ T* src, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch<T, Options::config>(src, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_set(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_udma_atomic_set<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_compare_swap(__gm__ T* dst, T cond, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_compare_swap<T, Options::config>(dst, cond, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_swap(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_swap<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_inc(__gm__ T* dst, int32_t pe)
+    {
+        aclshmemx_udma_atomic_inc<T, Options::config>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_udma_atomic_add<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_inc(__gm__ T* dst, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch_inc<T, Options::config>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch_add<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_and(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_udma_atomic_and<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_or(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_udma_atomic_or<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_xor(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_udma_atomic_xor<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_and(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch_and<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_or(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch_or<T, Options::config>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_xor(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_udma_atomic_fetch_xor<T, Options::config>(dst, value, pe);
     }
 };
 

@@ -23,13 +23,17 @@ if(NOT SOC_TYPE MATCHES "^(Ascend950|Ascend910B)$")
 endif()
 
 set(p2p_backends mte sdma rdma)
+set(available_cases p2p incast broadcast alltoall)
 if(SOC_TYPE STREQUAL "Ascend950")
     list(APPEND p2p_backends udma)
+    list(APPEND available_cases atomic)
 endif()
-if(NOT worker STREQUAL "p2p" OR NOT engine IN_LIST p2p_backends)
+if(NOT worker IN_LIST available_cases OR NOT engine IN_LIST p2p_backends OR
+   (worker STREQUAL "atomic" AND engine STREQUAL "sdma") OR
+   (worker MATCHES "^(incast|broadcast|alltoall)$" AND SOC_TYPE STREQUAL "Ascend950" AND engine STREQUAL "sdma"))
     message(FATAL_ERROR "Unsupported Benchmark pair ${worker}/${engine} for ${SOC_TYPE}")
 endif()
-if(ACLSHMEM_RELAY_SUPPORT AND NOT engine STREQUAL "udma")
+if(ACLSHMEM_RELAY_SUPPORT AND (NOT worker STREQUAL "p2p" OR NOT engine STREQUAL "udma"))
     message(FATAL_ERROR "Benchmark Relay requires Ascend950 p2p/udma")
 endif()
 if(engine STREQUAL "rdma")
@@ -39,8 +43,12 @@ if(engine STREQUAL "rdma")
     if(SOC_TYPE STREQUAL "Ascend950" AND NOT RDMA_BACKEND_UPPER MATCHES "^(XSCALE|HNS_1825)$")
         message(FATAL_ERROR "Ascend950 Benchmark RDMA requires XSCALE or HNS_1825")
     endif()
+    if(worker STREQUAL "atomic" AND NOT RDMA_BACKEND_UPPER STREQUAL "XSCALE")
+        message(FATAL_ERROR "Benchmark Atomic RDMA requires XSCALE")
+    endif()
 endif()
 
+string(TOUPPER "${worker}" case_upper)
 string(TOUPPER "${engine}" engine_upper)
 set(pair_definitions BENCHMARK_HAS_${engine_upper} BENCHMARK_CASE_NAME="${worker}"
     BENCHMARK_BACKEND=${engine_upper} BENCHMARK_ENGINE_NAME="${engine}")
@@ -56,8 +64,14 @@ if(engine STREQUAL "rdma")
     endif()
 endif()
 
+if(worker STREQUAL "p2p")
+    set(kernel "${DEVICE_DIR}/case_kernel/case_p2p/backend/p2p_${engine}.cpp")
+else()
+    set(kernel "${DEVICE_DIR}/case_kernel/case_${worker}/${worker}_kernel.cpp")
+endif()
+
 add_library(shmem_benchmark_kernel SHARED)
-target_sources(shmem_benchmark_kernel PRIVATE "${DEVICE_DIR}/case_kernel/case_p2p/backend/p2p_${engine}.cpp")
+target_sources(shmem_benchmark_kernel PRIVATE "${kernel}")
 target_compile_definitions(shmem_benchmark_kernel PRIVATE ${pair_definitions})
 target_compile_options(shmem_benchmark_kernel PRIVATE ${CMAKE_CCE_COMPILE_OPTIONS} ${CCE_AICORE_ARCH} ${SANITIZER_FLAGS})
 target_include_directories(shmem_benchmark_kernel PRIVATE
@@ -79,8 +93,8 @@ if(UNIFIED_DLOG_LIB)
 endif()
 
 add_executable(shmem_benchmark suite/host/host_runtime.cpp suite/host/common/runtime.cpp
-    suite/host/case/p2p/p2p_host.cpp)
-target_compile_definitions(shmem_benchmark PRIVATE ${pair_definitions})
+    "suite/host/case/${worker}/${worker}_host.cpp")
+target_compile_definitions(shmem_benchmark PRIVATE ${pair_definitions} BENCHMARK_CASE_${case_upper})
 target_compile_options(shmem_benchmark PRIVATE ${CMAKE_CPP_COMPILE_OPTIONS})
 target_include_directories(shmem_benchmark PRIVATE
     ${PROJECT_SOURCE_DIR}/include

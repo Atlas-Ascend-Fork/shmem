@@ -25,8 +25,8 @@ TARGET=shmem_benchmark
 die() { echo "[ERROR] $*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
-Usage: bash build.sh --soc-type Ascend910B|Ascend950 --case p2p --engine mte|sdma|udma|rdma [options]
-  --case p2p                  Select the P2P worker
+Usage: bash build.sh --soc-type Ascend910B|Ascend950 --case NAME --engine mte|sdma|udma|rdma [options]
+  --case NAME                 Select p2p, broadcast, incast, alltoall, atomic
   --engine mte|sdma|udma|rdma  Select one backend
   --enable-mssanitizer        Instrument the device kernel for msSanitizer
   --enable-relay              Build the Ascend950 UDMA relay variant
@@ -60,10 +60,18 @@ done
 case "$SOC_TYPE" in Ascend910B|Ascend950) ;; *) die "--soc-type must be Ascend910B or Ascend950" ;; esac
 [[ -n "$CASE_NAME" && -n "$ENGINE" ]] || die "--case and --engine are required"
 case "$ENGINE" in mte|sdma|udma|rdma) ;; *) die "Invalid --engine: $ENGINE" ;; esac
-[[ "$CASE_NAME" == p2p ]] || die "Unsupported benchmark case: $CASE_NAME"
-[[ "$SOC_TYPE" == Ascend950 || "$ENGINE" != udma ]] || die "UDMA requires Ascend950"
+case "$CASE_NAME:$ENGINE" in
+    p2p:*|incast:*|broadcast:*|alltoall:*|atomic:mte|atomic:udma|atomic:rdma) ;;
+    *) die "Unsupported benchmark pair: $CASE_NAME/$ENGINE" ;;
+esac
+[[ "$SOC_TYPE" == Ascend950 || ( "$ENGINE" != udma && "$CASE_NAME" != atomic ) ]] ||
+    die "UDMA and Atomic require Ascend950"
+case "$CASE_NAME:$ENGINE:$SOC_TYPE" in
+    incast:sdma:Ascend950|broadcast:sdma:Ascend950|alltoall:sdma:Ascend950)
+        die "SDMA Team requires Ascend910B" ;;
+esac
 if [[ "$RELAY_SUPPORT" == ON ]]; then
-    [[ "$SOC_TYPE" == Ascend950 && "$ENGINE" == udma ]] ||
+    [[ "$SOC_TYPE" == Ascend950 && "$CASE_NAME" == p2p && "$ENGINE" == udma ]] ||
         die "--enable-relay requires the Ascend950 p2p/udma pair"
 fi
 if [[ -n "$RDMA_BACKEND" ]]; then
@@ -72,6 +80,7 @@ if [[ -n "$RDMA_BACKEND" ]]; then
 elif [[ "$ENGINE" == rdma && "$SOC_TYPE" == Ascend950 ]]; then
     die "Ascend950 RDMA requires --rdma-backend XSCALE or HNS_1825"
 fi
+[[ "$CASE_NAME:$ENGINE" != atomic:rdma || "$RDMA_BACKEND" == XSCALE ]] || die "Atomic RDMA requires XSCALE"
 variant="${SOC_TYPE}-${RDMA_BACKEND:-default}-${RELAY_SUPPORT}-OFF-${MSSANITIZER}"
 : "${BUILD_DIR:=${SCRIPT_DIR}/artifacts/build/${CASE_NAME}/${ENGINE}-${variant}}"
 

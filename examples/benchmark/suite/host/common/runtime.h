@@ -23,6 +23,8 @@ struct SessionOptions : CommonOptions {
     uint32_t qp_per_peer;
     // Some explicit-QP workers configure the engine even at width 1.
     bool is_qp_count_explicit = false;
+    // Rooted collectives use vector WORLD control for SDMA/direct UDMA.
+    bool is_rooted_team = false;
     uint32_t vector_width = 1;
     // Unset for cases that do not configure UDMA shared jetty.
     std::optional<bool> udma_shared_jetty = std::nullopt;

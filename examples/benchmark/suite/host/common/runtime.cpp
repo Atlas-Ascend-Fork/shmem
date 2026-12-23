@@ -99,7 +99,7 @@ int open_runtime(const SessionOptions& options, const BufferLayout& layout, Runt
         return -1;
     }
     if (options.udma_shared_jetty.has_value() &&
-        (options.backend != aclshmem_benchmark_backend_t::UDMA || options.n_pes != 2)) {
+        (options.backend != aclshmem_benchmark_backend_t::UDMA || options.is_rooted_team || options.n_pes != 2)) {
         std::cerr << "[ERROR] shared jetty requires ordinary two-PE UDMA P2P" << std::endl;
         return ACL_ERROR_INVALID_PARAM;
     }
@@ -138,7 +138,14 @@ int open_runtime(const SessionOptions& options, const BufferLayout& layout, Runt
     attributes.comm_args = &uid;
     const auto data_engine = backend_to_engine(options.backend);
     attributes.option_attr.data_op_engine_type = data_engine;
-    if (options.udma_shared_jetty.has_value()) {
+    if (options.is_rooted_team && (options.backend == aclshmem_benchmark_backend_t::SDMA ||
+                                   options.backend == aclshmem_benchmark_backend_t::UDMA)) {
+        attributes.option_attr.data_op_engine_type =
+            static_cast<data_op_engine_type_t>(data_engine | ACLSHMEM_DATA_OP_MTE);
+        if (options.backend == aclshmem_benchmark_backend_t::UDMA) {
+            attributes.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_DISABLED;
+        }
+    } else if (options.udma_shared_jetty.has_value()) {
         attributes.runtime_config.udma_shared_jetty =
             *options.udma_shared_jetty ? ACLSHMEM_CONFIG_ENABLED : ACLSHMEM_CONFIG_DISABLED;
     }

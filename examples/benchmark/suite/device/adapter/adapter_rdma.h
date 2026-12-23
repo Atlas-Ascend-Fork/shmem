@@ -11,6 +11,7 @@
 #define SHMEMI_BENCHMARK_ADAPTER_RDMA_H
 
 #include "adapter_rma_base.h"
+#include "adapter_amo_base.h"
 #include "device/gm2gm/engine/shmem_device_rdma.h"
 
 // XSCALE/HNS_1825 support explicit QPs; IN_DIE only supports QP 0.
@@ -77,6 +78,97 @@ struct aclshmem_benchmark_rma<aclshmem_benchmark_backend_t::RDMA, Options> {
         } else {
             aclshmemx_roce_quiet(pe, buf, sync_id);
         }
+    }
+};
+
+// Preserve the native atomic API's workspace, queue ownership and completion requirements.
+template <typename Options>
+struct aclshmem_benchmark_amo<aclshmem_benchmark_backend_t::RDMA, Options> {
+    static constexpr bool supports_atomic = BENCHMARK_RDMA_EXPLICIT_QP != 0;
+    static constexpr bool supports_atomic_bitwise = supports_atomic;
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch(__gm__ T* src, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch<T>(src, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_set(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_roce_atomic_set<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_compare_swap(__gm__ T* dst, T cond, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_compare_swap<T>(dst, cond, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_swap(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_swap<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_inc(__gm__ T* dst, int32_t pe)
+    {
+        aclshmemx_roce_atomic_inc<T>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_roce_atomic_add<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_inc(__gm__ T* dst, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch_inc<T>(dst, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_add(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch_add<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_and(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_roce_atomic_and<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_or(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_roce_atomic_or<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE void atomic_xor(__gm__ T* dst, T value, int32_t pe)
+    {
+        aclshmemx_roce_atomic_xor<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_and(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch_and<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_or(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch_or<T>(dst, value, pe);
+    }
+
+    template <typename T>
+    static ACLSHMEM_DEVICE T atomic_fetch_xor(__gm__ T* dst, T value, int32_t pe)
+    {
+        return aclshmemx_roce_atomic_fetch_xor<T>(dst, value, pe);
     }
 };
 
