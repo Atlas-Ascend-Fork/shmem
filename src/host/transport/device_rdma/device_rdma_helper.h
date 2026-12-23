@@ -27,12 +27,24 @@ constexpr uint8_t DEFAULT_RDMA_SL = 4;
 constexpr uint8_t DEFAULT_ROCE_RETRY_CNT = 7;
 constexpr uint8_t DEFAULT_ROCE_RETRY_INTERVAL = 20;
 
+constexpr uint8_t HNS_1825_DEFAULT_SGID_INDEX = 1;
+constexpr uint8_t HNS_1825_DEFAULT_MTU_SHIFT = 4;
+constexpr uint8_t HNS_1825_DEFAULT_DB_COS = 0x7;
+
+struct Hns1825SqVendorFields {
+    bool present;
+    uint8_t mtuShift;
+    uint8_t dbCos;
+    uint8_t sgidIndex;
+};
+
 Result ParseDeviceNic(const std::string& nic, uint16_t& port);
 Result ParseDeviceNic(const std::string& nic, mf_sockaddr& address);
 std::string GenerateDeviceNic(net_addr_t ip, uint16_t port);
 uint8_t GetEnvUint8(
     const char* envName, uint8_t defaultValue, long minVal, long maxVal, bool requireMultipleOf4 = false);
 Result GetDeviceNicPort(const mf_sockaddr& address, uint16_t& port);
+Hns1825SqVendorFields DecodeHns1825SqVendorFields(uint64_t vendorFields, uint8_t splitDbMtuShift) noexcept;
 } // namespace device
 } // namespace transport
 } // namespace shm

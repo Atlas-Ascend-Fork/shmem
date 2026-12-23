@@ -21,6 +21,14 @@
 namespace shm {
 namespace transport {
 namespace device {
+namespace {
+constexpr uint32_t HNS_1825_DB_VENDOR_FIELD_MASK = 0x7;
+constexpr uint32_t HNS_1825_DB_COS_SHIFT = 24;
+constexpr uint32_t HNS_1825_MTU_SHIFT_SHIFT = 50;
+constexpr uint32_t HNS_1825_SGID_INDEX_SHIFT = 53;
+constexpr uint64_t HNS_1825_SGID_INDEX_MASK = 0x7f;
+} // namespace
+
 Result ParseDeviceNic(const std::string& nic, uint16_t& port)
 {
     if (!utils::StringUtil::String2Uint(nic, port) || port == 0) {
@@ -209,6 +217,44 @@ Result GetDeviceNicPort(const mf_sockaddr& address, uint16_t& port)
         return ACLSHMEM_INVALID_PARAM;
     }
     return ACLSHMEM_SUCCESS;
+}
+
+Hns1825SqVendorFields DecodeHns1825SqVendorFields(uint64_t vendorFields, uint8_t splitDbMtuShift) noexcept
+{
+    Hns1825SqVendorFields decoded{
+        vendorFields != 0, splitDbMtuShift, HNS_1825_DEFAULT_DB_COS, HNS_1825_DEFAULT_SGID_INDEX};
+    if (vendorFields == 0) {
+        return decoded;
+    }
+
+    if ((vendorFields & ~0xffULL) == 0) {
+        // The transition ABI stored COS alone in the low byte.
+        if (vendorFields <= HNS_1825_DB_VENDOR_FIELD_MASK) {
+            decoded.mtuShift = HNS_1825_DEFAULT_MTU_SHIFT;
+            decoded.dbCos = static_cast<uint8_t>(vendorFields);
+            return decoded;
+        }
+        decoded.present = false;
+        return decoded;
+    }
+
+    // MTU is mandatory in the packed ABI and is nonzero for supported RoCE QPs.
+    // Use it to distinguish packed data from unused or legacy tail bytes.
+    const auto packedMtuShift =
+        static_cast<uint8_t>((vendorFields >> HNS_1825_MTU_SHIFT_SHIFT) & HNS_1825_DB_VENDOR_FIELD_MASK);
+    if (packedMtuShift == 0) {
+        decoded.present = false;
+        return decoded;
+    }
+
+    // Decode known fields and ignore future extension bits.
+    decoded.mtuShift = packedMtuShift;
+    decoded.dbCos = static_cast<uint8_t>((vendorFields >> HNS_1825_DB_COS_SHIFT) & HNS_1825_DB_VENDOR_FIELD_MASK);
+    const auto packedSgidIndex =
+        static_cast<uint8_t>((vendorFields >> HNS_1825_SGID_INDEX_SHIFT) & HNS_1825_SGID_INDEX_MASK);
+    // Older HCOMM versions leave SGID unset. HNS_1825 index 0 is reserved for the local IP.
+    decoded.sgidIndex = packedSgidIndex == 0 ? HNS_1825_DEFAULT_SGID_INDEX : packedSgidIndex;
+    return decoded;
 }
 } // namespace device
 } // namespace transport

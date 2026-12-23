@@ -127,6 +127,7 @@ ACLSHMEM_DEVICE bool ReadWq(
     out->wq.db_sw_addr = source->db_sw_addr;
     out->wq.mtu_shift = source->mtu_shift;
     out->wq.db_cos = source->db_cos;
+    out->wq.sgid_index = source->sgid_index;
     return true;
 }
 

@@ -385,10 +385,11 @@ struct AiQpRMAWQ {
     uint64_t atomicAddr{0}; // device addr for atomic fetch or swapped data
     uint32_t atomicLkey{0}; // lkey for atomicAddr
     // (Ascend950) hns1825-specific fields
-    uint64_t dbSwVa{0};  // software shadow doorbell address
-    uint8_t mtuShift{4}; // MTU shift for WQE size calculation
-    uint8_t dbCos{0x7};  // SQ doorbell COS for HNS_1825 hardware priority
-    uint8_t reserved[6]; // padding
+    uint64_t dbSwVa{0};   // software shadow doorbell address
+    uint8_t mtuShift{4};  // MTU shift for WQE size calculation
+    uint8_t dbCos{0x7};   // SQ doorbell COS for HNS_1825 hardware priority
+    uint8_t sgidIndex{1}; // source GID index for the HNS_1825 SQ doorbell
+    uint8_t reserved[5];  // padding
 };
 
 struct AiQpRMACQ {

@@ -135,6 +135,7 @@ bool ReadWqSnapshot(uint64_t src, AiQpRMAWQ& dst, aclshmemi_rdma_exception_repor
     dst.dbSwVa = entry.wq.db_sw_addr;
     dst.mtuShift = entry.wq.mtu_shift;
     dst.dbCos = entry.wq.db_cos;
+    dst.sgidIndex = entry.wq.sgid_index;
     return true;
 }
 
@@ -750,10 +751,11 @@ int aclshmemi_exception_report_dump_rdma(bool detail_enabled)
                     << sq.tailAddr << ",dbMode=" << std::dec << static_cast<int>(sq.dbMode) << ",dbAddr=0x" << std::hex
                     << sq.dbAddr << ",dbSwVa=0x" << sq.dbSwVa << ",sl=" << std::dec << sq.sl << ",mtuShift="
                     << static_cast<uint32_t>(sq.mtuShift) << ",dbCos=" << static_cast<uint32_t>(sq.dbCos)
-                    << "} scq={bufAddr=0x" << std::hex << scq.bufAddr << ",cqeSize=" << std::dec << CqeStride(scq)
-                    << ",depth=" << scq.depth << ",headAddr=0x" << std::hex << scq.headAddr << ",tailAddr=0x"
-                    << scq.tailAddr << ",dbMode=" << std::dec << static_cast<int>(scq.dbMode) << ",dbAddr=0x"
-                    << std::hex << scq.dbAddr << ",dbSwVa=0x" << scq.dbSwVa << std::dec << "}");
+                    << ",sgidIndex=" << static_cast<uint32_t>(sq.sgidIndex) << "} scq={bufAddr=0x" << std::hex
+                    << scq.bufAddr << ",cqeSize=" << std::dec << CqeStride(scq) << ",depth=" << scq.depth
+                    << ",headAddr=0x" << std::hex << scq.headAddr << ",tailAddr=0x" << scq.tailAddr
+                    << ",dbMode=" << std::dec << static_cast<int>(scq.dbMode) << ",dbAddr=0x" << std::hex << scq.dbAddr
+                    << ",dbSwVa=0x" << scq.dbSwVa << std::dec << "}");
                 complete = DumpCq(
                                instance_id, source.rank_id, rank, qp, sq.wqn, sq_head, sq_head_read, cq_head,
                                cq_head_read, sq, scq, mr_read ? &mr : nullptr, entry) &&

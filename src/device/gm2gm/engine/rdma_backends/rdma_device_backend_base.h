@@ -198,6 +198,7 @@ struct aclshmemi_roce_aggregate_cache_t {
             uint32_t sq_wqn;
             uint8_t sq_mtu_shift;
             uint8_t sq_db_cos;
+            uint8_t sq_sgid_index;
         } hns_1825;
     } backend;
 };
