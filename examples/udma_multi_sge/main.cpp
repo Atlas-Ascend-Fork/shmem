@@ -8,6 +8,10 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -26,6 +30,54 @@ int f_pe = 0;
 int f_npu = 0;
 
 aclshmemx_uniqueid_t default_flag_uid;
+
+// Notify all ranks and exit without collective cleanup; some bootstrap implementations return.
+[[noreturn]] static void abort_after_shmem_init()
+{
+    std::fflush(nullptr);
+    aclshmem_global_exit(EXIT_FAILURE);
+    std::_Exit(EXIT_FAILURE);
+}
+
+static bool is_valid_ipport(const char* text)
+{
+    if (text == nullptr) {
+        return false;
+    }
+    const size_t length = std::strlen(text);
+    if (length == 0 || length >= ACLSHMEM_MAX_IP_PORT_LEN) {
+        return false;
+    }
+    constexpr const char kPrefix[] = "tcp://";
+    constexpr size_t kPrefixLength = sizeof(kPrefix) - 1;
+    if (std::strncmp(text, kPrefix, kPrefixLength) != 0) {
+        return false;
+    }
+    const char* host_begin = text + kPrefixLength;
+    const char* colon = std::strrchr(host_begin, ':');
+    if (colon == nullptr || colon == host_begin) {
+        return false;
+    }
+    for (const char* cursor = host_begin; cursor < colon; ++cursor) {
+        const unsigned char ch = static_cast<unsigned char>(*cursor);
+        if (!std::isalnum(ch) && ch != '-' && ch != '.') {
+            return false;
+        }
+    }
+    const char* port_text = colon + 1;
+    if (*port_text == '\0') {
+        return false;
+    }
+    for (const char* cursor = port_text; *cursor != '\0'; ++cursor) {
+        if (*cursor < '0' || *cursor > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    char* end = nullptr;
+    const long port = std::strtol(port_text, &end, 10);
+    return errno != ERANGE && end != nullptr && *end == '\0' && port >= 1025 && port <= 65535;
+}
 
 static uint8_t pattern_byte(uint32_t pe, uint32_t segment, uint32_t offset)
 {
@@ -138,7 +190,7 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
 {
     const uint32_t rank = static_cast<uint32_t>(pe_id);
     const uint32_t pe_size = static_cast<uint32_t>(n_pes);
-    const int32_t device_id = pe_id % g_npus + f_npu;
+    const int32_t device_id = pe_id - f_pe + f_npu;
     const size_t gather_total = static_cast<size_t>(pe_size) * GATHER_BYTES;
     const size_t scatter_total = static_cast<size_t>(pe_size) * SCATTER_SPAN;
     const size_t signal_total = static_cast<size_t>(pe_size) * sizeof(uint64_t);
@@ -160,14 +212,21 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
     bool device_set = false;
     bool stream_created = false;
     bool shmem_inited = false;
-    bool global_exit_requested = false;
 
-    auto request_global_exit = [&global_exit_requested]() {
-        if (!global_exit_requested) {
-            global_exit_requested = true;
-            aclshmem_global_exit(EXIT_FAILURE);
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+    // Direct UDMA requires QP0 to every peer; an explicit bitmap makes missing routes fail together during init.
+    std::vector<uint64_t> qp_bitmap(static_cast<size_t>(n_pes), 0);
+    for (int peer = 0; peer < n_pes; ++peer) {
+        if (peer != pe_id) {
+            qp_bitmap[peer] = 1ULL;
         }
-    };
+    }
+    aclshmem_udma_qp_config_t qp_config{};
+    qp_config.peer_count = static_cast<uint32_t>(n_pes);
+    qp_config.words_per_peer = 1;
+    qp_config.qp_bitmap = qp_bitmap.data();
+#endif
+
     auto check_init = [&](int ret, const char* what) {
         if (ret != 0) {
             ERROR_LOG("pe%d: %s failed, ret=%d", pe_id, what, ret);
@@ -177,11 +236,9 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
         return true;
     };
     auto check_post_init = [&](int ret, const char* what) {
-        if (check_init(ret, what)) {
-            return true;
+        if (!check_init(ret, what)) {
+            abort_after_shmem_init();
         }
-        request_global_exit();
-        return false;
     };
     auto record_cleanup = [&](int ret, const char* what) {
         if (ret != 0) {
@@ -213,6 +270,10 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
                 test_set_attr(pe_id, n_pes, local_mem_size, ipport, default_flag_uid, &attributes), "test_set_attr")) {
             break;
         }
+        attributes.comm_args = nullptr;
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+        attributes.runtime_config.udma_qp_config = &qp_config;
+#endif
         attributes.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
         if (!check_init(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attributes), "aclshmemx_init_attr")) {
             break;
@@ -231,9 +292,7 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
         if (src_segments == nullptr || put_dst == nullptr || get_src == nullptr || scatter_dst == nullptr ||
             signal_dst == nullptr || signals == nullptr || desc_src == nullptr || desc_get == nullptr) {
             ERROR_LOG("pe%d: failed to allocate symmetric memory", pe_id);
-            status = -1;
-            request_global_exit();
-            break;
+            abort_after_shmem_init();
         }
 
         // Local scattered source shared by put_nbi and put_signal_nbi.
@@ -274,35 +333,25 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
             !copy_h2d(signals, host_signals.data(), signal_total, rank, "signal words") ||
             !copy_h2d(desc_src, host_desc_src.data(), desc_src_bytes, rank, "source SGE descriptors") ||
             !copy_h2d(desc_get, host_desc_get.data(), desc_get_bytes, rank, "get SGE descriptors")) {
-            status = -1;
-            request_global_exit();
-            break;
+            abort_after_shmem_init();
         }
 
         // Wait for every PE to finish its H2D initialization before any peer write starts.
-        if (!check_post_init(aclshmem_barrier(ACLSHMEM_TEAM_WORLD), "aclshmem_barrier (H2D initialization)")) {
-            break;
-        }
+        check_post_init(aclshmem_barrier(ACLSHMEM_TEAM_WORLD), "aclshmem_barrier (H2D initialization)");
 
 #if defined(ENABLE_ASCENDC_DUMP)
         int malloc_ret = aclrtMalloc(reinterpret_cast<void**>(&dump), DEBUG_DUMP_SIZE, ACL_MEM_MALLOC_HUGE_FIRST);
         if (malloc_ret != ACL_SUCCESS || dump == nullptr) {
             ERROR_LOG("pe%d: aclrtMalloc for dump failed, ret=%d", pe_id, malloc_ret);
-            status = (malloc_ret != ACL_SUCCESS) ? malloc_ret : -1;
-            request_global_exit();
-            break;
+            abort_after_shmem_init();
         }
 #endif
 
         launch_udma_multi_sge(1, stream, put_dst, get_src, signal_dst, signals, desc_src, desc_get, dump);
-        if (!check_post_init(aclrtSynchronizeStream(stream), "aclrtSynchronizeStream")) {
-            break;
-        }
+        check_post_init(aclrtSynchronizeStream(stream), "aclrtSynchronizeStream");
 
         // Wait for every PE's kernel to finish before reading back the symmetric buffers.
-        if (!check_post_init(aclshmem_barrier(ACLSHMEM_TEAM_WORLD), "aclshmem_barrier (peer writes)")) {
-            break;
-        }
+        check_post_init(aclshmem_barrier(ACLSHMEM_TEAM_WORLD), "aclshmem_barrier (peer writes)");
 
 #if defined(ENABLE_ASCENDC_DUMP)
         Adx::AdumpPrintWorkSpace(dump, DEBUG_DUMP_SIZE, stream, "udma_multi_sge");
@@ -312,24 +361,15 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
             !copy_d2h(host_scatter.data(), scatter_dst, scatter_total, rank, "scatter result") ||
             !copy_d2h(host_signal.data(), signal_dst, gather_total, rank, "signal result") ||
             !copy_d2h(host_signals.data(), signals, signal_total, rank, "signal words")) {
-            status = -1;
-            request_global_exit();
-            break;
+            abort_after_shmem_init();
         }
 
         if (!check_results(host_put, host_scatter, host_signal, host_signals, rank, pe_size)) {
-            status = -1;
-            request_global_exit();
-            break;
+            abort_after_shmem_init();
         }
         INFO_LOG("check transport result success, pe=%d", pe_id);
     } while (false);
 
-    // A failure after SHMEM initialization may occur on only one PE. Request global exit and do not enter
-    // collective free/finalize from this PE; the launcher reaps the other local PEs.
-    if (global_exit_requested) {
-        return EXIT_FAILURE;
-    }
     if (shmem_inited) {
         if (desc_get != nullptr) {
             aclshmem_free(desc_get);
@@ -376,9 +416,13 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
 
 static bool parse_int_arg(const char* text, int& value)
 {
+    if (text == nullptr || text[0] == '\0') {
+        return false;
+    }
+    errno = 0;
     char* end = nullptr;
     long parsed = std::strtol(text, &end, 10);
-    if (end == text || *end != '\0') {
+    if (errno == ERANGE || end == text || *end != '\0' || parsed < INT_MIN || parsed > INT_MAX) {
         return false;
     }
     value = static_cast<int>(parsed);
@@ -401,7 +445,7 @@ int main(int argc, char* argv[])
         return 1;
     }
     ipport = argv[arg_idx++];
-    if (ipport == nullptr || ipport[0] == '\0') {
+    if (!is_valid_ipport(ipport)) {
         ERROR_LOG("Invalid ipport argument");
         return 1;
     }
@@ -410,8 +454,13 @@ int main(int argc, char* argv[])
         ERROR_LOG("Invalid numeric argument for g_npus, f_pe or f_npu");
         return 1;
     }
-    if (n_pes <= 0 || pe_id < 0 || pe_id >= n_pes || g_npus <= 0 || g_npus < n_pes || f_pe < 0 || f_npu < 0) {
-        ERROR_LOG("Invalid argument range: require 1 <= n_pes <= g_npus, 0 <= pe_id < n_pes, f_pe >= 0, f_npu >= 0");
+    if (n_pes < 2 || n_pes > ACLSHMEM_MAX_PES || pe_id < 0 || pe_id >= n_pes || g_npus <= 0 || f_pe < 0 ||
+        pe_id < f_pe || pe_id - f_pe >= g_npus || static_cast<long long>(f_pe) + g_npus > n_pes || f_npu < 0 ||
+        static_cast<long long>(f_npu) + g_npus > INT_MAX) {
+        ERROR_LOG(
+            "Invalid argument range: require 2 <= n_pes <= %d, 0 <= pe_id < n_pes, f_pe >= 0, g_npus > 0, "
+            "f_pe + g_npus <= n_pes, f_pe <= pe_id < f_pe + g_npus, f_npu >= 0",
+            ACLSHMEM_MAX_PES);
         ERROR_LOG("Usage: %s <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu>", argv[0]);
         return 1;
     }

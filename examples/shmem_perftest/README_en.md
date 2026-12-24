@@ -96,7 +96,7 @@ The following table lists the parameters supported by the outer-layer `run.sh` a
 > - **ascendc_perftest**: `put` / `get` / `ub2gm_local` / `ub2gm_remote` / `gm2ub_local` / `gm2ub_remote` / `all`
 > - **mte_perftest / rdma_perftest**: `put` / `bi_put` / `get` / `bi_get` / `all`
 > - **sdma_perftest**: `put` / `bi_put` / `get` / `bi_get` (only `get` is supported on Ascend 950PR&950DT products)
-> - **udma_perftest**: `put` / `bi_put` / `get` / `bi_get` / `put_signal` / `all`
+> - **udma_perftest**: `put` / `bi_put` / `get` / `bi_get` / `put_signal` / `put_value` / `put_reduce` / `all`
 > - **simt_rma_perftest**: `put` / `get` (determined by the compile-time constant `OP_TYPE`; `-t` only performs a consistency check)
 > - **simt_rma_ub2gm_perftest**: `put` / `get` (same as above, determined by the compile-time constant `OP_TYPE`; `none` is not supported)
 >

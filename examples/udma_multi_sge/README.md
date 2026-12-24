@@ -18,62 +18,47 @@
 
 ## 使用方式
 
-```bash
-# 在 shmem/ 目录构建
-bash scripts/build.sh -clean -examples -soc_type Ascend950
+1. 在 shmem/ 目录编译：
 
-# 默认 2 PE
-bash examples/udma_multi_sge/run.sh
+    ```bash
+    bash scripts/build.sh -clean -examples -soc_type Ascend950
+    ```
 
-# 指定 PE 数（不超过本机可用 NPU 数）
-bash examples/udma_multi_sge/run.sh -pes 4 -gnpus 4
-```
+2. 在 shmem/ 目录运行：
+
+    ```bash
+    bash examples/udma_multi_sge/run.sh # 默认 2 个 PE
+    bash examples/udma_multi_sge/run.sh -pes 4 # 指定 4 个 PE
+    # 多机场景：两台机器分别执行，使用相同的 -pes 和节点 0 可达的 -ipport（示例 IP 替换为实际 PE0 地址）
+    bash examples/udma_multi_sge/run.sh -pes 8 -gnpus 4 -fpe 0 -fnpu 0 -ipport tcp://192.168.1.10:8899 # 节点 0
+    bash examples/udma_multi_sge/run.sh -pes 8 -gnpus 4 -fpe 4 -fnpu 0 -ipport tcp://192.168.1.10:8899 # 节点 1
+    ```
+
+3. `run.sh` 命令行参数说明：
+
+    ```bash
+    bash examples/udma_multi_sge/run.sh [-pes N] [-gnpus N] [-fpe ID] [-fnpu ID] [-ipport ADDR]
+    ```
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `-pes <N>` | `2` | 全局 PE 数量，范围 2..16384 |
+| `-gnpus <N>` | 与 `-pes` 相同 | 本机启动的 PE/NPU 数量，需满足 `-fpe + -gnpus <= -pes` |
+| `-fpe <ID>` | `0` | 本机使用的第一个全局 PE 号 |
+| `-fnpu <ID>` | `0` | 本机使用的第一张 NPU 卡号 |
+| `-ipport <ADDR>` | `tcp://127.0.0.1:8899` | SHMEM 初始化地址，格式为 `tcp://<IP>:<端口号>` 或 `<IP>:<端口号>`，端口范围 1025..65535 |
 
 成功时每个 PE 输出 `[INFO] check transport result success, pe=<id>` 和 `[INFO] [SUCCESS] demo run success in pe <id>`。
 
-命令行参数：
+缺少选项值、使用未知选项或参数非法时会输出错误并返回非零。
 
-```text
-udma_multi_sge <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu>
-```
+默认每个 PE 进程超时时间为 180 秒，可通过环境变量 `DEMO_TIMEOUT` 调整。
 
-缺少选项值时会打印用法并返回非零。
+## 接口与约束
 
-## 接口摘要
+接口声明与调用约束见 [`include/device/gm2gm/engine/shmem_device_udma.h`](../../include/device/gm2gm/engine/shmem_device_udma.h)：
 
-```cpp
-// put：本地多段 -> 远端连续
-template <typename T, pipe_t WQE_PIPE = PIPE_MTE3, const aclshmemx_udma_op_config_t& CONFIG = ...>
-ACLSHMEM_DEVICE void aclshmemx_udma_put_nbi(
-    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, __ubuf__ uint8_t* wqe_buf,
-    uint32_t sge_count, int pe, uint32_t sync_id = 0);
-
-// get：远端连续 -> 本地多段
-ACLSHMEM_DEVICE void aclshmemx_udma_get_nbi(
-    __gm__ const aclshmemx_sge_t* dst_sges, __gm__ T* src, __ubuf__ uint8_t* wqe_buf,
-    uint32_t sge_count, int pe, uint32_t sync_id = 0);
-
-// put + 远端 signal
-ACLSHMEM_DEVICE void aclshmemx_udma_put_signal_nbi(
-    __gm__ T* dst, __gm__ const aclshmemx_sge_t* src_sges, uint32_t sge_count,
-    __gm__ uint64_t* sig_addr, uint64_t signal, int pe, __ubuf__ uint8_t* buf, uint32_t sync_id = 0);
-```
-
-SGE 类型：
-
-```cpp
-struct aclshmemx_sge_t {
-    uint64_t addr;      // 本地段 GM 地址
-    uint32_t len;       // 段长度（字节）
-    uint32_t reserved;  // 必须为 0
-};
-```
-
-约束：
-
-- `sge_count` 为条目数：put 为 1..13、get 为 1..6、put_signal 为 1..11；每个条目的 `len` 必须大于 0，零长度 SGE 不支持；所有段长度之和不超过 `256 * 1024 * 1024` 字节。
-- SGE 数组必须位于 Global Memory，并在调用期间保持稳定；调用返回后描述符可复用。
-- `PIPE_MTE3` 的 UB scratch 需 32 B 对齐且至少 256 B，调用返回后可复用；`PIPE_S` 忽略该参数。
-- 发起方（put 的数据源、get 的目的端）在读取数据或复用缓冲前调用 `aclshmemx_udma_quiet(pe)`；接收方按 signal 协议消费数据。
-- `pe` 必须是已建立 UDMA 连接的有效远端 PE，且不能是当前 PE。
-- 正常运行时路径依赖上述前置条件，不承诺拒绝非法输入；仅在启用设备调试检查时诊断并终止。
+- SGE 条目数：put 为 1..13、get 为 1..6、put_signal 为 1..11；每个条目 `len` 必须大于 0，总长度不超过 256 MB。
+- `PIPE_MTE3` 需要 32 B 对齐且至少 256 B 的 UB scratch；`PIPE_S` 忽略该参数。
+- `pe` 必须是已建立 UDMA 连接的非自身远端 PE；复用源/目的缓冲区前需调用 `aclshmemx_udma_quiet(pe)`。
+- 正常运行路径依赖调用方满足前置条件，release 构建不校验非法输入，仅在启用设备调试检查时诊断。

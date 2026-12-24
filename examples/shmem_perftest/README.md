@@ -96,7 +96,7 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 > - **ascendc_perftest**：`put` / `get` / `ub2gm_local` / `ub2gm_remote` / `gm2ub_local` / `gm2ub_remote` / `all`
 > - **mte_perftest / rdma_perftest**：`put` / `bi_put` / `get` / `bi_get` / `all`
 > - **sdma_perftest**：`put` / `bi_put` / `get` / `bi_get`（Ascend 950PR&950DT系列产品仅支持get）
-> - **udma_perftest**：`put` / `bi_put` / `get` / `bi_get` / `put_signal` / `all`
+> - **udma_perftest**：`put` / `bi_put` / `get` / `bi_get` / `put_signal` / `put_value` / `put_reduce` / `all`
 > - **simt_rma_perftest**：`put` / `get`（由编译期常量 `OP_TYPE` 决定，`-t` 仅做一致性校验）
 > - **simt_rma_ub2gm_perftest**：`put` / `get`（同上，由编译期常量 `OP_TYPE` 决定；不支持 `none`）
 >

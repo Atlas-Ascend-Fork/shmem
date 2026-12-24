@@ -373,7 +373,7 @@ if [[ "$MODE" == "sdma" || "$MODE" == "all" ]]; then
 fi
 
 if [[ "$MODE" == "udma" || "$MODE" == "all" ]]; then
-    UDMA_VALID_TT="put bi_put get bi_get put_signal all"
+    UDMA_VALID_TT="put bi_put get bi_get put_signal put_value put_reduce all"
     if [[ ! " $UDMA_VALID_TT " =~ " $TEST_TYPE " ]]; then
         echo "WARN: udma_perftest does not support -t $TEST_TYPE (supports: $UDMA_VALID_TT). Skipping udma_perftest."
     else

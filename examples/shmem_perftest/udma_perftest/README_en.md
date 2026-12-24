@@ -2,7 +2,7 @@
 
 ## Overview
 
-`udma_perftest` is a parameterized sample for **measuring SHMEM UDMA low-level API performance**, parallel to `mte_perftest` in the same directory for the MTE engine. It collects performance data through built-in profiling, covers `aclshmemx_udma_put_nbi`, `aclshmemx_udma_get_nbi`, and `aclshmemx_udma_put_signal_nbi`, and supports different payload sizes, batch submission, and QP configurations. **Results from this script are for reference only; performance in the actual workload is authoritative.**
+`udma_perftest` is a parameterized sample for **measuring SHMEM UDMA low-level API performance**, parallel to `mte_perftest` in the same directory for the MTE engine. It collects performance data through built-in profiling, covers `aclshmemx_udma_put_nbi`, `aclshmemx_udma_get_nbi`, `aclshmemx_udma_put_signal_nbi`, `aclshmemx_udma_put_value_nbi`, and `aclshmemx_udma_put_reduce_nbi`, and supports different payload sizes, batch submission, and QP configurations. **Results from this script are for reference only; performance in the actual workload is authoritative.**
 
 ## Test Scope
 
@@ -13,6 +13,8 @@ The sample measures the following UDMA data-transfer operations:
 3. **Unidirectional Get** (`get`): Only the profiling PE calls `aclshmemx_udma_get_nbi` to pull data from the peer PE.
 4. **Ring Get** (`bi_get`): Every PE calls Get to the next PE to read data; with two PEs, the two PEs pull data from each other.
 5. **Put + Signal** (`put_signal`): Only the profiling PE calls `aclshmemx_udma_put_signal_nbi` to transfer data and then write a remote signal. The signal value is verified after the test.
+6. **Inline Value Put** (`put_value`): Only the profiling PE calls `aclshmemx_udma_put_value_nbi<T>` to write one scalar value inline to the peer PE.
+7. **Reduce Put** (`put_reduce`): Only the profiling PE calls `aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>` to reduce `elements` local elements into the peer PE with MAX.
 
 ## Differences from `mte_perftest`
 
@@ -22,7 +24,7 @@ The sample measures the following UDMA data-transfer operations:
 | Multi-core concurrency | Multiple cores for the same peer; data is split across 32 cores by default | `block_dim=qp_count`; each block owns one QP and independent data |
 | `-b/--block-size`, `--block-range` | Controls core count | `-b` also controls QP count; `--block-range` is currently not used by UDMA tests |
 | UB buffer | Required by MTE and affects transfer | This perftest explicitly tests low-level UDMA APIs. `--ub-size` is used as a low-level UDMA UB argument and is written to CSV. High-level UDMA RMA uses MTE staging and requires at least 128 B UB. |
-| Test modes | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** |
+| Test modes | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal / put_value / put_reduce** |
 | SoC restriction | General | **Ascend 950PR&950DT products only**; the device kernel aborts on non-950 SoCs |
 | CSV name | `<test>_<dtype>_<pe>.csv` | `udma_<metric>_<test>_<dtype>[_qpN]_<pe>.csv` |
 
@@ -61,18 +63,18 @@ bash run.sh -t bi_put -pes 16 -gnpus 8 -fpe 8 -fnpu 0 -ipport tcp://192.168.1.10
 
 | Option | Short form | Description | Default |
 | --- | --- | --- | --- |
-| `--test-type <type>` | `-t <type>` | Test type: put / bi_put / get / bi_get / put_signal / all | `put` |
-| `--datatype <type>` | `-d <type>` | Data type: float / int8 / int16 / int32 / int64 / uint8 / uint16 / uint32 / uint64 / char / all | `float` |
-| `--block-size <size>` | `-b <size>` | Number of UDMA blocks and QPs. One block owns one QP. Range: `[1, 56]`. | 1 |
+| `--test-type <type>` | `-t <type>` | Test type: put / bi_put / get / bi_get / put_signal / put_value / put_reduce / all | `put` |
+| `--datatype <type>` | `-d <type>` | Data type: float / int8 / int16 / int32 / int64 / uint8 / uint16 / uint32 / uint64 / char / all; `put_reduce` supports only float / int8 / int16 / int32 / uint32; `put_value` does not support char | `float` |
+| `--block-size <size>` | `-b <size>` | Number of UDMA blocks and QPs. One block owns one QP. Range: `[1, 56]`. `put_signal`/`put_value`/`put_reduce` support one QP only. | 1 |
 | `--block-range <min> <max>` | - | Accepted for compatibility but not used by UDMA tests. Use `-b` to set the block/QP count. | 1 1 |
-| `--exponent <exponent>` | `-e <exponent>` | Per-QP payload exponent (`2^exponent` bytes). Total payload is this value times QP count for multi-QP runs. | - |
+| `--exponent <exponent>` | `-e <exponent>` | Per-QP payload exponent (`2^exponent` bytes). Total payload is this value times QP count for multi-QP runs. `put_value` uses fixed `sizeof(T)` and ignores this option. | - |
 | `--exponent-range <min> <max>` | - | Range of per-QP payload exponents. | 3 17 |
 | `--loop-count <count>` | - | Iteration count. | 1000 |
 | `--ub-size <size>` | - | UB workspace size in KiB (`1 KiB = 1024 B`). The kernel uses this value to allocate its local UB workspace; low-level UDMA APIs receive the workspace address rather than this parameter value. CSV records the value in KiB. High-level UDMA RMA MTE staging requires at least 128 B UB. | 16 |
 | `--metric <bw\|lat>` | - | Metric: `bw` for bandwidth, `lat` for API issue latency while traversing all API forms. See below. | bw |
-| `--batch <n>` | - | For `bw`, number of operations before waiting for completion. For `lat`, aggregation window size. See below. | `0` |
+| `--batch <n>` | - | For `bw`, number of operations before waiting for completion; `put_value`/`put_reduce` group ordinary NBI calls in bw. For `lat`, aggregation window size; ignored by `put_value`/`put_reduce`. See below. | `0` |
 | `-shared_jetty <0\|1>` | - | Whether to enable shared jetty: `0` disabled (default), `1` enabled. When enabled, set `attr.runtime_config.udma_shared_jetty = ACLSHMEM_CONFIG_ENABLED` in the initialization attributes before initialization, and the value must be identical on all PEs. Shared jetty makes peer PEs resolved to the same (local EID, qp slot) share the underlying jetty (one SQ/CQ ring and one queue state). The wait scope of `quiet` expands to the shared group (ordinary `quiet` drains only the group that QP 0 belongs to; use `qp_quiet` to drain QPs one by one). Enabling this option requires the libhcomm.so in the runtime environment to provide the channel config API. Otherwise, initialization fails and returns `ACLSHMEM_NOT_SUPPORTED`. Meanwhile, operations that modify the queue state within the shared group (put/get/atomic submission, quiet, capacity polling) must be issued serially by the caller. Multi-QP concurrent submission (`-b > 1`) may conflict with the serialization constraint within the shared group. Confirm the combination based on the actual topology. | 0 |
-| `-pes <size>` | - | Number of PEs. | 2 |
+| `-pes <size>` | - | Number of PEs, range 2..16384. | 2 |
 | `-ipport <ip:port>` | - | Communication address. | tcp://127.0.0.1:8768 |
 | `-gnpus <num>` | - | Number of NPUs. | 2 |
 | `-fnpu <id>` | - | First NPU ID. | 0 |
@@ -89,21 +91,21 @@ The default local memory size is 1 GB. For large payloads, the program automatic
 
 UDMA uses asynchronous NBI APIs. The benchmark measures `put_nbi/get_nbi` submission separately from `quiet` completion waiting. Both metrics use **one profiling window covering `loop_count` submissions**. Built-in profiling includes `pipe_barrier` overhead, so profiling is placed outside the loop and total window time is divided by `loop_count`. The metrics differ in whether `quiet` is inside the window:
 
-- **`--metric bw` (default)**: `prof_start → loop(put_nbi) → quiet → prof_end`; the window includes `quiet`.
+- **`--metric bw` (default)**: `prof_start → loop(*_nbi) → quiet → prof_end`; the window includes `quiet`.
   - `Bandwidth/GB/s` = `datasize × qp_count × loop_count / (window_us × 1000)`. Here `datasize` is the number of bytes transferred by one QP per iteration, `window_us` is in microseconds, and GB/s uses decimal units.
   - `CoreMaxTime/SingleCoreTime` = `window_us / loop_count`.
-  - Applies to `put / bi_put / get / bi_get / put_signal`.
-- **`--metric lat`**: Traverses four API forms to measure issue latency without completion waiting. See [Latency API Traversal](#latency-api-traversal---metric-lat). It supports only `-t put` and one QP.
+  - Applies to `put / bi_put / get / bi_get / put_signal / put_value / put_reduce`.
+- **`--metric lat`**: Measures API issue latency without completion waiting and supports `-t put` / `put_value` / `put_reduce` with one QP. `-t put` traverses four API forms; `put_value` / `put_reduce` output only the `plain` slot. See [Latency API Traversal](#latency-api-traversal---metric-lat).
 
 CSV filenames include the metric prefix and append a QP-count suffix for multi-QP runs: `output/udma_<metric>_<test_type>_<dtype>[_qpN]_<pe>.csv`.
 
 ### Latency API Traversal (`--metric lat`)
 
-`--metric lat` measures API issue latency without completion waiting and supports only `-t put` with one QP. One execution automatically traverses four API forms; `--batch` is not used to select a form:
+`--metric lat` measures API issue latency without completion waiting and supports `-t put` / `put_value` / `put_reduce` with one QP. `-t put` automatically traverses four API forms; `put_value` / `put_reduce` only provide the ordinary non-aggregation API, so they execute only the `plain` slot:
 
 | API form | Description | CSV column |
 | --- | --- | --- |
-| `plain` | Ordinary non-aggregation API `aclshmemx_udma_put_nbi`; every call submits immediately. | `PlainLat/us` |
+| `plain` | Ordinary non-aggregation API (`aclshmemx_udma_put_nbi / put_value / put_reduce`); every call submits immediately. | `PlainLat/us` |
 | `qp` | QP-specific API `aclshmemx_udma_qp_put_nbi` with `qp_idx=0`; every call submits immediately. | `QpLat/us` |
 | `defer` | Aggregation defer API; accumulates a batch without submitting it. | `DeferLat/us` |
 | `submit` | Aggregation submit API; submits the accumulated batch. | `SubmitLat/us` |
@@ -115,7 +117,7 @@ Timing rules, all amortized to per-call issue latency with `quiet` excluded:
 - Each form has independent warmup. Submit warmup uses an independent submit state for every call.
 - `--batch N` is the aggregation window size, defaulting to 100. `run.sh` increases UB automatically when it is insufficient.
 
-For example, `./run.sh -t put --metric lat` measures all four forms in one execution; `./run.sh -t put --metric lat --batch 200` sets the aggregation window to 200.
+For example, `./run.sh -t put --metric lat` measures all four forms in one execution; `./run.sh -t put --metric lat --batch 200` sets the aggregation window to 200; `./run.sh -t put_value -d uint64 --metric lat` and `./run.sh -t put_reduce -d float --metric lat` measure the issue latency of inline value write and reduce put, respectively.
 
 ### Batch Submission (`--metric bw` Only)
 
@@ -127,7 +129,7 @@ The default `--metric bw` path is **fully asynchronous**: it submits `loop_count
 
 The profiling window is still collected once, so total window time divided by `loop_count` is the average per-operation cost including batched `quiet`. The `lat` path does not use BW batch semantics; `--batch` is only its aggregation window.
 
-For `put / bi_put / get / bi_get`, `batch > 1` in `--metric bw` uses aggregation actions. `put_signal` always uses ordinary NBI but supports grouping followed by `quiet` according to batch boundaries.
+For `put / bi_put / get / bi_get`, `batch > 1` in `--metric bw` uses aggregation actions. `put_signal`, `put_value`, and `put_reduce` use ordinary NBI and call `quiet` per batch group in `--metric bw`; `--metric lat` ignores `--batch` for them.
 
 ### Examples
 
@@ -147,7 +149,7 @@ For `put / bi_put / get / bi_get`, `batch > 1` in `--metric bw` uses aggregation
 # Put-signal bandwidth.
 ./run.sh -t put_signal -d float -e 14 --loop-count 500
 
-# Five modes × float bandwidth.
+# Seven modes × float bandwidth.
 ./run.sh -t all -d float --exponent-range 8 20 --loop-count 1000
 
 # One mode × all data types.
@@ -181,6 +183,20 @@ The perftest manages signals automatically in `put_signal` mode:
 - After a data point, the host reads the peer signal slot and verifies `signal_base + (warmup + loop_count - 1)`.
 - A validation failure prints an ERROR but does not stop subsequent data points.
 
+## put_value Behavior
+
+- Each PE allocates a symmetric destination buffer of `sizeof(T)` bytes, initialized to `static_cast<T>(pe + 100)`.
+- Only the profiling PE specified by `SHMEM_CYCLE_PROF_PE` calls `aclshmemx_udma_put_value_nbi<T>` toward the next PE: warmup writes `static_cast<T>(prof_pe + 11)` and the measured loop writes `static_cast<T>(prof_pe + 10)`.
+- For each data point, it performs warmup calls and calls `aclshmemx_udma_quiet`, then `loop_count` measured calls; `--metric lat` counts only issue cycles with `quiet` outside the window, while `--metric bw` groups calls by `--batch` and includes each group's `quiet` in the profiling window (`--batch 0` is one group); it calls `aclshmemx_udma_quiet` after the loop.
+- The host reads back the destination buffer and checks that the target PE equals `static_cast<T>(prof_pe + 10)` and other PEs equal `static_cast<T>(pe + 100)`.
+
+## put_reduce Behavior
+
+- It iterates over `--exponent` values; each data point allocates symmetric src/dst buffers of `2^exponent` bytes, with src elements initialized to `1` and dst elements initialized to `0`. `2^exponent > 256 MiB` (`exponent > 28`) is rejected by the host; points with `2^exponent < sizeof(T)` (zero elements) are skipped.
+- Only the profiling PE specified by `SHMEM_CYCLE_PROF_PE` calls `aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>` toward the next PE with `2^exponent / sizeof(T)` elements. Warmup uses the local zero-initialized destination buffer as the source (`MAX(0, 0) = 0`), and the measured loop uses `src = 1`.
+- For each data point, it performs warmup calls and calls `aclshmemx_udma_quiet`, then `loop_count` measured calls; `--metric lat` counts only issue cycles with `quiet` outside the window, while `--metric bw` groups calls by `--batch` and includes each group's `quiet` in the profiling window (`--batch 0` is one group); it calls `aclshmemx_udma_quiet` after the loop.
+- The host reads back the destination buffer and checks that the target PE is all `1` and other PEs remain all `0`.
+
 ## CSV Output
 
 CSV columns align with the MTE version so `examples/utils/perf_data_process.py` can be reused. Both metrics share the first four columns, then use different metric columns:
@@ -198,7 +214,7 @@ CSV columns align with the MTE version so `examples/utils/perf_data_process.py` 
 | `DeferLat/us` | `lat` | Per-call issue latency of aggregation defer API in microseconds. |
 | `SubmitLat/us` | `lat` | Per-call issue latency of aggregation submit API in microseconds. |
 
-For `put/bi_put/get/bi_get`, `Blocks` equals `--block-size`; `put_signal` remains one block. **`DataSize/B` is the payload of one QP per transfer, namely `2^e` bytes specified by `-e`; total payload is `DataSize × Blocks` for multiple QPs.** Bandwidth is calculated from total traffic and can be compared with single-QP results. When comparing engines with the same `-e`, include `Blocks` in the comparison. Filenames use `output/udma_<metric>_<test_type>_<dtype>[_qpN]_<pe>.csv`, for example `udma_bw_put_float_0.csv` or `udma_bw_put_float_qp4_0.csv`.
+For `put/bi_put/get/bi_get`, `Blocks` equals `--block-size`; `put_signal` / `put_value` / `put_reduce` remain one block. **`DataSize/B` is the payload of one QP per transfer, namely `2^e` bytes specified by `-e` (`put_value` uses fixed `sizeof(T)`); total payload is `DataSize × Blocks` for multiple QPs.** Bandwidth is calculated from total traffic and can be compared with single-QP results. When comparing engines with the same `-e`, include `Blocks` in the comparison. Filenames use `output/udma_<metric>_<test_type>_<dtype>[_qpN]_<pe>.csv`, for example `udma_bw_put_float_0.csv` or `udma_bw_put_float_qp4_0.csv`.
 
 ## Output Example
 
