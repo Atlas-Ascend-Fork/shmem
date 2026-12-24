@@ -314,6 +314,16 @@ SHMEM_SYNC_TIMEOUT instance=0 team=0 pe=0 core_type=1 core=1 algorithm=3 phase=4
 
 关闭超时检测后，操作入口仍需读取当前实例配置并选择模板路径，外层软件汇合与内部同步可能分别执行这些工作；关闭路径的信号轮询体不增加失败计数或超时时钟检查。开启后还需初始化上下文、维护诊断字段和失败计数，并每 1024 次失败轮询读取时钟比较阈值。功能 UT 不能证明性能无劣化；当前版本尚无性能基线比较。开销与验证范围详见 [DEVICE API 文档](../../sphinx/device_api.rst)。
 
+## UDMA相关问题
+
+### UDMA 初始化耗时过长甚至建链超时
+
+#### Q: QP 数量或 NPU 数量较多时，初始化耗时明显变长甚至失败，日志中出现 `Hcomm UDMA channel connect timeout` 或 `Wait hcomm UDMA channel ready timeout`
+
+#### A: 检查所有参与通信的 NPU 是否开启了 TLS，在安全要求允许的前提下参考[设置NPU设备的TLS开关状态](https://gitcode.com/cann/driver/blob/master/docs/zh/Ascend_950_HCCN_Tool/Ascend_950_HCCN_Tool/%E8%AE%BE%E7%BD%AENPU%E8%AE%BE%E5%A4%87%E7%9A%84TLS%E5%BC%80%E5%85%B3%E7%8A%B6%E6%80%81.md)关闭 TLS
+
+UDMA 初始化时需要为每个对端 PE 的每个 QP 建立通信链路。TLS 开启时，建链耗时随 QP 数量和 NPU 数量增加而显著增长，超过等待时限后上报建链超时，导致初始化失败。关闭 TLS 后设备间通信不再加密，该操作仅可在可信网络环境中执行。
+
 ## 调试相关
 
 ### 编译问题

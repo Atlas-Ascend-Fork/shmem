@@ -108,6 +108,8 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 1 -local_pes 1 -first_np
 
 在此配置下，两个 PE 的 Put/Get 都跨机。默认模式下，两端分别应通过 warp-put、warp-get、block-put 和 block-get 四项校验。
 
+若初始化耗时过长或建链超时，处理方法参见[常见问题 - UDMA 初始化耗时过长甚至建链超时](../../docs/zh/troubleshooting/common_issues.md#udma-初始化耗时过长甚至建链超时)。
+
 ### 运行参数
 
 `run.sh` 支持如下参数：

@@ -59,6 +59,8 @@ bash run.sh -t bi_put -pes 16 -gnpus 8 -fpe 8 -fnpu 0 -ipport tcp://192.168.1.10
 
 > 跨机建议使用 `bi_put`/`bi_get`（环形模式，每个 PE 都有数据收发）。
 
+若初始化耗时过长或建链超时，处理方法参见[常见问题 - UDMA 初始化耗时过长甚至建链超时](../../../docs/zh/troubleshooting/common_issues.md#udma-初始化耗时过长甚至建链超时)。
+
 ### 命令行参数
 
 | 参数 | 缩写 | 描述 | 默认值 |

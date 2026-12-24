@@ -118,6 +118,8 @@ cd examples/shmem_perftest/simt_udma_perftest/
 bash run.sh [选项]
 ```
 
+若初始化耗时过长或建链超时，处理方法参见[常见问题 - UDMA 初始化耗时过长甚至建链超时](../../../docs/zh/troubleshooting/common_issues.md#udma-初始化耗时过长甚至建链超时)。
+
 ### 命令行参数
 
 命令行参数风格与 `udma_perftest`、`simt_rma_perftest` 等子示例保持一致（长选项统一使用连字符形式），`bash run.sh --help` 可查看脚本内置帮助。

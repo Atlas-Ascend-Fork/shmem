@@ -348,6 +348,16 @@ every 1024 unsuccessful polls. Functional UTs do not establish performance overh
 no performance comparison for this revision is available. See the
 [device API reference](../../sphinx/device_api.rst) for cost and validation boundaries.
 
+## UDMA
+
+### UDMA initialization takes too long or even times out during link setup
+
+#### Q: When the number of QPs or NPUs is large, initialization takes much longer than expected and even fails. The log contains `Hcomm UDMA channel connect timeout` or `Wait hcomm UDMA channel ready timeout`
+
+#### A: Check whether TLS is enabled on each participating NPU, and disable TLS with reference to [Configuring TLS Enable Status of an NPU Device](https://gitcode.com/cann/driver/blob/master/docs/en/Ascend_950_HCCN_Tool/Ascend_950_HCCN_Tool/configuring-tls-enable-status-of-an-npu-device.md) if the security requirements allow
+
+UDMA initialization establishes a communication link for each QP of each peer PE. When TLS is enabled, link setup time increases significantly with the number of QPs and NPUs. Once the waiting time limit is exceeded, a link setup timeout is reported and initialization fails. After TLS is disabled, communication between devices is no longer encrypted, so perform this operation only in a trusted network environment.
+
 ## Debugging
 
 ### Build issues

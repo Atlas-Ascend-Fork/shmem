@@ -59,6 +59,8 @@ bash run.sh -t bi_put -pes 16 -gnpus 8 -fpe 8 -fnpu 0 -ipport tcp://192.168.1.10
 
 > For multi-node execution, `bi_put` or `bi_get` is recommended because ring mode gives every PE both send and receive traffic.
 
+If initialization takes too long or link setup times out, see [FAQs - UDMA initialization takes too long or even times out during link setup](../../../docs/en/troubleshooting/common_issues.md#udma-initialization-takes-too-long-or-even-times-out-during-link-setup) for the solution.
+
 ### Command-line Options
 
 | Option | Short form | Description | Default |

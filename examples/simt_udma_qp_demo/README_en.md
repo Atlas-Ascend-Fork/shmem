@@ -108,6 +108,8 @@ bash examples/simt_udma_qp_demo/run.sh -pes 2 -first_pe 1 -local_pes 1 -first_np
 
 All Put and Get traffic crosses hosts in this configuration. In the default mode, both PEs should pass warp-put, warp-get, block-put, and block-get.
 
+If initialization takes too long or link setup times out, see [FAQs - UDMA initialization takes too long or even times out during link setup](../../docs/en/troubleshooting/common_issues.md#udma-initialization-takes-too-long-or-even-times-out-during-link-setup) for the solution.
+
 ### Runtime Parameters
 
 `run.sh` supports the following parameters:

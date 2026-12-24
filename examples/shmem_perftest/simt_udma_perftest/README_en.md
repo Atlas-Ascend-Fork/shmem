@@ -118,6 +118,8 @@ cd examples/shmem_perftest/simt_udma_perftest/
 bash run.sh [options]
 ```
 
+If initialization takes too long or link setup times out, see [FAQs - UDMA initialization takes too long or even times out during link setup](../../../docs/en/troubleshooting/common_issues.md#udma-initialization-takes-too-long-or-even-times-out-during-link-setup) for the solution.
+
 ### Command-Line Options
 
 The command-line option style is consistent with `udma_perftest`, `simt_rma_perftest`, and other sub-examples (long options use hyphen form uniformly). Run `bash run.sh --help` to view the built-in help.

@@ -111,6 +111,8 @@ PutSignal also prints signal validation results:
 
 On data validation failure, the program prints the first failing position, actual value, and expected value. `run.sh` waits for all PE processes and returns a non-zero status when any process fails.
 
+If initialization takes too long or link setup times out, see [FAQs - UDMA initialization takes too long or even times out during link setup](../../docs/en/troubleshooting/common_issues.md#udma-initialization-takes-too-long-or-even-times-out-during-link-setup) for the solution.
+
 ### Runtime Parameters
 
 `run.sh` supports the following options:
