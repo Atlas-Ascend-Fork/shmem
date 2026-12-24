@@ -54,6 +54,7 @@ struct aclshmemi_rdma_exception_report_wq_t {
     uint64_t db_sw_addr;
     uint8_t mtu_shift;
     uint8_t db_cos;
+    uint8_t sgid_index;
 };
 
 struct aclshmemi_rdma_exception_report_cq_t {

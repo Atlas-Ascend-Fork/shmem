@@ -97,6 +97,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_fill_aggregate_cache(
         cache->backend.hns_1825.sq_wqn = sq_context->wqn;
         cache->backend.hns_1825.sq_mtu_shift = sq_context->mtu_shift;
         cache->backend.hns_1825.sq_db_cos = sq_context->db_cos;
+        cache->backend.hns_1825.sq_sgid_index = sq_context->sgid_index;
     } else if constexpr (B == aclshmemi_rdma_backend_t::IN_DIE) {
         cache->backend.in_die.sq_wqn = sq_context->wqn;
         cache->backend.in_die.sq_wqe_size = sq_context->wqe_size;

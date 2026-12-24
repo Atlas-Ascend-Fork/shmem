@@ -250,18 +250,6 @@ struct CqContextRoceSplitDb {
     uint32_t cqDepth;
 };
 
-struct CqContextRoceVendorSpecified {
-    uint64_t cqVa;
-    uint64_t headAddr;
-    uint64_t tailAddr;
-    uint64_t dbHwVa;
-    uint64_t dbSwVa;
-    uint32_t cqn;
-    uint32_t cqeSize;
-    uint32_t cqDepth;
-    uint64_t DbVendorSpecified;
-};
-
 static_assert(offsetof(SqContextRoceInitial, dbMode) == 44, "unexpected initial SQ context layout");
 static_assert(offsetof(SqContextRoceSplitDb, sl) == 52, "unexpected split-db SQ context layout");
 static_assert(offsetof(SqContextRoceSplitDb, mtuShift) == 53, "unexpected split-db SQ context layout");
@@ -303,10 +291,6 @@ inline CqContextRoceSplitDb ExtractCqContextRoceSplitDb(const CqContext& ctx)
     return ExtractRoceContext<CqContextRoceSplitDb>(ctx);
 }
 
-inline CqContextRoceVendorSpecified ExtractCqContextRoceVendorSpecified(const CqContext& ctx)
-{
-    return ExtractRoceContext<CqContextRoceVendorSpecified>(ctx);
-}
 // 用于判断 HcommChannelDesc 是否存在 roceAttr.cqAttrFlags 字段
 template <typename T, typename = void>
 struct HasCqAttrFlagsField : std::false_type {};

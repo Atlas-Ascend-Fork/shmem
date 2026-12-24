@@ -45,16 +45,8 @@ std::string BuildStableChannelName(uint32_t localRank, uint32_t remoteRank, uint
     return "aclshmem-r" + std::to_string(serverRank) + "-r" + std::to_string(clientRank) + "-q" + std::to_string(qpIdx);
 }
 
-constexpr uint32_t HNS_1825_DB_VENDOR_FIELD_MASK = 0x7;
-constexpr uint32_t HNS_1825_DB_COS_SHIFT = 24;
-constexpr uint32_t HNS_1825_MTU_SHIFT_SHIFT = 50;
-constexpr uint8_t HNS_1825_DEFAULT_MTU_SHIFT = 4;
-constexpr uint8_t HNS_1825_DEFAULT_DB_COS = 0x7;
 constexpr uint32_t RDMA_CONTEXT_ENTRY_SIZE_MIN = 32;
 constexpr uint32_t RDMA_CONTEXT_ENTRY_SIZE_MAX = 4096;
-constexpr uint64_t HNS_1825_DB_VENDOR_SPECIFIED_MASK =
-    (static_cast<uint64_t>(HNS_1825_DB_VENDOR_FIELD_MASK) << HNS_1825_DB_COS_SHIFT) |
-    (static_cast<uint64_t>(HNS_1825_DB_VENDOR_FIELD_MASK) << HNS_1825_MTU_SHIFT_SHIFT);
 
 struct DecodedRoceSqContext {
     const char* abiName;
@@ -70,6 +62,7 @@ struct DecodedRoceSqContext {
     uint8_t sl;
     uint8_t mtuShift;
     uint8_t dbCos;
+    uint8_t sgidIndex;
 };
 
 struct DecodedRoceCqContext {
@@ -93,23 +86,6 @@ bool IsDbModeValid(int8_t dbMode) noexcept
 bool IsRdmaContextEntrySizeValid(uint32_t size) noexcept
 {
     return size >= RDMA_CONTEXT_ENTRY_SIZE_MIN && size <= RDMA_CONTEXT_ENTRY_SIZE_MAX && (size & (size - 1)) == 0;
-}
-
-bool IsDbVendorSpecifiedValid(uint64_t dbVendorSpecified) noexcept
-{
-    if (dbVendorSpecified == 0) {
-        return false;
-    }
-
-    // The transition ABI used the low byte for dbCos; only the 3-bit value is valid.
-    if ((dbVendorSpecified & ~0xffULL) == 0) {
-        return dbVendorSpecified <= HNS_1825_DB_VENDOR_FIELD_MASK;
-    }
-
-    // SplitDb producers may not initialize the bytes after offset 56. Accept
-    // only the current ABI's known bit-field shape to avoid treating tail data
-    // as DbVendorSpecified.
-    return (dbVendorSpecified & ~HNS_1825_DB_VENDOR_SPECIFIED_MASK) == 0;
 }
 
 bool LooksLikeInitialSqContext(const SqContext& context) noexcept
@@ -143,25 +119,6 @@ bool LooksLikeInitialCqContext(const CqContext& context) noexcept
            IsDbModeValid(initial.dbMode);
 }
 
-void DecodePackedDbVendorSpecified(uint64_t dbVendorSpecified, uint8_t& mtuShift, uint8_t& dbCos) noexcept
-{
-    if (dbVendorSpecified == 0) {
-        mtuShift = HNS_1825_DEFAULT_MTU_SHIFT;
-        dbCos = HNS_1825_DEFAULT_DB_COS;
-        return;
-    }
-
-    // A short-lived transition ABI carried vendorPrivInfo as a low-byte value.
-    if ((dbVendorSpecified & ~0xffULL) == 0) {
-        mtuShift = HNS_1825_DEFAULT_MTU_SHIFT;
-        dbCos = static_cast<uint8_t>(dbVendorSpecified & HNS_1825_DB_VENDOR_FIELD_MASK);
-        return;
-    }
-
-    mtuShift = static_cast<uint8_t>((dbVendorSpecified >> HNS_1825_MTU_SHIFT_SHIFT) & HNS_1825_DB_VENDOR_FIELD_MASK);
-    dbCos = static_cast<uint8_t>((dbVendorSpecified >> HNS_1825_DB_COS_SHIFT) & HNS_1825_DB_VENDOR_FIELD_MASK);
-}
-
 DecodedRoceSqContext DecodeRoceSqContext(const SqContext& context) noexcept
 {
     if (LooksLikeInitialSqContext(context)) {
@@ -179,22 +136,18 @@ DecodedRoceSqContext DecodeRoceSqContext(const SqContext& context) noexcept
             (initial.dbMode == 0) ? DBMode::HW_DB : DBMode::SW_DB,
             initial.sl,
             HNS_1825_DEFAULT_MTU_SHIFT,
-            HNS_1825_DEFAULT_DB_COS};
+            HNS_1825_DEFAULT_DB_COS,
+            HNS_1825_DEFAULT_SGID_INDEX};
     }
 
     const auto splitDb = ExtractSqContextRoceSplitDb(context);
-    uint8_t mtuShift = splitDb.mtuShift;
-    uint8_t dbCos = HNS_1825_DEFAULT_DB_COS;
     const auto vendor = ExtractSqContextRoceVendorSpecified(context);
-    const char* abiName = "split-db-mtushift";
-    if (IsDbVendorSpecifiedValid(vendor.DbVendorSpecified)) {
-        abiName = "db-vendor-specified";
-        DecodePackedDbVendorSpecified(vendor.DbVendorSpecified, mtuShift, dbCos);
-    }
+    const auto vendorFields = DecodeHns1825SqVendorFields(vendor.DbVendorSpecified, splitDb.mtuShift);
+    const char* abiName = vendorFields.present ? "db-vendor-specified" : "split-db-mtushift";
 
-    return {abiName,          splitDb.qpn,      splitDb.sqVa,   splitDb.wqeSize, splitDb.depth,
-            splitDb.headAddr, splitDb.tailAddr, splitDb.dbHwVa, splitDb.dbSwVa,  DBMode::SW_DB,
-            splitDb.sl,       mtuShift,         dbCos};
+    return {abiName,          splitDb.qpn,           splitDb.sqVa,       splitDb.wqeSize,       splitDb.depth,
+            splitDb.headAddr, splitDb.tailAddr,      splitDb.dbHwVa,     splitDb.dbSwVa,        DBMode::SW_DB,
+            splitDb.sl,       vendorFields.mtuShift, vendorFields.dbCos, vendorFields.sgidIndex};
 }
 
 DecodedRoceCqContext DecodeRoceCqContext(const CqContext& context) noexcept
@@ -215,18 +168,10 @@ DecodedRoceCqContext DecodeRoceCqContext(const CqContext& context) noexcept
     }
 
     const auto splitDb = ExtractCqContextRoceSplitDb(context);
-    const auto vendor = ExtractCqContextRoceVendorSpecified(context);
-    return {
-        IsDbVendorSpecifiedValid(vendor.DbVendorSpecified) ? "db-vendor-specified" : "split-db",
-        splitDb.cqn,
-        splitDb.cqVa,
-        splitDb.cqeSize,
-        splitDb.cqDepth,
-        splitDb.headAddr,
-        splitDb.tailAddr,
-        splitDb.dbHwVa,
-        splitDb.dbSwVa,
-        DBMode::SW_DB};
+    return {"split-db",      splitDb.cqn,      splitDb.cqVa,     splitDb.cqeSize,
+            splitDb.cqDepth, splitDb.headAddr, splitDb.tailAddr,
+
+            splitDb.dbHwVa,  splitDb.dbSwVa,   DBMode::SW_DB};
 }
 } // namespace
 
@@ -792,13 +737,15 @@ void RdmaTransportManagerV2::CopyAiWQInfo(struct AiQpRMAWQ& dest, const SqContex
     dest.sl = roceSq.sl;
     dest.mtuShift = roceSq.mtuShift;
     dest.dbCos = roceSq.dbCos;
+    dest.sgidIndex = roceSq.sgidIndex;
     SHM_LOG_DEBUG(
         "rank[" << rankId_ << "] CopyAiWQInfo(" << roceSq.abiName << "), wqn=" << dest.wqn << ", bufAddr=0x" << std::hex
                 << dest.bufAddr << std::dec << ", wqeSize=" << dest.wqeSize << ", depth=" << dest.depth
                 << ", headAddr=0x" << std::hex << dest.headAddr << std::dec << ", tailAddr=0x" << std::hex
                 << dest.tailAddr << std::dec << ", sl=" << dest.sl << ", dbAddr=0x" << std::hex << dest.dbAddr
                 << ", dbSwVa=0x" << dest.dbSwVa << std::dec << ", mtuShift=" << static_cast<int>(dest.mtuShift)
-                << ", dbCos=" << static_cast<int>(dest.dbCos) << ", dbMode=" << static_cast<int>(dest.dbMode));
+                << ", dbCos=" << static_cast<int>(dest.dbCos) << ", sgidIndex=" << static_cast<int>(dest.sgidIndex)
+                << ", dbMode=" << static_cast<int>(dest.dbMode));
 }
 
 void RdmaTransportManagerV2::CopyAiCQInfo(struct AiQpRMACQ& dest, const CqContext& src) noexcept

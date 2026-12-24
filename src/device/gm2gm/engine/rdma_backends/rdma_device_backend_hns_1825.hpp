@@ -131,6 +131,7 @@ struct aclshmemi_hns_1825_sq_doorbell_view_t {
     uint32_t sq_wqn;        // SQ work queue number (QP number) encoded in the doorbell.
     uint8_t sq_mtu_shift;   // Path MTU shift encoded in the doorbell.
     uint8_t sq_db_cos;      // SQ doorbell COS for HNS_1825 hardware priority
+    uint8_t sq_sgid_index;  // Source GID index encoded in the doorbell.
 };
 
 // Constants shared by multiple HNS_1825 send/aggregate paths.
@@ -539,7 +540,6 @@ ACLSHMEM_DEVICE void aclshmemi_roce_hns_1825_ring_sq_doorbell_impl(
     constexpr uint32_t ACLSHMEMI_HNS_1825_SQ_DB_PI_HIGH_SHIFT = 8;   // high 8 bits of the SQ producer index
     constexpr uint32_t ACLSHMEMI_HNS_1825_SQ_DB_PI_FIELD_SHIFT = 32; // pi field offset in the 64-bit doorbell
     constexpr uint32_t ACLSHMEMI_HNS_1825_SQ_DB_TYPE_21 = 21;        // doorbell type = SQ
-    constexpr uint32_t ACLSHMEMI_HNS_1825_SQ_DB_SGID_IDX = 1;
     constexpr uint32_t ACLSHMEMI_HNS_1825_SQ_DB_CNTX_SIZE = 1;
 
     (void)ub_local64;
@@ -570,7 +570,7 @@ ACLSHMEM_DEVICE void aclshmemi_roce_hns_1825_ring_sq_doorbell_impl(
     sq_db.bs.sub_type = 0;
     sq_db.bs.rsvd1 = 0;
     sq_db.bs.pi = 0;
-    sq_db.bs.sgid_index = ACLSHMEMI_HNS_1825_SQ_DB_SGID_IDX;
+    sq_db.bs.sgid_index = db_view.sq_sgid_index;
     sq_db.bs.type = ACLSHMEMI_HNS_1825_SQ_DB_TYPE_21;
     sq_db.bs.mtu_shift = db_view.sq_mtu_shift;
     sq_db.bs.cos = db_view.sq_db_cos;
@@ -602,7 +602,8 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell<aclshmemi_rdma_backend_t::H
     AscendC::LocalTensor<uint32_t>& ub_local32, uint32_t sync_id)
 {
     aclshmemi_hns_1825_sq_doorbell_view_t db_view{sq_context->head_addr, sq_context->db_addr,   sq_context->db_sw_addr,
-                                                  sq_context->wqn,       sq_context->mtu_shift, sq_context->db_cos};
+                                                  sq_context->wqn,       sq_context->mtu_shift, sq_context->db_cos,
+                                                  sq_context->sgid_index};
 
     aclshmemi_roce_hns_1825_ring_sq_doorbell_impl(db_view, cur_head, ub_local64, ub_local32, sync_id);
 }
@@ -772,7 +773,8 @@ ACLSHMEM_DEVICE void aclshmemi_roce_ring_sq_doorbell_from_cache<aclshmemi_rdma_b
         sq_db_sw_addr,
         cache->backend.hns_1825.sq_wqn,
         cache->backend.hns_1825.sq_mtu_shift,
-        cache->backend.hns_1825.sq_db_cos};
+        cache->backend.hns_1825.sq_db_cos,
+        cache->backend.hns_1825.sq_sgid_index};
 
     aclshmemi_roce_hns_1825_ring_sq_doorbell_impl(db_view, cur_head, ub_local64, ub_local32, sync_id);
 }
