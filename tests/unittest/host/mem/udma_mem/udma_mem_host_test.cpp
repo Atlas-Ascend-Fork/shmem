@@ -1841,11 +1841,16 @@ void test_aclshmem_udma_qp_data_path(
             if (peer == rank_id) {
                 continue;
             }
-            for (uint32_t q = 0; q < qp_num; ++q) {
+            // Include the first out-of-range index as well as holes in the sparse bitmap.
+            for (uint32_t q = 0; q <= qp_num; ++q) {
+                const bool selected = q < qp_num && (bitmap[peer] & (uint64_t{1} << q));
                 aclshmemx_net_layer_t layer = ACLSHMEM_NET_LAYER_DEFAULT;
                 EXPECT_EQ(
                     aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, peer, q, &layer),
-                    (bitmap[peer] & (uint64_t{1} << q)) ? ACLSHMEM_SUCCESS : ACLSHMEM_INVALID_VALUE);
+                    selected ? ACLSHMEM_SUCCESS : ACLSHMEM_INVALID_VALUE);
+                if (!selected) {
+                    EXPECT_EQ(layer, ACLSHMEM_NET_LAYER_DEFAULT);
+                }
             }
         }
     }

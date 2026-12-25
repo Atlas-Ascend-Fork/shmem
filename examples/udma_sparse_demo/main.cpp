@@ -205,27 +205,24 @@ void QueryQps(int pe, const Options& options, const std::vector<uint32_t>& reque
             continue;
         }
         const uint64_t mask = QpMask(pe, peer, options);
-        // Include q == qp_count to verify that aclshmemx_get_qp_net_layer rejects an out-of-range QP.
-        for (uint32_t q = 0; q <= options.qp_count; ++q) {
-            aclshmemx_net_layer_t layer = ACLSHMEM_NET_LAYER_DEFAULT;
-            const int status = aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, peer, q, &layer);
-            if (mask & (uint64_t{1} << q)) {
-                Check(status, "aclshmemx_get_qp_net_layer(selected QP)");
-                if (requested[q] != ACLSHMEM_NET_LAYER_DEFAULT) {
-                    Require(
-                        static_cast<uint32_t>(layer) == requested[q],
-                        "explicit layer mismatch on peer=" + std::to_string(peer) + ", q=" + std::to_string(q));
-                }
-                std::cout << "PE" << pe << " peer=" << peer << " q=" << q << " layer=" << static_cast<uint32_t>(layer)
-                          << std::endl;
-            } else {
-                Require(
-                    status == ACLSHMEM_INVALID_VALUE && layer == ACLSHMEM_NET_LAYER_DEFAULT,
-                    "unselected/out-of-range QP query must fail without changing the output");
+        for (uint32_t q = 0; q < options.qp_count; ++q) {
+            if ((mask & (uint64_t{1} << q)) == 0) {
+                continue;
             }
+            aclshmemx_net_layer_t layer = ACLSHMEM_NET_LAYER_DEFAULT;
+            Check(
+                aclshmemx_get_qp_net_layer(ACLSHMEM_DATA_OP_UDMA, peer, q, &layer),
+                "aclshmemx_get_qp_net_layer(selected QP)");
+            if (requested[q] != ACLSHMEM_NET_LAYER_DEFAULT) {
+                Require(
+                    static_cast<uint32_t>(layer) == requested[q],
+                    "explicit layer mismatch on peer=" + std::to_string(peer) + ", q=" + std::to_string(q));
+            }
+            std::cout << "PE" << pe << " peer=" << peer << " q=" << q << " layer=" << static_cast<uint32_t>(layer)
+                      << std::endl;
         }
         std::cout << "[PASS] pe=" << pe << " peer=" << peer << " bitmap=0x" << std::hex << mask << std::dec
-                  << " selected/hole/out-of-range QP queries" << std::endl;
+                  << " selected QP queries" << std::endl;
     }
 }
 

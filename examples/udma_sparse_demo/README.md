@@ -28,7 +28,7 @@
 每次运行验证：
 
 1. 查询生效的 `qp_num`，确认它等于 `-qp_count`。
-2. 逐个查询每个对端 PE 的所有逻辑 QP。已选 QP 应查询成功，显式选层时还会比对实际层和请求层。洞位及 `q == Q` 应返回 `ACLSHMEM_INVALID_VALUE`，输出保持不变。
+2. 仅查询各对端 PE 位图中已选中的逻辑 QP，显式选层时还会比对实际层和请求层。
 3. 每个 PE 对所有其他 PE 执行 PUT、GET、PUT_SIGNAL，并调用对应 QP 的 quiet。
 4. 校验所有对端 PE 的数据，payload 区分发送 PE、接收 PE、逻辑 QP 编号和迭代轮次。
 5. 校验本地 PE 对应的数据区和未选 QP 数据区保持 `0xA5`。已选 QP 的信号值包含发送 PE、逻辑 QP 编号和迭代轮次，本地 PE 和洞位的信号仍为零。
@@ -40,7 +40,7 @@
 
 [main.cpp](main.cpp) 在初始化 ACL 和选择设备后，为每个对端 PE 生成逻辑 QP 位图。以双 PE、Q=4 为例，PE 0 提供 `{0, 0b0101}`，PE 1 提供 `{0b0101, 0}`。Host 设置 `aclshmem_udma_qp_config_t` 的行数、行宽和位图指针，再通过 `attr.runtime_config.udma_qp_config` 传给 `aclshmemx_init_attr`。配置块和数组在同步初始化返回前保持有效。
 
-初始化成功后，`aclshmemx_get_qp_num` 查询到的有效 Q 仍为 4。`aclshmemx_get_qp_net_layer` 可查询对端 PE 的 QP0、QP2 的实际网络层，查询 QP1、QP3 会返回错误。Host 启动 kernel 时传入对端 PE 的位图。
+初始化成功后，`aclshmemx_get_qp_num` 查询到的有效 Q 仍为 4。`aclshmemx_get_qp_net_layer` 可查询对端 PE 的 QP0、QP2 的实际网络层，跳过未选中的 QP1、QP3。Host 启动 kernel 时传入对端 PE 的位图。
 
 ### Kernel 实现
 

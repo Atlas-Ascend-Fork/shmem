@@ -28,7 +28,7 @@ In each PE's explicit bitmap, rows are indexed by global PE ID. Each row selects
 Each run verifies:
 
 1. Query the effective `qp_num` and verify it matches `-qp_count`.
-2. Query each peer's QPs. Queries for selected QPs should succeed. When a layer is explicitly requested, compare it with the resolved layer. Holes and `q == Q` should return `ACLSHMEM_INVALID_VALUE` and leave the output unchanged.
+2. Query only the QPs selected in each peer's bitmap. When a layer is explicitly requested, compare it with the resolved layer.
 3. Perform PUT, GET, and PUT_SIGNAL between every pair of PEs, and call quiet on the corresponding QP.
 4. Validate each peer's payload, which identifies the sender, receiver, QP index `q`, and iteration.
 5. Verify that the data slices for the local PE and unselected QPs retain `0xA5`. Signals for selected QPs encode the sender, QP index `q`, and iteration. Signals for the local PE and holes remain zero.
@@ -40,7 +40,7 @@ Each run verifies:
 
 [main.cpp](main.cpp) initializes ACL, selects the device, and builds a logical QP bitmap for each peer. With two PEs and Q=4, for example, PE 0 supplies `{0, 0b0101}` and PE 1 supplies `{0b0101, 0}`. The Host fills the row count, row width, and bitmap pointer in `aclshmem_udma_qp_config_t`, then passes it to `aclshmemx_init_attr` through `attr.runtime_config.udma_qp_config`. Keep the block and array valid until synchronous initialization returns.
 
-On success, `aclshmemx_get_qp_num` still reports Q=4. `aclshmemx_get_qp_net_layer` can query the actual network layer of the peer's QP0 and QP2. Queries for QP1 and QP3 return an error. The Host passes the target peer's bitmap when launching the kernel.
+On success, `aclshmemx_get_qp_num` still reports Q=4. The demo calls `aclshmemx_get_qp_net_layer` to query the actual network layers of QP0 and QP2 for each peer. It skips QP1 and QP3. The Host passes the target peer's bitmap when launching the kernel.
 
 ### Kernel Implementation
 
