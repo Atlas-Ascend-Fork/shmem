@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include "acl/acl_rt.h"
 #include "shmemi_init_backend.h"
 #include "../../../host_device/shmemi_common_types.h"
 #include "transport_def.h"

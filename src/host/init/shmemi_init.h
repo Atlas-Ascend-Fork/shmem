@@ -12,6 +12,7 @@
 
 #include <memory>
 #include "stdint.h"
+#include "acl/acl_rt.h"
 #include "host_device/shmem_common_types.h"
 #include "init/backends/shmemi_init_backend.h"
 

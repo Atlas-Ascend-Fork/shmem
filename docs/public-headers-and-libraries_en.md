@@ -11,7 +11,7 @@
 | `aclshmem_bootstrap_config_store.so` | Bootstrap plugin (without the `lib` prefix) | Control plane for Default / UniqueID initialization (Config Store). Both `ACLSHMEMX_INIT_WITH_DEFAULT` and `ACLSHMEMX_INIT_WITH_UNIQUEID` load this library | Dynamically loaded by init at runtime; links `libshmem_utils.so`; no independent version number |
 | `aclshmem_bootstrap_uid.so` | Bootstrap plugin | Library for UniqueID bootstrap | Links `libshmem_utils.so`; no independent version number |
 | `aclshmem_bootstrap_mpi.so` | Bootstrap plugin (optional) | Bootstrap in MPI mode | Compiled only when CMake `find_package(MPI)` succeeds; links `MPI::MPI_CXX` and `libshmem_utils.so` |
-| `_pyshmem*.so` | Python extension (optional) | pybind11 bindings for `import shmem` | Build: `find_package(pybind11)`; links `libshmem.so` and so on; run: `torch-npu` (`setup.py`) |
+| `_pyshmem*.so` | Python extension (optional) | pybind11 bindings for `import shmem` | Build: `find_package(pybind11)`; links `libshmem.so` and so on; optional runtime dependency: `torch` / `torch_npu` lazily imported when using tensor construction APIs |
 
 Notes:
 

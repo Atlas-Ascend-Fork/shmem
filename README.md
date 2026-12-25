@@ -37,8 +37,8 @@ SHMEM 提供三种安装方式，按需选择：
 
 **方式一：pip 安装**
 
-Python wheel 仅支持 Python 3.10～3.13，并依赖 TorchNPU（pip 包名为 `torch-npu`，Python 导入名为 `torch_npu`）。
-安装前请按照 [TorchNPU 版本配套](https://gitcode.com/Ascend/pytorch/blob/master/COMPATIBILITY.md)
+Python wheel 仅支持 Python 3.10～3.13，安装时不强制依赖 TorchNPU；仅在调用 `aclshmem_create_tensor` 等 Tensor 构造接口时按需延迟导入 `torch` 和 `torch_npu`。
+如需使用 Tensor 相关接口，请按照 [TorchNPU 版本配套](https://gitcode.com/Ascend/pytorch/blob/master/COMPATIBILITY.md)
 准备与当前 CANN、Python 和系统架构匹配的 `torch-npu`。
 
 ```bash
@@ -49,9 +49,6 @@ shmem-config --diagnose  # 检查 native 加载和包完整性
 ```
 
 > 注意：
-> - 如果希望 pip 在昇腾私有源缺少依赖时自动查询公共 PyPI，可以在安装 `cann-shmem` 时增加
->   `--extra-index-url https://pypi.org/simple/`。pip 会合并两个源中的候选版本，不能保证优先选择
->   主源中的同名包；生产环境建议先按照 TorchNPU 官方配套文档安装匹配版本。
 > - 运行环境 glibc 版本需 ≥ 2.28，否则可能因缺少符号导致 `libshmem.so` 加载失败。可通过 `ldd --version` 查看本地 glibc 版本。
 
 **方式二：二进制包安装**

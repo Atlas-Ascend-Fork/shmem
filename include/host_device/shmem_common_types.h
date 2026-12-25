@@ -12,7 +12,9 @@
 #ifndef SHMEM_TYPES_H
 #define SHMEM_TYPES_H
 
-#include "acl/acl_rt.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif

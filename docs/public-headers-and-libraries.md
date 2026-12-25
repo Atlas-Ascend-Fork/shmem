@@ -11,7 +11,7 @@
 | `aclshmem_bootstrap_config_store.so` | Bootstrap 插件（无 `lib` 前缀） | Default / UniqueID 初始化控制面（Config Store）。`ACLSHMEMX_INIT_WITH_DEFAULT` 与 `ACLSHMEMX_INIT_WITH_UNIQUEID` 均加载本库 | 运行时由 init 动态加载；链接 `libshmem_utils.so`；无独立版本号 |
 | `aclshmem_bootstrap_uid.so` | Bootstrap 插件 | UniqueID bootstrap 相关库 | 链接 `libshmem_utils.so`；无独立版本号 |
 | `aclshmem_bootstrap_mpi.so` | Bootstrap 插件（可选） | MPI 模式 bootstrap | CMake `find_package(MPI)` 成功时才编译；链接 `MPI::MPI_CXX` 与 `libshmem_utils.so` |
-| `_pyshmem*.so` | Python 扩展（可选） | pybind11 绑定，供 `import shmem` | 构建：`find_package(pybind11)`；链接 `libshmem.so` 等；运行：`torch-npu`（`setup.py`） |
+| `_pyshmem*.so` | Python 扩展（可选） | pybind11 绑定，供 `import shmem` | 构建：`find_package(pybind11)`；链接 `libshmem.so` 等；可选运行依赖：使用 Tensor 构造接口时延迟导入 `torch` / `torch_npu` |
 
 说明：
 

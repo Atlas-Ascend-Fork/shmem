@@ -207,7 +207,6 @@ setup(
     packages=find_packages(where="src/python", exclude=("tests*",)),
     package_dir={"": "src/python"},
     license="Apache License Version 2.0",
-    install_requires=["torch-npu"],
     python_requires=">=3.10,<3.14",
     classifiers=[
         "Programming Language :: Python :: 3.10",
