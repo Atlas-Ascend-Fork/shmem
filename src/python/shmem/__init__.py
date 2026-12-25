@@ -11,14 +11,18 @@
 # -----------------------------------------------------------------------------------------------------------
 #
 
+from __future__ import annotations
+
 import os
 import re
 import sys
 import ctypes
 import logging
-import torch
-import torch_npu
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import torch
 
 from ._soc import (
     _get_backend_selection,
@@ -439,7 +443,14 @@ def __getattr__(name):
     raise AttributeError(f"module 'shmem' has no attribute {name!r}")
 
 
-def aclshmem_create_tensor(shape, dtype: torch.dtype = torch.float32, device_id=0) -> torch.Tensor:
+def aclshmem_create_tensor(shape, dtype: torch.dtype | None = None, device_id=0) -> torch.Tensor:
+    from .construct_tensor import _import_torch, _import_torch_npu
+
+    torch = _import_torch()
+    _import_torch_npu()
+    if dtype is None:
+        dtype = torch.float32
+
     _ensure_native()
     nbytes = calc_nbytes(shape, dtype)
     data_ptr = aclshmem_malloc(nbytes)

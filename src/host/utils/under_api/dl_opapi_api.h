@@ -12,22 +12,23 @@
 #define MF_HYBM_CORE_DL_OPAPI_API_H
 
 #include <mutex>
+#include "acl/acl_rt.h"
 #include "aclnn/aclnn_base.h"
 #include "shmemi_functions.h"
 #include "host/shmem_host_def.h"
 
 namespace shm {
 using aclnnShmemSdmaStarsQueryGetWorkspaceSizeFunc =
-    aclnnStatus (*)(const aclTensor *, aclTensor *, uint64_t *, aclOpExecutor **);
-using aclnnShmemSdmaStarsQueryFunc = aclnnStatus (*)(void *, uint64_t, aclOpExecutor *, aclrtStream);
+    aclnnStatus (*)(const aclTensor*, aclTensor*, uint64_t*, aclOpExecutor**);
+using aclnnShmemSdmaStarsQueryFunc = aclnnStatus (*)(void*, uint64_t, aclOpExecutor*, aclrtStream);
 
 class DlOpapiApi {
 public:
     static Result LoadLibrary();
     static void CleanupLibrary();
 
-    static inline Result AclnnShmemSdmaStarsQueryGetWorkspaceSize(const aclTensor *input, aclTensor *out,
-                                                                  uint64_t *workspaceSize, aclOpExecutor **executor)
+    static inline Result AclnnShmemSdmaStarsQueryGetWorkspaceSize(
+        const aclTensor* input, aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
     {
         if (pAclnnShmemSdmaStarsQueryGetWorkspaceSize == nullptr) {
             return ACLSHMEM_UNDER_API_UNLOAD;
@@ -35,8 +36,8 @@ public:
         return pAclnnShmemSdmaStarsQueryGetWorkspaceSize(input, out, workspaceSize, executor);
     }
 
-    static inline Result AclnnShmemSdmaStarsQuery(void *workspace, uint64_t workspaceSize, aclOpExecutor *executor,
-                                                  aclrtStream stream)
+    static inline Result AclnnShmemSdmaStarsQuery(
+        void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)
     {
         if (pAclnnShmemSdmaStarsQuery == nullptr) {
             return ACLSHMEM_UNDER_API_UNLOAD;
@@ -47,12 +48,12 @@ public:
 private:
     static std::mutex gMutex;
     static bool gLoaded;
-    static void *opapiHandle;
-    static const char *gOpapiLibName;
+    static void* opapiHandle;
+    static const char* gOpapiLibName;
 
     static aclnnShmemSdmaStarsQueryGetWorkspaceSizeFunc pAclnnShmemSdmaStarsQueryGetWorkspaceSize;
     static aclnnShmemSdmaStarsQueryFunc pAclnnShmemSdmaStarsQuery;
 };
 } // namespace shm
 
-#endif  // MF_HYBM_CORE_DL_OPAPI_API_H
+#endif // MF_HYBM_CORE_DL_OPAPI_API_H

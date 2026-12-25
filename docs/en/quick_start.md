@@ -124,7 +124,7 @@ source ${install_path}/ascend-toolkit/set_env.sh
 | CANN ops package | Runtime dependency for feature support scenarios such as CANN and SDMA | Install the ops `.run` package that matches the SoC and CANN version | Download the ops package that matches the SoC, CANN version, and CPU architecture in advance |
 | bisheng | Compilation of device-side Ascend C kernels | Provided with the CANN toolkit | Run `set_env.sh` after the toolkit is installed |
 | Python dependencies | Build scripts, Python examples, and tests | `requirements.txt` and `requirements-examples.txt` | Prepare pip wheels in advance or use the internal PyPI source |
-| TorchNPU | Installation and running of the Python wheel; constructing NPU tensors from SHMEM memory | Install `torch-npu` according to the official matching relationship | Download the wheel that matches CANN, Python, and the CPU architecture in advance |
+| TorchNPU | Optional runtime dependency, lazily imported only when constructing NPU tensors from SHMEM memory | Install `torch-npu` according to the official matching relationship | Download the wheel that matches CANN, Python, and the CPU architecture in advance |
 | googletest v1.14.x | Unit test build with `-uttests` | Automatically pulled from GitCode by `scripts/build.sh` | Pre-place the package in `3rdparty/googletest` |
 | nlohmann/json v3.11.3 | Build dependency on the Ascend 950PR&950DT products platform | Automatically pulled from GitCode by `scripts/build.sh -soc_type Ascend950` | Pre-place the package in `3rdparty/json` |
 
@@ -285,29 +285,17 @@ test -f "${SHMEM_HOME_PATH}/shmem/lib/libshmem.so"
 
 You can install from the Ascend PyPI source or build a local wheel in the repository root directory. Choose either of the two methods:
 
-> **Prerequisites**: The `cann-shmem` Python wheel supports only Python 3.10 to 3.12. First install the `torch-npu` version that matches the current CANN version, Python version, and CPU architecture as described in
-> [Installing the PyTorch Framework and the TorchNPU Plugin](#45-installing-the-pytorch-framework-and-the-torchnpu-plugin). The Ascend PyPI source currently
-> does not necessarily contain `torch-npu`. If you specify only this private source in a clean environment, the following error may occur:
-> `No matching distribution found for torch-npu`.
+> **Note**: The `cann-shmem` Python wheel supports Python 3.10 to 3.13 and does not require `torch-npu` at install time; `torch` and `torch_npu` are imported lazily only when calling tensor construction APIs such as `aclshmem_create_tensor`. If you need tensor APIs, install the `torch-npu` version matching the current CANN version, Python version, and CPU architecture as described in [Installing the PyTorch Framework and the TorchNPU Plugin](#45-installing-the-pytorch-framework-and-the-torchnpu-plugin).
 
 ```bash
-# Recommended: After the matched torch-npu is installed, install cann-shmem from the Ascend PyPI source
+# Install cann-shmem from the Ascend PyPI source
 python3 -m pip install cann-shmem \
   --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/
 
-# Convenient method: Allow pip to query the public PyPI when the private source lacks dependencies
-python3 -m pip install cann-shmem \
-  --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/ \
-  --extra-index-url https://pypi.org/simple/
-
 # Or build and install a local wheel
 bash scripts/build.sh -python_extension
-python3 -m pip install --no-deps --force-reinstall dist/cann_shmem-*.whl
+python3 -m pip install --force-reinstall dist/cann_shmem-*.whl
 ```
-
-The `--no-deps` option in the local wheel installation command skips dependency installation and reinstalls only SHMEM, preventing the matched PyTorch and TorchNPU from being replaced. Before running the command, you must prepare these two packages according to the preceding prerequisites.
-
-`--extra-index-url` makes pip merge all candidate versions from the two sources. It does not ensure that a package with the same name is downloaded preferentially from `--index-url`. To avoid dependency confusion and the automatic selection of the latest TorchNPU version that does not match CANN, it is recommended that in a production environment you first install the matched `torch-npu` by following the official TorchNPU documentation, and then install `cann-shmem` using only the Ascend private source.
 
 The Python wheel contains both the 910 backend for Atlas A2 products/Atlas A3 products and the 950 backend for Ascend 950PR&950DT products, and the backend is automatically selected at run time. After installation, run:
 

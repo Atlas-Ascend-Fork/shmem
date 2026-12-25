@@ -124,7 +124,7 @@ source ${install_path}/ascend-toolkit/set_env.sh
 | CANN ops包 | 特性支持的CANN、SDMA等场景的运行依赖 | 安装与SoC/CANN 版本匹配的ops `.run`包 | 提前下载匹配SoC、CANN版本和CPU架构的ops包 |
 | bisheng | Device侧Ascend C kernel编译 | 随CANN toolkit提供 | 安装toolkit后执行`set_env.sh` |
 | Python依赖 | 构建脚本、Python示例和测试 | `requirements.txt`、`requirements-examples.txt` | 提前准备pip wheel或使用内部PyPI源 |
-| TorchNPU | Python wheel的安装与运行；从SHMEM内存构造NPU Tensor | 按官方配套关系安装`torch-npu` | 提前下载匹配CANN、Python与CPU架构的 wheel |
+| TorchNPU | 可选运行依赖，仅在从SHMEM内存构造NPU Tensor时延迟导入 | 按官方配套关系安装`torch-npu` | 提前下载匹配CANN、Python与CPU架构的 wheel |
 | googletest v1.14.x | `-uttests` 单元测试构建 | `scripts/build.sh` 自动从GitCode拉取 | 预置到 `3rdparty/googletest` |
 | nlohmann/json v3.11.3 | Ascend 950PR&950DT系列产品平台构建依赖 | `scripts/build.sh -soc_type Ascend950` 自动从GitCode拉取 | 预置到 `3rdparty/json` |
 
@@ -285,29 +285,17 @@ test -f "${SHMEM_HOME_PATH}/shmem/lib/libshmem.so"
 
 可以从昇腾PyPI源安装，也可以在仓库根目录构建本地wheel，两种方式任选其一：
 
-> **前置依赖**：`cann-shmem`Python wheel仅支持Python 3.10～3.12。先按[安装PyTorch框架和TorchNPU插件](#45-安装pytorch框架和torchnpu插件)
-> 安装与当前CANN、Python和CPU架构匹配的`torch-npu`。昇腾PyPI源当前
-> 不一定包含`torch-npu`；仅指定该私有源在干净环境中可能出现
-> `No matching distribution found for torch-npu`。
+> **说明**：`cann-shmem` Python wheel 支持 Python 3.10～3.13，安装时不依赖 `torch-npu`；仅在调用 `aclshmem_create_tensor` 等 Tensor 构造接口时会延迟导入 `torch` 与 `torch_npu`。如需使用 Tensor 接口，请按 [安装PyTorch框架和TorchNPU插件](#45-安装pytorch框架和torchnpu插件) 安装与当前 CANN、Python 和 CPU 架构匹配的 `torch-npu`。
 
 ```bash
-# 推荐：配套的torch-npu已经安装后，从昇腾PyPI源安装cann-shmem
+# 从昇腾PyPI源安装cann-shmem
 python3 -m pip install cann-shmem \
   --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/
 
-# 便捷方式：私有源缺少依赖时允许pip查询公共PyPI
-python3 -m pip install cann-shmem \
-  --index-url https://ascend.devcloud.huaweicloud.com/cann/pypi/simple/ \
-  --extra-index-url https://pypi.org/simple/
-
 # 或构建并安装本地wheel
 bash scripts/build.sh -python_extension
-python3 -m pip install --no-deps --force-reinstall dist/cann_shmem-*.whl
+python3 -m pip install --force-reinstall dist/cann_shmem-*.whl
 ```
-
-本地wheel安装命令中的`--no-deps`会跳过依赖安装，只重新安装SHMEM，避免替换已配套安装的PyTorch和TorchNPU。执行前须先按上述前置依赖准备好这两个包。
-
-`--extra-index-url`会让pip合并两个源中的全部候选版本，并不保证同名包优先从`--index-url`下载。为避免依赖混淆以及自动选择到不匹配CANN的最新版 TorchNPU，生产环境建议先按TorchNPU官方文档安装配套的`torch-npu`，再只使用昇腾私有源安装 `cann-shmem`。
 
 Python wheel同时包含Atlas A2系列产品/Atlas A3系列产品的910后端和Ascend 950PR&950DT系列产品的950后端，运行时自动选择。安装后执行：
 

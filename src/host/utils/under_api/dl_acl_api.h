@@ -13,6 +13,7 @@
 
 #include <string>
 #include <mutex>
+#include "acl/acl_rt.h"
 #include "shmemi_functions.h"
 #include "host/shmem_host_def.h"
 #include "host_device/shmem_common_macros.h"

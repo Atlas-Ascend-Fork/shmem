@@ -8,25 +8,57 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 #
-import torch
-import torch_npu
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import torch
+
+
+def _import_torch():
+    try:
+        import torch
+    except ImportError as exc:
+        raise ImportError(
+            "PyTorch ('torch') is required for SHMEM tensor operations. "
+            "Install torch and a matching torch-npu version first."
+        ) from exc
+    return torch
+
+
+def _import_torch_npu():
+    try:
+        import torch_npu
+    except ImportError as exc:
+        raise ImportError(
+            "TorchNPU ('torch_npu') is required to construct NPU tensors from SHMEM memory. "
+            "Install a torch-npu version matching your CANN and Python environment."
+        ) from exc
+    return torch_npu
+
 
 def calc_nbytes(shape, dtype: torch.dtype):
     if shape is None:
         return 0
 
+    torch = _import_torch()
     ele_num = 1
     for n in shape:
         ele_num *= n
     return ele_num * torch.tensor([], dtype=dtype).element_size()
 
+
 def construct_tensor_from_ptr(data_ptr, shape, dtype, device, stride=None, storage_offset=None):
+    torch = _import_torch()
+    torch_npu = _import_torch_npu()
+
     if not isinstance(data_ptr, int):
         raise TypeError(f"data_ptr must be integer type, got {type(data_ptr)}")
     if data_ptr <= 0:
         raise ValueError(f"data_ptr must be positive, got {data_ptr}")
     if not isinstance(dtype, torch.dtype):
-            raise TypeError(f"dtype must be torch.dtype type, got {type(dtype)}")
+        raise TypeError(f"dtype must be torch.dtype type, got {type(dtype)}")
     if stride is None:
         if len(shape) == 0:
             stride = ()

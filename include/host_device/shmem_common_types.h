@@ -12,8 +12,9 @@
 #ifndef SHMEM_TYPES_H
 #define SHMEM_TYPES_H
 
+#include <stdbool.h>
 #include <stddef.h>
-#include "acl/acl_rt.h"
+#include <stdint.h>
 
 #define ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US 0U
 // Bound the conversion for every supported device (up to 1000 cycles/us).
