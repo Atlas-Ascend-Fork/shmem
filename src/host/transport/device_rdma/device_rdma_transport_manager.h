@@ -46,9 +46,12 @@ public:
     const void* GetQpInfo() const override;
 
 private:
+    friend class RdmaRaLifecycleTest;
     struct RaResourceState {
         uint32_t refCount{0};
         bool selfOwned{false};
+        bool reinitialize{false};
+        bool deinitFailed{false};
         bool deviceIpRetired{false};
         net_addr_t retiredIp{};
         void* rdmaHandle{nullptr};

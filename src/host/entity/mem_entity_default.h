@@ -72,6 +72,15 @@ public:
     int32_t Mmap() noexcept override;
     int32_t Unmap() noexcept override;
     int32_t CloseTransport() noexcept override;
+    int32_t PrepareTransportForReconnect(hybm_mem_slice_t slice);
+    int32_t ReopenTransport(hybm_mem_slice_t slice, EntityExportInfo& endpoint, SliceExportTransportKey& key);
+    int32_t ConnectTransport(const transport::HybmTransPrepareOptions& peers);
+    int32_t PublishTransport() noexcept { return UpdateHybmDeviceInfo(0); }
+    int32_t ValidateHybmDeviceInfo(uint32_t rankId, uint32_t rankSize) const noexcept;
+    bool HasUdmaTransportInfo() const noexcept
+    {
+        return transportManager_ != nullptr && transportManager_->GetDeviceInfo().udmaInfoAddress != 0U;
+    }
 
     bool CheckAddressInEntity(const void* ptr, uint64_t length) const noexcept override;
     bool SdmaReaches(uint32_t remoteRank) const noexcept override;
@@ -82,6 +91,7 @@ public:
 private:
     static int CheckOptions(const hybm_options* options) noexcept;
     int LoadExtendLibrary() noexcept;
+    uint64_t GetHybmDeviceInfoAddress() const noexcept;
     int UpdateHybmDeviceInfo(uint32_t extCtxSize) noexcept;
     void SetHybmDeviceInfo(HybmDeviceMeta& info);
 

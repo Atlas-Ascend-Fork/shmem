@@ -92,30 +92,37 @@ void test_rdma_qp_specific_apis(int rank_id, int rank_size, uint64_t local_mem_s
     void* ptr = aclshmem_malloc(total_size);
     ASSERT_NE(ptr, nullptr);
 
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
-        test_rdma_roce_qp_put_nbi_raw_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
-        test_rdma_roce_qp_get_nbi_raw_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
-        test_rdma_roce_qp_put_nbi_tensor_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
-        test_rdma_roce_qp_get_nbi_tensor_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
-        test_rdma_roce_qp_put_nbi_raw_aggregate_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
-        test_rdma_roce_qp_get_nbi_raw_aggregate_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
-        test_rdma_roce_qp_put_nbi_tensor_aggregate_do);
-    run_qp_specific_case(
-        stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
-        test_rdma_roce_qp_get_nbi_tensor_aggregate_do);
+    const int rounds = rank_size > 1 ? 2 : 1;
+    for (int round = 0; round < rounds; ++round) {
+        if (round != 0) {
+            ASSERT_EQ(aclshmemi_control_barrier_all(), ACLSHMEM_SUCCESS);
+            ASSERT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_SUCCESS);
+        }
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
+            test_rdma_roce_qp_put_nbi_raw_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
+            test_rdma_roce_qp_get_nbi_raw_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
+            test_rdma_roce_qp_put_nbi_tensor_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, MESSAGE_SIZE,
+            test_rdma_roce_qp_get_nbi_tensor_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
+            test_rdma_roce_qp_put_nbi_raw_aggregate_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
+            test_rdma_roce_qp_get_nbi_raw_aggregate_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
+            test_rdma_roce_qp_put_nbi_tensor_aggregate_do);
+        run_qp_specific_case(
+            stream, static_cast<uint8_t*>(ptr), rank_id, rank_size, REQUESTED_QP_NUM, AGGREGATE_MESSAGE_SIZE,
+            test_rdma_roce_qp_get_nbi_tensor_aggregate_do);
+    }
 
     aclshmem_free(ptr);
     std::cout << "[TEST] begin to exit...... rank_id: " << rank_id << std::endl;

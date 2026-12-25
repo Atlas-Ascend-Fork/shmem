@@ -202,6 +202,8 @@ int Worker(int device, int rank, int npes, int fd)
         if (!instanceRead)
             return 11;
         for (uint64_t instance = 0; instance < 2; ++instance) {
+            CHECK(aclshmemx_instance_ctx_set(instance));
+            CHECK(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT));
             instanceRead(stream, output, instance);
             CHECK(aclrtSynchronizeStream(stream));
             uint64_t state[5];

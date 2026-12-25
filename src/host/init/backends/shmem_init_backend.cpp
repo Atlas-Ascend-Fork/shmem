@@ -27,6 +27,12 @@
 #include "mem_entity_def.h"
 
 namespace {
+aclshmemi_device_runtime_config_t& device_runtime_config(const entity_member& elem)
+{
+    auto* base = reinterpret_cast<uint8_t*>(elem.entity_device_state);
+    return *reinterpret_cast<aclshmemi_device_runtime_config_t*>(base + sizeof(aclshmem_device_host_state_t));
+}
+
 static_assert(
     sizeof(aclshmem_device_host_state_t) % alignof(aclshmemi_device_runtime_config_t) == 0,
     "The private device configuration must follow an aligned public state");
@@ -95,6 +101,7 @@ int aclshmemi_init_backend::bind_aclshmem_entity(
     int instance_id = attr->instance_id;
     entity_member* elem = new entity_member;
     elem->entity_attr = attr;
+    elem->enabled_engine_mask = static_cast<uint32_t>(attr->option_attr.data_op_engine_type);
     elem->entity_host_state = state;
     elem->entity_device_state = static_cast<aclshmem_device_host_state_t*>(
         std::calloc(1, sizeof(aclshmem_device_host_state_t) + sizeof(aclshmemi_device_runtime_config_t)));
@@ -103,9 +110,7 @@ int aclshmemi_init_backend::bind_aclshmem_entity(
         delete elem;
         return ACLSHMEM_INNER_ERROR;
     }
-    auto config = reinterpret_cast<aclshmemi_device_runtime_config_t*>(
-        reinterpret_cast<uint8_t*>(elem->entity_device_state) + sizeof(aclshmem_device_host_state_t));
-    config->sync_timeout_us = sync_timeout_us;
+    device_runtime_config(*elem).sync_timeout_us = sync_timeout_us;
     elem->entity_boot_handle = handle;
     elem->user_buffer_heap_input = std::move(user_buffer_heap_input);
     elem->udma_qp_config = udma_qp_config;
@@ -165,6 +170,16 @@ int aclshmemi_init_backend::get_qp_net_layer(
         return ACLSHMEM_NOT_INITED;
     }
     return hybm_get_qp_net_layer(it->second->hbm_entity, engine, peer, qp_idx, net_layer);
+}
+
+const entity_member* aclshmemi_init_backend::get_entity_member(uint64_t instance_id)
+{
+    std::lock_guard<std::mutex> lock(entity_map_mutex_);
+    const auto it = entity_map_.find(instance_id);
+    if (it == entity_map_.end()) {
+        return nullptr;
+    }
+    return it->second;
 }
 
 int aclshmemi_init_backend::release_aclshmem_entity(uint64_t instance_id)
@@ -488,8 +503,7 @@ int aclshmemi_init_backend::reach_info_init(void*& gva)
     }
 
     auto aligned = ALIGN_UP(host_state->heap_size, ACLSHMEM_HEAP_ALIGNMENT_SIZE);
-    auto quiet_state = reinterpret_cast<aclshmemi_device_quiet_state_t*>(
-        reinterpret_cast<uint8_t*>(elem->entity_device_state) + sizeof(aclshmem_device_host_state_t));
+    auto* quiet_state = &device_runtime_config(*elem).quiet;
     quiet_state->quiet_transport_mask = 0;
 
     for (int32_t i = 0; i < host_state->npes; i++) {

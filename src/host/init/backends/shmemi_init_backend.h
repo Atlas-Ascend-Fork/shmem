@@ -47,6 +47,7 @@ typedef struct entity_member {
     aclshmem_device_host_state_t* entity_device_state;
     uint32_t rdma_qp_num{1};
     uint32_t sdma_qp_num{1};
+    uint32_t enabled_engine_mask{0};
     shm::transport::UdmaQpConfig udma_qp_config{};
 } entity_member;
 
@@ -76,6 +77,7 @@ public:
     int release_aclshmem_entity(uint64_t instance_id);
     int get_qp_net_layer(
         uint64_t instance_id, data_op_engine_type_t engine, uint32_t peer, uint32_t qp_idx, uint32_t& net_layer);
+    const entity_member* get_entity_member(uint64_t instance_id);
 
 private:
     int reach_info_init(void*& gva);

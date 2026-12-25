@@ -600,6 +600,8 @@
 
 #### 对外接口
 
+以下接口提供与同名 Host 操作一致的 Python 调用。地址和 stream 参数使用非 bool 整数表示；``0`` 表示默认流，非零 stream 必须在调用期间保持有效。包含集合语义的接口会在各自条目中明确参与范围、匹配顺序和完成条件。
+
 1. **aclshmem_init** — 初始化共享内存模块。这是一个集合（collective）操作。
 
     ```python
@@ -1482,10 +1484,6 @@
     |stream|[in]|执行 quiet 操作的 ACL 流整数地址；传入 ``0`` 使用默认流，不接受 ``None``|
     |返回值|-|无返回值|
 
-#### 扩展 Host API 绑定
-
-以下接口提供与同名 Host 操作一致的 Python 调用。地址和 stream 参数使用非 bool 整数表示；``0`` 表示默认流，非零 stream 必须在调用期间保持有效。包含集合语义的接口会在各自条目中明确参与范围、匹配顺序和完成条件。
-
 65. **aclshmemx_finalize** — 销毁指定 ID 的 SHMEM 实例并释放相关资源。
 
     ```python
@@ -1759,6 +1757,41 @@
     |-|-|-|
     |返回值|-|无返回值|
 
+88. **aclshmemx_abort** — 无集合同步地释放当前本地实例。
+
+    ```python
+    def aclshmemx_abort() -> int
+    ```
+
+    先通过 `aclshmemx_instance_ctx_set()` 选择实例，并将实例选择与 abort 同其他依赖当前实例的操作串行化。实例须使用非 MPI Bootstrap。停止应用侧任务和对端对堆的访问，保持设备上下文有效。abort 强制销毁实例默认流，其他实例可以保持活动。
+
+    返回原生状态码，成功返回 0。若 team、堆或后端清理失败，该实例不能使用，且不允许集合 finalize；重新初始化前须选择同一实例重试 abort。Bootstrap 关闭错误也可能在实例上下文已退役后返回。
+
+89. **aclshmemx_resume** — 集体重建当前实例受支持的数据通道。
+
+    ```python
+    def aclshmemx_resume(mode: ResumeMode) -> int
+    ```
+
+    `ResumeMode` 可从 `shmem` 导入。`RECONNECT`（1）重建数据通道；`KEEP_LINK`（0）为保留值，当前返回 `ACLSHMEM_NOT_SUPPORTED`（-100）。参数必须为 `ResumeMode` 值，不兼容类型抛出 `TypeError`。接口返回原生状态码，未初始化时返回 `ACLSHMEM_NOT_INITED`（-5）。
+
+    所有 PE 须停止新提交、隔离旧计算和通信并保证保留映射有效，以相同顺序选择相同实例、调用相同模式。实例选择与恢复须同其他依赖当前实例的操作串行化。恢复成功后原对称分配和 team 保持有效，业务恢复数据并决定需重放的操作。全部相关实例和通信库恢复成功前须保持停发。失败后继续停发，由所有 PE finalize 受影响的已初始化实例。平台、引擎、堆限制与 Host 接口一致。
+
+    调用示例（各 PE 已初始化同一实例并隔离旧任务）：
+
+    ```python
+    import shmem
+
+    # 所有 PE 以相同顺序选择实例并调用恢复。
+    if shmem.aclshmemx_instance_ctx_set(instance_id) != 0:
+        raise RuntimeError("instance selection failed")
+    ret = shmem.aclshmemx_resume(shmem.ResumeMode.RECONNECT)
+    if ret != 0:
+        shmem.aclshmemx_finalize(instance_id)
+        raise RuntimeError(ret)
+    # 等待所有实例和通信库成功后，由框架统一放行。
+    ```
+
 #### 类
 
 1. **OpEngineType** 枚举类 — 数据传输引擎类型。
@@ -1960,6 +1993,13 @@
     |DEFAULT|使用默认初始化方式|
     |MPI|使用 MPI 初始化方式|
     |UNIQUEID|使用唯一 ID 初始化方式；支持多实例初始化|
+
+14. **ResumeMode** 枚举类 — `aclshmemx_resume` 使用的恢复模式，可通过 `shmem.ResumeMode` 使用。
+
+    |枚举值|数值|含义|
+    |-|-|-|
+    |KEEP_LINK|0|保留模式，当前返回 `ACLSHMEM_NOT_SUPPORTED`|
+    |RECONNECT|1|重建当前实例受支持的数据通道|
 
 ## Python 接口约束与限制
 

@@ -480,6 +480,8 @@ int aclshmemx_enable_exception_report(
     return ret;
 }
 
+std::mutex& aclshmemi_exception_report_mutex() { return g_exception_report_mutex; }
+
 int aclshmemx_report_exception(void)
 {
     std::lock_guard<std::mutex> lock(g_exception_report_mutex);

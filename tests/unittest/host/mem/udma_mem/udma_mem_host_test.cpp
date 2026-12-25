@@ -8,16 +8,27 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <iostream>
+#include <new>
 #include <string>
 #include <vector>
+#include <cstdint>
+#include <cstring>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <gtest/gtest.h>
 #include <string>
 
 #include "acl/acl.h"
+#include "entity/mem_entity_default.h"
 #include "host/init/shmem_host_init.h"
 #include "shmemi_host_common.h"
+#include "recovery/shmem_resume.h"
 #include "unittest/udma_mem_kernel.h"
 #include "unittest_main_test.h"
+#include "unittest/recovery_kernel.h"
+#include "dl_hcomm_api.h"
+#include "unittest/utils/scope_env.h"
 
 extern int test_gnpu_num;
 extern int test_first_npu;
@@ -93,6 +104,327 @@ static void run_udma_action_test(
     ASSERT_EQ(aclrtFreeHost(inHost), 0);
     ASSERT_EQ(aclrtFreeHost(outHost), 0);
 }
+
+#ifndef ACLSHMEM_RELAY_SUPPORT
+static void CheckReconnectUdmaQps(aclrtStream stream, uint8_t* symmetric, int rank, int count, uint32_t qps)
+{
+    const size_t bytes = qps * 64;
+    std::vector<uint8_t> input(bytes, static_cast<uint8_t>(rank + 1));
+    std::vector<uint8_t> output(bytes);
+    uint8_t* local = nullptr;
+    ASSERT_EQ(aclrtMalloc(reinterpret_cast<void**>(&local), bytes, ACL_MEM_MALLOC_NORMAL_ONLY), 0);
+    const int next = (rank + 1) % count;
+    for (int op : {0, 1}) {
+        ASSERT_EQ(aclrtMemset(symmetric, bytes, 0, bytes), 0);
+        ASSERT_EQ(aclrtMemcpy(local, bytes, input.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+        if (op == 1) {
+            ASSERT_EQ(aclrtMemcpy(symmetric, bytes, input.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+            ASSERT_EQ(aclrtMemset(local, bytes, 0, bytes), 0);
+        }
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        test_udma_qp_data_path(qps, stream, symmetric, local, nullptr, 64, next, op);
+        ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        ASSERT_EQ(aclrtMemcpy(output.data(), bytes, op == 0 ? symmetric : local, bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+        const int source = op == 0 ? (rank + count - 1) % count : next;
+        for (auto value : output) {
+            ASSERT_EQ(value, source + 1);
+        }
+    }
+    EXPECT_EQ(aclrtFree(local), 0);
+}
+#endif
+
+namespace {
+struct ReconnectFailure {
+    const char* stage;
+    int32_t local_status;
+    int32_t collective_status;
+    bool fail_factory = false;
+};
+
+thread_local const ReconnectFailure* reconnect_failure = nullptr;
+thread_local bool inject_reconnect_failure = false;
+thread_local bool reconnect_failure_injected = false;
+thread_local bool reconnect_open_device_called = false;
+thread_local const char* last_reconnect_stage = nullptr;
+
+int32_t record_reconnect_stage(const char* stage, int32_t status)
+{
+    last_reconnect_stage = stage;
+    reconnect_open_device_called |= std::strcmp(stage, "open-device") == 0;
+    if (inject_reconnect_failure && reconnect_failure->fail_factory && std::strcmp(stage, "factory") == 0) {
+        reconnect_failure_injected = true;
+        throw std::bad_alloc{};
+    }
+    if (inject_reconnect_failure && !reconnect_failure->fail_factory && status == ACLSHMEM_SUCCESS &&
+        std::strcmp(stage, reconnect_failure->stage) == 0) {
+        reconnect_failure_injected = true;
+        return reconnect_failure->local_status;
+    }
+    return status;
+}
+
+void check_reconnect_failure(int rank, const ReconnectFailure& failure)
+{
+    reconnect_failure = &failure;
+    inject_reconnect_failure = rank == 0;
+    reconnect_failure_injected = false;
+    reconnect_open_device_called = false;
+    last_reconnect_stage = nullptr;
+    shm::recovery::set_recovery_status_hook_for_test(record_reconnect_stage);
+    const int32_t result = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+    const auto* failed_stage = last_reconnect_stage;
+    const bool injected = reconnect_failure_injected;
+
+    if (std::strcmp(failure.stage, "precheck") == 0) {
+        EXPECT_EQ(injected, rank == 0);
+        EXPECT_EQ(result, failure.collective_status);
+        EXPECT_STREQ(failed_stage, failure.stage);
+        EXPECT_FALSE(reconnect_open_device_called);
+        inject_reconnect_failure = false;
+        shm::recovery::set_recovery_status_hook_for_test(nullptr);
+        reconnect_failure = nullptr;
+        EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_SUCCESS);
+        return;
+    }
+
+    // Leave the observer installed on retry to check that it stops before retiring resources again.
+    inject_reconnect_failure = false;
+    reconnect_open_device_called = false;
+    last_reconnect_stage = nullptr;
+    const int32_t retry = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+    shm::recovery::set_recovery_status_hook_for_test(nullptr);
+    reconnect_failure = nullptr;
+
+    EXPECT_EQ(injected, rank == 0) << failure.stage;
+    EXPECT_FALSE(reconnect_open_device_called) << failure.stage;
+    EXPECT_EQ(result, failure.collective_status) << failure.stage;
+    EXPECT_STREQ(failed_stage, failure.stage);
+    EXPECT_EQ(retry, ACLSHMEM_INNER_ERROR) << failure.stage;
+    EXPECT_STREQ(last_reconnect_stage, "state");
+}
+} // namespace
+
+static void run_reconnect_udma(int engines, uint32_t requested_qps, bool check_failures = false)
+{
+#if !defined(ACLSHMEM_SOC_950)
+    GTEST_SKIP() << "UDMA requires Ascend950";
+#endif
+#if defined(ACLSHMEM_RELAY_SUPPORT)
+    if (requested_qps > 1) {
+        GTEST_SKIP() << "UDMA relay requires a single QP";
+    }
+#endif
+    if (test_global_ranks < 2 || test_global_ranks > 8 || test_gnpu_num < test_global_ranks || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two to eight local PEs";
+    }
+    test_mutil_task(
+        [engines, requested_qps, check_failures](int rank, int count, uint64_t size) {
+            aclrtStream stream{};
+            ASSERT_EQ(aclInit(nullptr), 0);
+            ASSERT_EQ(aclrtSetDevice(rank % test_gnpu_num + test_first_npu), 0);
+            ASSERT_EQ(aclrtCreateStream(&stream), 0);
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), 0);
+            const uint32_t qps = requested_qps;
+            ASSERT_GE(qps, 1U);
+            ASSERT_LE(qps, ACLSHMEM_MAX_QP_NUM);
+            aclshmemx_init_attr_t attr{};
+            ASSERT_EQ(test_set_attr(rank, count, size, test_global_ipport, &attr), 0);
+            attr.option_attr.data_op_engine_type = static_cast<data_op_engine_type_t>(engines);
+            if (engines & ACLSHMEM_DATA_OP_UDMA) {
+                ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, qps), 0);
+            }
+            ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+            if (engines & ACLSHMEM_DATA_OP_UDMA) {
+                uint32_t actual = 0;
+                ASSERT_EQ(aclshmemx_get_qp_num(ACLSHMEM_DATA_OP_UDMA, &actual), 0);
+                ASSERT_EQ(actual, qps);
+            }
+            std::printf("RECONNECT_CONFIG rank=%d engines=%d qps=%u\n", rank, engines, qps);
+            auto* buffer = static_cast<uint8_t*>(aclshmem_malloc(4096));
+            ASSERT_NE(buffer, nullptr);
+            constexpr int recoveries = 2;
+            for (int round = 0; round <= recoveries; ++round) {
+                if (round != 0) {
+                    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+                    const auto begin = std::chrono::steady_clock::now();
+                    const int result = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+                    const double elapsed_ms =
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+                    std::printf(
+                        "RECONNECT_TIMING rank=%d round=%d ms=%.3f result=%d engines=%d\n", rank, round, elapsed_ms,
+                        result, engines);
+                    std::fflush(stdout);
+                    ASSERT_EQ(result, 0);
+                }
+                if (engines & ACLSHMEM_DATA_OP_UDMA) {
+#ifndef ACLSHMEM_RELAY_SUPPORT
+                    CheckReconnectUdmaQps(stream, buffer, rank, count, qps);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+#else
+                    run_udma_action_test(stream, buffer, rank, count, test_udma_put_action_pointer);
+                    run_udma_action_test(stream, buffer, rank, count, test_udma_get_action_pointer);
+#endif
+                }
+                if (engines & ACLSHMEM_DATA_OP_MTE) {
+                    CheckReconnectMte(stream, buffer, rank, count);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                }
+            }
+            aclshmem_free(buffer);
+            if (check_failures && count == 2) {
+                // Simulate backend results at the stage boundary, after any backend collectives.
+                constexpr ReconnectFailure failures[] = {
+                    {"precheck", ACLSHMEM_INNER_ERROR, ACLSHMEM_INNER_ERROR},
+                    {"retire", 107003, ACLSHMEM_INNER_ERROR},
+                    {"create", ACLSHMEM_MALLOC_FAILED, ACLSHMEM_MALLOC_FAILED, true},
+                    {"register", ACLSHMEM_INVALID_VALUE, ACLSHMEM_INVALID_VALUE},
+                    {"connect", -12345, ACLSHMEM_INNER_ERROR},
+                    {"publish", 107003, ACLSHMEM_INNER_ERROR},
+                };
+                uint64_t instance_id = 1;
+                for (const auto& failure : failures) {
+                    aclshmemx_init_attr_t fresh{};
+                    ASSERT_EQ(test_set_attr(rank, count, size, "tcp://127.0.0.1:0", &fresh), ACLSHMEM_SUCCESS);
+                    fresh.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+                    fresh.instance_id = instance_id;
+                    fresh.comm_args = nullptr;
+                    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &fresh), ACLSHMEM_SUCCESS);
+                    ASSERT_EQ(aclshmemx_instance_ctx_set(instance_id), ACLSHMEM_SUCCESS);
+                    ASSERT_EQ(aclshmemi_control_barrier_all(), ACLSHMEM_SUCCESS);
+                    check_reconnect_failure(rank, failure);
+                    ASSERT_EQ(aclshmemx_finalize(instance_id), ACLSHMEM_SUCCESS);
+                    ++instance_id;
+                }
+                ASSERT_EQ(aclshmemx_instance_ctx_set(0), ACLSHMEM_SUCCESS);
+            }
+            test_finalize(stream, rank % test_gnpu_num + test_first_npu);
+        },
+        64UL * 1024 * 1024, test_global_ranks);
+}
+
+TEST(ResumeReconnect, UdmaReplay)
+{
+    {
+        shm::MemEntityDefault entity(0);
+        shm::EntityExportInfo endpoint{};
+        shm::SliceExportTransportKey key{};
+        shm::transport::HybmTransPrepareOptions peers{};
+        EXPECT_EQ(entity.PrepareTransportForReconnect(nullptr), ACLSHMEM_INNER_ERROR);
+        EXPECT_EQ(entity.ReopenTransport(nullptr, endpoint, key), ACLSHMEM_INNER_ERROR);
+        EXPECT_EQ(entity.ConnectTransport(peers), ACLSHMEM_INNER_ERROR);
+        EXPECT_EQ(entity.CloseTransport(), ACLSHMEM_SUCCESS);
+    }
+    EXPECT_EQ(shm::recovery::public_resume_status(ACLSHMEM_SUCCESS), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(shm::recovery::public_resume_status(ACLSHMEM_MALLOC_FAILED), ACLSHMEM_MALLOC_FAILED);
+    EXPECT_EQ(shm::recovery::public_resume_status(ACLSHMEM_INVALID_VALUE), ACLSHMEM_INVALID_VALUE);
+    EXPECT_EQ(shm::recovery::public_resume_status(107003), ACLSHMEM_INNER_ERROR);
+
+#if defined(ACLSHMEM_RELAY_SUPPORT)
+    run_reconnect_udma(ACLSHMEM_DATA_OP_UDMA, 1);
+#else
+    ScopedEnv ports("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    run_reconnect_udma(ACLSHMEM_DATA_OP_UDMA, 1, true);
+#endif
+}
+
+TEST(ResumeReconnect, UdmaMteReplay) { run_reconnect_udma(ACLSHMEM_DATA_OP_UDMA | ACLSHMEM_DATA_OP_MTE, 1); }
+
+TEST(ResumeReconnect, UdmaMultipleQpReplay) { run_reconnect_udma(ACLSHMEM_DATA_OP_UDMA, 4); }
+
+#if !defined(ACLSHMEM_RELAY_SUPPORT)
+static uint64_t replay_instance_id = 0;
+static void ReplayInstancePut(uint32_t blocks, void* stream, uint8_t* ptr)
+{
+    test_udma_instance_put(blocks, stream, ptr, replay_instance_id);
+}
+static void ReplayInstanceGet(uint32_t blocks, void* stream, uint8_t* ptr)
+{
+    test_udma_instance_get(blocks, stream, ptr, replay_instance_id);
+}
+TEST(ResumeReconnect, UdmaInstanceReplay)
+{
+#if !defined(ACLSHMEM_SOC_950)
+    GTEST_SKIP() << "UDMA requires Ascend950";
+#endif
+    if (test_global_ranks != 2 || test_gnpu_num < 2 || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two local PEs";
+    }
+    ScopedEnv ports("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    test_mutil_task(
+        [](int rank, int size, uint64_t bytes) {
+            ASSERT_EQ(aclInit(nullptr), 0);
+            const int device = rank % test_gnpu_num + test_first_npu;
+            ASSERT_EQ(aclrtSetDevice(device), 0);
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), 0);
+            aclrtStream stream{};
+            ASSERT_EQ(aclrtCreateStream(&stream), 0);
+            ASSERT_EQ(aclshmemx_set_qp_num(ACLSHMEM_DATA_OP_UDMA, 2), 0);
+            uint8_t* buffers[2]{};
+            for (uint64_t id : {1U, 2U}) {
+                aclshmemx_init_attr_t attr{};
+                ASSERT_EQ(test_set_attr(rank, size, bytes, "tcp://127.0.0.1:0", &attr), 0);
+                attr.instance_id = id;
+                attr.comm_args = nullptr;
+                attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+                ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+                ASSERT_EQ(aclshmemx_instance_ctx_set(id), 0);
+                buffers[id - 1] = static_cast<uint8_t*>(aclshmem_malloc(128 * size));
+                ASSERT_NE(buffers[id - 1], nullptr);
+            }
+            for (int round = 0; round < 3; ++round) {
+                for (uint64_t id : {1U, 2U}) {
+                    ASSERT_EQ(aclshmemx_instance_ctx_set(id), 0);
+                    if (round != 0) {
+                        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+                        ASSERT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), 0);
+                    }
+                    replay_instance_id = id;
+                    run_udma_action_test(stream, buffers[id - 1], rank, size, ReplayInstancePut);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                    run_udma_action_test(stream, buffers[id - 1], rank, size, ReplayInstanceGet);
+                    ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                }
+            }
+            for (uint64_t id : {2U, 1U}) {
+                ASSERT_EQ(aclshmemx_instance_ctx_set(id), 0);
+                aclshmem_free(buffers[id - 1]);
+                ASSERT_EQ(aclshmemx_finalize(id), 0);
+            }
+            EXPECT_EQ(aclrtDestroyStream(stream), 0);
+            EXPECT_EQ(aclrtResetDevice(device), 0);
+            EXPECT_EQ(aclFinalize(), 0);
+        },
+        64UL * 1024 * 1024, 2);
+}
+#endif
+
+#if defined(ACLSHMEM_RELAY_SUPPORT)
+TEST(ResumeReconnect, RelayReplay)
+{
+    if (test_global_ranks < 3 || test_gnpu_num != test_global_ranks || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires at least three local PEs";
+    }
+    test_mutil_task(
+        [](int rank, int size, uint64_t bytes) {
+            aclrtStream stream{};
+            ASSERT_EQ(test_udma_init(rank, size, bytes, &stream), 0);
+            auto* heap = static_cast<uint8_t*>(aclshmem_malloc(128 * size));
+            ASSERT_NE(heap, nullptr);
+            for (int round = 0; round < 3; ++round) {
+                if (round != 0) {
+                    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+                    ASSERT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), 0);
+                }
+                run_udma_action_test(stream, heap, rank, size, test_udma_reconnect_relay);
+            }
+            aclshmem_free(heap);
+            test_finalize(stream, rank % test_gnpu_num + test_first_npu);
+        },
+        64UL * 1024 * 1024, test_global_ranks);
+}
+#endif
 
 static void verify_highlevel_put_signal_data(uint32_t* outHost, uint32_t rank_size)
 {
@@ -622,7 +954,6 @@ void test_aclshmem_udma_qp_data_path(int rank_id, int n_ranks, uint64_t local_me
         const uint64_t expected_signal = (static_cast<uint64_t>(previous_rank + 1) << 32) | (qp_idx + 1);
         ASSERT_EQ(output_signals[qp_idx], expected_signal) << "qp_idx=" << qp_idx;
     }
-
     ASSERT_EQ(aclrtFree(local_buffer), 0);
     aclshmem_free(signal_words);
     aclshmem_free(symmetric);

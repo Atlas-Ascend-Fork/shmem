@@ -119,6 +119,7 @@ Abort 强制销毁实例的默认 stream，执行本地清理后返回调用者�
 | `aclshmem_finalize` | 正常退出时集体释放当前活动实例，也用于完成待处理的本地初始化回滚。 |
 | `aclshmemx_finalize` | 选择 `instance_id` 并执行相同的清理。 |
 | `aclshmemx_abort` | 仅清理当前活动的本地实例，无需其他 PE 参与。 |
+| `aclshmemx_resume` | 各 PE 集体恢复所选实例的数据通道。 |
 
 ### 算子内辅助
 
@@ -470,3 +471,13 @@ rank 0 `CreateStore(..., isServer=true)` 监听。各 PE client 的 `shm_init_ti
 例如两个 PE 各配置 32 个逻辑 QP，只保留 QP0、QP7 时，rank 0 传入 `{0, 0x81}`，rank 1 传入 `{0x81, 0}`。每个 PE 建立两个通道；QP7 的路由和设备表索引仍为 7，不会压缩成 1。业务流量配比仍由调用方调度决定。
 
 端点的显式 Mesh/CLOS 类型以 rootinfo 为准。`TOPO_FILE_DESC` 回退判断同时匹配 rootinfo 的 `local_id` 与该设备的端口名，不能只在整张拓扑中搜索端口名。例如设备 0 的 `1/0` 可以属于 CLOS，而设备 4 的 `1/0` 属于 Mesh；它们是不同端口，不应把有效 CLOS 端点误判为 Unknown。确实在同一设备上同时匹配两种 fabric 的回退端点继续保留 Unknown，由现有的具体拓扑边解析。
+
+## 八、数据通道恢复
+
+`aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT)` 在保留进程、WORLD、Bootstrap 和对称堆地址的前提下重建支持的数据通道。调用前，上层必须停止 WORLD 的新提交，确认旧计算、DMA、网络重试和远端写入不再访问实例，并保证保留的内存映射有效。各 PE 应以相同顺序选中相同实例并调用；进程内多线程必须将实例选择与恢复及其他当前实例操作一起串行化。
+
+成功后，对称分配及原有 team 可继续使用。业务负责恢复应用数据并决定需要重放的操作。全部 PE 和相关实例、通信库均恢复成功后，上层才能恢复提交。失败后保持停发，所有 PE 须对受影响的已初始化实例执行 finalize。当前 `KEEP_LINK` 为保留值并返回 `ACLSHMEM_NOT_SUPPORTED`；启用 SDMA 的实例不支持 RECONNECT，包括混合配置及 Ascend 950 仅使用 SDMA 进行 CMO 的情况。ROCE 仅支持实例 0；多 PE 的 UDMA/ROCE 需要库管理的 HBM 堆，且不能使用用户提供的设备堆或已分配的 host 堆。具体引擎还受平台和构建配置限制。
+
+- Atlas A2 系列产品及 Atlas A3 系列产品（Ascend910B 构建）：MTE、ROCE（IN_DIE）、MTE + ROCE。
+- Ascend 950：MTE、UDMA、ROCE（XSCALE 或 HNS_1825）、MTE + UDMA、MTE + ROCE。ROCE + UDMA（可同时启用 MTE）使用已有组合传输后端，单 PE 建链失败时存在集合调用错序风险。
+- ROCE 要求构建时启用 RDMA 支持；UDMA 仅适用于 Ascend 950。上述实例、堆与 SDMA 限制适用于所有平台。

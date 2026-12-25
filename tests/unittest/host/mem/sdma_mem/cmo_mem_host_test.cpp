@@ -112,6 +112,10 @@ void test_aclshmem_cmo_mem(int pe, int npes, uint64_t local_mem_size)
     ASSERT_NE(stream, nullptr);
 
     test_cmo_function(stream, pe, npes);
+#if defined(ACLSHMEM_SOC_950)
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_NOT_SUPPORTED);
+#endif
 
     test_finalize(stream, device_id);
 }

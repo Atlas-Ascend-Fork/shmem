@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include "mem_entity_def.h"
 #include "shmemi_logger.h"
 #include "dl_acl_api.h"
@@ -327,6 +328,14 @@ const void* RdmaTransportManager::GetQpInfo() const
 bool RdmaTransportManager::PrepareOpenDevice(
     uint32_t userId, uint32_t phyId, uint32_t rankCount, net_addr_t& deviceIp, void*& rdmaHandle)
 {
+    {
+        std::lock_guard<std::mutex> lock(raMutex_);
+        const auto it = raInstances_.find(phyId);
+        if (it != raInstances_.end() && it->second.deinitFailed) {
+            SHM_LOG_ERROR("phyId=" << phyId << " previous RA deinitialization failed; refusing reuse.");
+            return false;
+        }
+    }
     // If can get rdmaHandle, maybe the device has been opened, can try get rdmaHandle directly.
     bool referenced = false;
     if (TryGetRdmaHandleAndReferenceManagedRa(phyId, rdmaHandle, referenced)) {
@@ -370,12 +379,19 @@ bool RdmaTransportManager::PrepareOpenDevice(
 bool RdmaTransportManager::TryGetRdmaHandleAndReferenceManagedRa(uint32_t phyId, void*& rdmaHandle, bool& referenced)
 {
     referenced = false;
+    rdmaHandle = nullptr;
     std::lock_guard<std::mutex> lock(raMutex_);
+    auto it = raInstances_.find(phyId);
+    if (it != raInstances_.end() && (it->second.reinitialize || it->second.deinitFailed)) {
+        // HCCP may still return an rdev handle after RA deinitialization.
+        // Retain this marker until a complete initialization has succeeded.
+        return false;
+    }
     if (DlHccpApi::RaRdevGetHandle(phyId, rdmaHandle) != 0) {
+        rdmaHandle = nullptr;
         return false;
     }
 
-    auto it = raInstances_.find(phyId);
     if (rdmaHandle != nullptr && it != raInstances_.end() && it->second.refCount != 0) {
         ++it->second.refCount;
         it->second.rdmaHandle = rdmaHandle;
@@ -408,6 +424,9 @@ bool RdmaTransportManager::RaInit(uint32_t phyId)
 {
     std::lock_guard<std::mutex> lock(raMutex_);
     auto& state = raInstances_[phyId];
+    if (state.deinitFailed) {
+        return false;
+    }
     if (state.refCount != 0) {
         ++state.refCount;
         SHM_LOG_INFO("phyId=" << phyId << " ra already initialized, ref=" << state.refCount << ".");
@@ -424,6 +443,10 @@ bool RdmaTransportManager::RaInit(uint32_t phyId)
     auto ret = DlHccpApi::RaInit(initConfig);
     if (ret != 0) {
         SHM_LOG_WARN("phyId=" << phyId << " Hccp Init RA failed: " << ret);
+        if (state.reinitialize) {
+            // A failed reinitialization cannot be interpreted as externally owned RA.
+            return false;
+        }
         // maybe hccl have already initialized ra, wait 3s then return true.
         std::this_thread::sleep_for(WAIT_TIME);
         state.refCount = 1;
@@ -434,6 +457,7 @@ bool RdmaTransportManager::RaInit(uint32_t phyId)
     SHM_LOG_DEBUG("phyId=" << phyId << " ra init success.");
     state.refCount = 1;
     state.selfOwned = true;
+    state.reinitialize = false;
     return true;
 }
 
@@ -468,12 +492,19 @@ void RdmaTransportManager::RaDeinit(uint32_t phyId)
     auto ret = DlHccpApi::RaDeinit(deinitConfig);
     if (ret != 0) {
         SHM_LOG_WARN("phyId=" << phyId << " Hccp Deinit RA failed: " << ret);
+        it->second.deinitFailed = true;
+        return;
     } else {
         SHM_LOG_DEBUG("phyId=" << phyId << " ra deinit success.");
     }
 
-    raInstances_.erase(it);
-    if (raInstances_.empty()) {
+    // Keep a tombstone so a stale non-null HCCP handle cannot bypass RaInit.
+    it->second = RaResourceState{};
+    it->second.reinitialize = true;
+    const bool active = std::any_of(raInstances_.begin(), raInstances_.end(), [](const auto& entry) {
+        return entry.second.refCount != 0 || entry.second.deinitFailed;
+    });
+    if (!active) {
         tsdOpened_ = false;
     }
 }
@@ -482,7 +513,7 @@ void RdmaTransportManager::ResetOpenDeviceState(uint32_t phyId)
 {
     std::lock_guard<std::mutex> lock(raMutex_);
     auto it = raInstances_.find(phyId);
-    if (it != raInstances_.end() && it->second.refCount == 0) {
+    if (it != raInstances_.end() && it->second.refCount == 0 && !it->second.reinitialize && !it->second.deinitFailed) {
         raInstances_.erase(it);
     }
     if (raInstances_.empty()) {

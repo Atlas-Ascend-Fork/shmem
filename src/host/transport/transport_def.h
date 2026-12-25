@@ -60,6 +60,7 @@ struct SdmaQpConfig {
 };
 
 struct TransportOptions {
+    bool reconnect = false;
     uint32_t rankId;
     uint32_t rankCount;
     uint32_t protocol;

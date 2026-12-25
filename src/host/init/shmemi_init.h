@@ -28,6 +28,7 @@ extern aclshmemi_init_backend* init_manager;
 extern aclshmem_instance_ctx* g_instance_ctx;
 
 int32_t aclshmemi_control_barrier_all();
+size_t aclshmemi_signal_region_size();
 int32_t is_alloc_size_symmetric(size_t size);
 bool aclshmemi_user_buffer_heap_engine_supported(data_op_engine_type_t engine);
 

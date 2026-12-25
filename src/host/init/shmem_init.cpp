@@ -32,6 +32,7 @@
 #include "prof/prof_util.h"
 #include "shmemi_scope_guard.h"
 #include "utils/exception/shmem_exception_report.h"
+#include "recovery/shmem_resume.h"
 #include "utils/under_api/dl_api.h"
 #include "utils/under_api/dl_acl_api.h"
 #include "utils/under_api/dl_hcomm_api.h"
@@ -112,6 +113,7 @@ static uint32_t g_sync_timeout_us = ACLSHMEM_SYNC_TIMEOUT_DEFAULT_US;
 
 // Instance context used to store global_resources
 struct aclshmem_context {
+    shm::recovery::ResumeState recovery;
     uint64_t instance_id = 0;
     bool local_abort_supported = false;
     bool abort_in_progress = false;
@@ -1025,10 +1027,16 @@ int32_t aclshmemi_signal_finalize()
     return ACLSHMEM_SUCCESS;
 }
 
-int32_t aclshmemi_signal_init()
+size_t aclshmemi_signal_region_size()
 {
     constexpr size_t align_size = 512;
-    g_state.signal_addr = (uint64_t)aclshmem_malloc(align_size);
+    return align_size;
+}
+
+int32_t aclshmemi_signal_init()
+{
+    const size_t signal_size = aclshmemi_signal_region_size();
+    g_state.signal_addr = (uint64_t)aclshmem_malloc(signal_size);
     if (g_state.signal_addr == 0) {
         SHM_LOG_ERROR("malloc signal failed.");
         return ACLSHMEM_INNER_ERROR;
@@ -1621,6 +1629,8 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
     }
 
     if (!context->finalize_in_progress) {
+        // A failed finalization may already have destroyed part of the instance.
+        context->recovery.retired = true;
         if (g_init_manager_count == 1) {
             aclshmemi_exception_report_finalize();
         }
@@ -1637,6 +1647,7 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
         memory_manager_destroy();
         g_state.is_aclshmem_initialized = false;
         context->finalize_in_progress = true;
+        context->recovery = {};
     }
 
     if (!context->finalize_heaps_released) {
@@ -1872,4 +1883,21 @@ void aclshmemx_get_prof(aclshmem_prof_pe_t** out_profs, bool verbose)
         return;
     }
     prof_data_print(&current_context->second->host_profs, &g_state, out_profs, verbose);
+}
+
+int aclshmemx_resume(aclshmemx_resume_mode_t mode)
+{
+    std::lock_guard<std::mutex> lock(g_aclshmem_ctx_mutex);
+    if (!g_instance_ctx || !init_manager || !g_state.is_aclshmem_initialized) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    const auto it = aclshmem_resource_domain.find(g_instance_ctx->id);
+    if (it == aclshmem_resource_domain.end() || it->second == nullptr) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    auto& context = *it->second;
+    if (context.finalize_in_progress || context.abort_in_progress) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    return shm::recovery::public_resume_status(shm::recovery::reconnect_locked(context.recovery, mode));
 }

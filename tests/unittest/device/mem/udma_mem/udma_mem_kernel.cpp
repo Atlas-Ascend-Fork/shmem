@@ -11,6 +11,7 @@
 
 #include "gm2gm/engine/shmemi_device_udma.h"
 #include "shmem.h"
+#include "unittest/recovery_kernel.h"
 constexpr uint64_t MESSAGE_SIZE = 64;
 constexpr uint32_t UDMA_ACTION_BATCH_COUNT = 2;
 constexpr uint32_t UDMA_ACTION_UB_SIZE = MESSAGE_SIZE * UDMA_ACTION_BATCH_COUNT;
@@ -241,6 +242,38 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAPutActio
         aclshmemx_udma_quiet(peer);
     }
 }
+
+#if defined(ACLSHMEM_RELAY_SUPPORT)
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void ReconnectRelayPut(GM_ADDR gva)
+{
+    AscendC::TPipe pipe;
+    AscendC::TBuf<AscendC::TPosition::VECOUT> buffer;
+    pipe.InitBuffer(buffer, UDMA_ACTION_UB_SIZE);
+    auto local = buffer.Get<uint8_t>();
+    const int rank = aclshmem_my_pe();
+    const int size = aclshmem_n_pes();
+    for (int peer = 0; peer < size; ++peer) {
+        if (peer == rank) {
+            continue;
+        }
+        int relay = 0;
+        while (relay == peer || relay == rank) {
+            ++relay;
+        }
+        for (uint32_t batch = 0; batch < UDMA_ACTION_BATCH_COUNT; ++batch) {
+            GM_ADDR slot = get_udma_action_slot(gva, rank, batch);
+            aclshmemx_udma_relay_put_nbi<uint8_t>(
+                slot, slot, (__ubuf__ uint8_t*)local.GetPhyAddr(), MESSAGE_SIZE, peer, relay);
+        }
+        aclshmemx_udma_quiet(peer);
+    }
+}
+
+void test_udma_reconnect_relay(uint32_t blocks, void* stream, uint8_t* gva)
+{
+    ReconnectRelayPut<<<blocks, nullptr, stream>>>(gva);
+}
+#endif
 
 void test_udma_put_action_pointer(uint32_t block_dim, void* stream, uint8_t* gva)
 {

@@ -32,6 +32,7 @@
 #include "host/shmem_host_def.h"
 #include "init/shmemi_init.h"
 #include "unittest_main_test.h"
+#include "unittest/recovery_kernel.h"
 #include "unittest/utils/scope_env.h"
 namespace shm {
 constexpr uint32_t timeout = 50;
@@ -1684,4 +1685,176 @@ TEST(TestInitAPI, TestShmemxFinalizeNonexist)
     const int process_count = test_gnpu_num;
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
     test_mutil_task(test_aclshmemx_finalize_nonexist, local_mem_size, process_count);
+}
+
+static_assert(ACLSHMEMX_RESUME_KEEP_LINK == 0U && ACLSHMEMX_RESUME_RECONNECT == 1U, "Resume ABI");
+
+TEST(TestInitAPI, ReconnectBeforeInit) { EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_NOT_INITED); }
+
+TEST(TestInitAPI, ReconnectRejectsSdmaBeforeRetirement)
+{
+    if (test_global_ranks != 2 || test_gnpu_num < 2 || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two local PEs";
+    }
+    auto reject_sdma = [](int rank, int count, uint64_t size, data_op_engine_type_t engine) {
+        const int device = rank % test_gnpu_num + test_first_npu;
+        aclrtStream stream{};
+        ASSERT_EQ(aclInit(nullptr), 0);
+        ASSERT_EQ(aclrtSetDevice(device), 0);
+        ASSERT_EQ(aclrtCreateStream(&stream), 0);
+        ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), 0);
+        aclshmemx_init_attr_t attr{};
+        ASSERT_EQ(test_set_attr(rank, count, size, test_global_ipport, &attr), 0);
+        attr.option_attr.data_op_engine_type = engine;
+        ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+        auto* heap = g_state.heap_base;
+        const auto workspace = g_state.sdma_workspace_addr;
+        ASSERT_NE(heap, nullptr);
+        ASSERT_NE(workspace, 0U);
+        EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_NOT_SUPPORTED);
+        EXPECT_EQ(g_state.heap_base, heap);
+        EXPECT_EQ(g_state.sdma_workspace_addr, workspace);
+        EXPECT_EQ(aclshmemi_control_barrier_all(), 0);
+        test_finalize(stream, device);
+    };
+    for (auto engine :
+         {ACLSHMEM_DATA_OP_SDMA, static_cast<data_op_engine_type_t>(ACLSHMEM_DATA_OP_SDMA | ACLSHMEM_DATA_OP_MTE)}) {
+        test_mutil_task(
+            [reject_sdma, engine](int rank, int count, uint64_t size) { reject_sdma(rank, count, size, engine); },
+            64UL * 1024 * 1024, 2);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+    }
+}
+
+static void TestReconnectReplay(int rank, int count, uint64_t size, data_op_engine_type_t engine)
+{
+    const int device = rank % test_gnpu_num + test_first_npu;
+    ASSERT_EQ(aclInit(nullptr), 0);
+    ASSERT_EQ(aclrtSetDevice(device), 0);
+    aclshmemx_set_conf_store_tls(false, nullptr, 0);
+    aclshmemx_init_attr_t attr{};
+    ASSERT_EQ(test_set_attr(rank, count, size, test_global_ipport, &attr), 0);
+    attr.option_attr.data_op_engine_type = engine;
+    ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+    ASSERT_EQ(aclshmemx_instance_ctx_set(0), 0);
+    aclshmem_team_t team = ACLSHMEM_TEAM_INVALID;
+    ASSERT_EQ(aclshmem_team_split_strided(ACLSHMEM_TEAM_WORLD, 0, 1, count, &team), 0);
+    ASSERT_NE(team, ACLSHMEM_TEAM_INVALID);
+    auto* heap = g_state.heap_base;
+    aclrtStream stream{};
+    ASSERT_EQ(aclrtCreateStream(&stream), 0);
+    uint32_t* sync_result = nullptr;
+    ASSERT_EQ(aclrtMalloc(reinterpret_cast<void**>(&sync_result), 2 * sizeof(uint32_t), ACL_MEM_MALLOC_NORMAL_ONLY), 0);
+    void* block = aclshmem_malloc(sizeof(int));
+    ASSERT_NE(block, nullptr);
+    ASSERT_EQ(aclrtMemcpy(block, sizeof(rank), &rank, sizeof(rank), ACL_MEMCPY_HOST_TO_DEVICE), 0);
+    // Each call is one complete rebuild; a later fault is recovered by another call.
+    constexpr int recoveries = 3;
+    for (int round = 1; round <= recoveries; ++round) {
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        ASSERT_EQ(aclrtMemset(reinterpret_cast<void*>(g_state.sync_pool), SYNC_POOL_SIZE, 0x5a, SYNC_POOL_SIZE), 0);
+        ASSERT_EQ(
+            aclrtMemset(reinterpret_cast<void*>(g_state.sync_counter), SYNC_COUNTERS_SIZE, 0x5a, SYNC_COUNTERS_SIZE),
+            0);
+        const auto begin = std::chrono::steady_clock::now();
+        const int result = aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT);
+        const double elapsed_ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        std::printf(
+            "RECONNECT_TIMING rank=%d round=%d ms=%.3f result=%d engines=%d\n", rank, round, elapsed_ms, result,
+            static_cast<int>(engine));
+        std::fflush(stdout);
+        ASSERT_EQ(result, 0);
+        EXPECT_EQ(g_state.heap_base, heap);
+        EXPECT_EQ(aclshmem_team_n_pes(team), count);
+        EXPECT_EQ(aclshmem_team_my_pe(team), rank);
+
+        std::vector<uint8_t> pool(SYNC_POOL_SIZE);
+        std::vector<uint8_t> counters(SYNC_COUNTERS_SIZE);
+        ASSERT_EQ(
+            aclrtMemcpy(
+                pool.data(), pool.size(), reinterpret_cast<void*>(g_state.sync_pool), pool.size(),
+                ACL_MEMCPY_DEVICE_TO_HOST),
+            0);
+        ASSERT_EQ(
+            aclrtMemcpy(
+                counters.data(), counters.size(), reinterpret_cast<void*>(g_state.sync_counter), counters.size(),
+                ACL_MEMCPY_DEVICE_TO_HOST),
+            0);
+        ASSERT_TRUE(std::all_of(pool.begin(), pool.end(), [](uint8_t value) { return value == 0; }));
+        ASSERT_TRUE(std::all_of(counters.begin(), counters.end(), [](uint8_t value) { return value == 0; }));
+
+        ASSERT_EQ(aclrtMemset(sync_result, 2 * sizeof(uint32_t), 0, 2 * sizeof(uint32_t)), 0);
+        ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+        for (int iteration = 0; iteration < 2; ++iteration) {
+            test_reconnect_team_sync(stream, team, sync_result + iteration, util_get_ffts_config());
+        }
+        ASSERT_EQ(aclrtSynchronizeStreamWithTimeout(stream, 30000), 0);
+        uint32_t results[2] = {};
+        ASSERT_EQ(aclrtMemcpy(results, sizeof(results), sync_result, sizeof(results), ACL_MEMCPY_DEVICE_TO_HOST), 0);
+        EXPECT_EQ(results[0], 1U);
+        EXPECT_EQ(results[1], 1U);
+
+        int value = -1;
+        ASSERT_EQ(aclrtMemcpy(&value, sizeof(value), block, sizeof(value), ACL_MEMCPY_DEVICE_TO_HOST), 0);
+        EXPECT_EQ(value, rank);
+    }
+    aclshmem_free(block);
+    ASSERT_EQ(aclrtFree(sync_result), 0);
+    ASSERT_EQ(aclrtDestroyStream(stream), 0);
+    aclshmem_team_destroy(team);
+    EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_KEEP_LINK), ACLSHMEM_NOT_SUPPORTED);
+    EXPECT_EQ(aclshmem_finalize(), 0);
+    EXPECT_EQ(aclrtResetDevice(device), 0);
+    EXPECT_EQ(aclFinalize(), 0);
+}
+
+TEST(TestInitAPI, ReconnectReplay)
+{
+    if (test_global_ranks != 2 || test_gnpu_num < 2 || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two local PEs";
+    }
+    test_mutil_task(
+        [](int rank, int count, uint64_t size) { TestReconnectReplay(rank, count, size, ACLSHMEM_DATA_OP_MTE); },
+        64UL * 1024 * 1024, 2);
+}
+
+TEST(ResumeReconnect, MultipleInstances)
+{
+    if (test_global_ranks != 2 || test_gnpu_num < 2 || test_first_rank != 0) {
+        GTEST_SKIP() << "Requires two local PEs";
+    }
+    ScopedEnv ports("SHMEM_INSTANCE_PORT_RANGE", get_multi_instance_port_range().c_str());
+    test_mutil_task(
+        [](int rank, int count, uint64_t size) {
+            const int device = rank % test_gnpu_num + test_first_npu;
+            ASSERT_EQ(aclInit(nullptr), 0);
+            ASSERT_EQ(aclrtSetDevice(device), 0);
+            ASSERT_EQ(aclshmemx_set_conf_store_tls(false, nullptr, 0), 0);
+            void* heaps[2]{};
+            for (uint64_t id : {1U, 2U}) {
+                aclshmemx_init_attr_t attr{};
+                ASSERT_EQ(test_set_attr(rank, count, size, "tcp://127.0.0.1:0", &attr), 0);
+                attr.instance_id = id;
+                attr.comm_args = nullptr;
+#if defined(ACLSHMEM_SOC_950) && !defined(ACLSHMEM_RELAY_SUPPORT)
+                if (id == 2) {
+                    attr.option_attr.data_op_engine_type = ACLSHMEM_DATA_OP_UDMA;
+                }
+#endif
+                ASSERT_EQ(aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr), 0);
+                ASSERT_EQ(aclshmemx_instance_ctx_set(id), 0);
+                heaps[id - 1] = g_state.heap_base;
+            }
+            for (uint64_t id : {1U, 2U, 1U}) {
+                ASSERT_EQ(aclshmemx_instance_ctx_set(id), 0);
+                ASSERT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), 0);
+                EXPECT_EQ(g_state.heap_base, heaps[id - 1]);
+            }
+            ASSERT_EQ(aclshmemx_finalize(2), 0);
+            ASSERT_EQ(aclshmemx_finalize(1), 0);
+            EXPECT_EQ(aclrtResetDevice(device), 0);
+            EXPECT_EQ(aclFinalize(), 0);
+        },
+        64UL * 1024 * 1024, 2);
 }

@@ -12,8 +12,12 @@
 
 #include <stdbool.h>
 #include <cstdint>
+#include <mutex>
 #include "host/utils/shmem_host_exception.h"
 #include "host_device/shmem_common_types.h"
+
+// Serializes recovery resource retirement with explicit diagnostic snapshots.
+std::mutex& aclshmemi_exception_report_mutex();
 
 enum aclshmemi_exception_report_mode_t : uint32_t {
     ACLSHMEMI_EXCEPTION_REPORT_MODE_OFF = 0,

@@ -11,7 +11,11 @@
 #include "composite_transport_manager.h"
 
 #include <algorithm>
+#include <new>
 #include <utility>
+
+#include "init/shmemi_init.h"
+#include "init/shmemi_user_buffer_heap.h"
 #include "shmemi_logger.h"
 
 namespace shm {
@@ -35,17 +39,33 @@ TransManagerPtr CompositeTransportManager::GetManager(TransportType type) const
 
 Result CompositeTransportManager::OpenDevice(const TransportOptions& options)
 {
+    auto synchronize_status = [&](Result status) {
+        if (options.reconnect && options.rankCount > 1) {
+            return aclshmemi_collective_status_gate(status, options.rankCount, &g_boot_handle);
+        }
+        return status;
+    };
     for (auto type : order_) {
-        auto manager = managerFactory_(type);
-        if (manager == nullptr) {
+        TransManagerPtr manager;
+        Result create_status = ACLSHMEM_SUCCESS;
+        try {
+            manager = managerFactory_(type);
+            if (manager == nullptr) {
+                create_status = ACLSHMEM_NOT_SUPPORTED;
+            }
+        } catch (const std::bad_alloc&) {
+            create_status = ACLSHMEM_MALLOC_FAILED;
+        }
+        auto ret = synchronize_status(create_status);
+        if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("create transport manager failed, type: " << type);
             (void)CloseDevice();
-            return ACLSHMEM_NOT_SUPPORTED;
+            return ret;
         }
 
         auto& slot = managers_[static_cast<size_t>(type)];
         slot = std::move(manager);
-        auto ret = slot->OpenDevice(options);
+        ret = synchronize_status(slot->OpenDevice(options));
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("open transport manager failed, type: " << type << ", ret: " << ret);
             (void)CloseDevice();

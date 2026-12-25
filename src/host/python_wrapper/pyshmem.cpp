@@ -236,6 +236,10 @@ void DefineShmemAttr(py::module_& m)
         .value("MPI", ACLSHMEMX_INIT_WITH_MPI)
         .value("UNIQUEID", ACLSHMEMX_INIT_WITH_UNIQUEID);
 
+    py::enum_<aclshmemx_resume_mode_t>(m, "ResumeMode")
+        .value("KEEP_LINK", ACLSHMEMX_RESUME_KEEP_LINK)
+        .value("RECONNECT", ACLSHMEMX_RESUME_RECONNECT);
+
     py::enum_<data_op_engine_type_t>(m, "OpEngineType")
         .value("MTE", ACLSHMEM_DATA_OP_MTE)
         .value("SDMA", ACLSHMEM_DATA_OP_SDMA)
@@ -512,6 +516,31 @@ Finalize a SPECIFIC instance of share memory module (multi-instance extension).
 
 Arguments:
     instance_id(int): Instance ID to finalize. Must be in range [0, 254].
+    )");
+
+    m.def(
+        "aclshmemx_abort", &aclshmemx_abort, py::call_guard<py::gil_scoped_release>(),
+        R"(
+Release the active local instance without collective synchronization.
+
+Select the instance first and serialize selection and abort with other active-instance operations.
+Use non-MPI bootstrap, keep the device context current, and ensure that application work and peer
+access to the heap have stopped. Abort forcibly destroys the default stream. If local cleanup fails,
+retry abort for the same instance before reinitializing; a bootstrap shutdown error may be returned
+when the context has already been retired. Returns the native status code.
+    )");
+
+    m.def(
+        "aclshmemx_resume", &aclshmemx_resume, py::call_guard<py::gil_scoped_release>(), py::arg("mode"),
+        R"(
+Collectively rebuild the active instance's data channels.
+
+All PEs must stop submissions, isolate old computation and communication, keep retained mappings valid,
+and select the same instance and mode in matching order. Serialize instance selection and resume with
+other active-instance operations. ResumeMode.RECONNECT preserves symmetric allocations and teams on
+success. ResumeMode.KEEP_LINK is reserved and returns ACLSHMEM_NOT_SUPPORTED. Keep submissions frozen
+until all related instances and libraries succeed. On failure, keep submissions frozen and finalize the
+affected initialized instance on all PEs. Returns the native status code.
     )");
 
     m.def(
