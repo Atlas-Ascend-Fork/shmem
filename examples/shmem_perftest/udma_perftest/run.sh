@@ -32,11 +32,11 @@ MAX_EXPONENT="17"
 LOOP_COUNT="1000"
 # 默认 UB size (KiB)
 UB_SIZE="16"
-# 默认 metric: bw|lat (lat 仅支持 -t put)
+# 默认 metric: bw|lat (lat 支持 -t put/put_value/put_reduce；put_value/put_reduce 仅测接口下发时延)
 METRIC="bw"
 # 默认 batch：0 表示按 loop_count 全异步提交，仅末尾一次 quiet
 # 1：每次普通 NBI 提交后调用 quiet；
-# >1：按 N 次操作分组，普通 put/get 每组执行 N-1 次 defer 和 1 次 submit，随后调用 quiet；put_signal 始终使用普通 NBI。
+# >1：按 N 次操作分组，普通 put/get 每组执行 N-1 次 defer 和 1 次 submit，随后调用 quiet；put_signal/put_value/put_reduce 在 bw 下按普通 NBI 分组 quiet；put_value/put_reduce 的 lat 模式忽略 batch。
 BATCH="0"
 # 默认RANK配置
 PE_SIZE="2"
@@ -124,7 +124,7 @@ while [[ $# -gt 0 ]]; do
         *)
             echo "Error: Unknown option $1."
             echo "使用方法: $0 [选项]"
-            echo "  -t|--test-type <type>           put|bi_put|get|bi_get|put_signal|all"
+            echo "  -t|--test-type <type>           put|bi_put|get|bi_get|put_signal|put_value|put_reduce|all"
             echo "  -d|--datatype <type>            float|int8|int16|int32|int64|uint8|uint16|uint32|uint64|char|all"
             echo "  -b|--block-size <size>          UDMA block 数，同时作为 QP 数（一个 block 对应一个 QP）"
             echo "  --block-range <min> <max>       UDMA 忽略范围，不做扫描；使用 -b|--block-size 指定 QP 数"
@@ -132,8 +132,8 @@ while [[ $# -gt 0 ]]; do
             echo "  --exponent-range <min> <max>    单个 QP 的数据量幂数范围"
             echo "  --loop-count <count>            循环次数 (默认 1000)"
             echo "  --ub-size <size>                UB size(KiB)，用于低阶 UDMA 入参和 CSV；lat 聚合窗口场景自动上调"
-            echo "  --metric <bw|lat>               性能口径 (lat 仅支持 -t put 和单 QP，自动遍历 plain/QP/defer/submit 四种接口形态)"
-            echo "  --batch <N>                     BW：0=普通 NBI 全异步，1=每次后 quiet，>1=每批 defer...submit 后 quiet；lat：聚合窗口大小 (默认 100)"
+            echo "  --metric <bw|lat>               性能口径 (lat 支持 -t put/put_value/put_reduce 和单 QP；-t put 遍历 plain/QP/defer/submit，put_value/put_reduce 仅测 plain 槽位)"
+            echo "  --batch <N>                     BW：0=普通 NBI 全异步，1=每次后 quiet，>1=每批 defer...submit（put_value/put_reduce 按普通 NBI 分组）后 quiet；lat（仅 -t put）：聚合窗口大小 (默认 100)"
             echo "  -shared_jetty <0|1>             是否启用 shared jetty（0 关闭默认，1 开启；所有 PE 必须一致）"
             echo "  -pes <size>                     PE 数量"
             echo "  -ipport <ip:port>               通信地址"
@@ -146,15 +146,48 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-VALID_TEST_TYPES="put bi_put get bi_get put_signal all"
+VALID_TEST_TYPES="put bi_put get bi_get put_signal put_value put_reduce all"
 if [[ ! " $VALID_TEST_TYPES " =~ " $TEST_TYPE " ]]; then
-    echo "错误: 测试类型必须是 'put' / 'bi_put' / 'get' / 'bi_get' / 'put_signal' 或 'all'"
+    echo "错误: 测试类型必须是 'put' / 'bi_put' / 'get' / 'bi_get' / 'put_signal' / 'put_value' / 'put_reduce' 或 'all'"
     exit 1
 fi
+
+if ! [[ "${PE_SIZE}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#${PE_SIZE} < 2 )); then
+    echo "错误: PE_SIZE 必须是大于等于 2 的整数 (got '${PE_SIZE}')"
+    exit 1
+fi
+if (( 10#${PE_SIZE} > 16384 )); then
+    echo "错误: PE_SIZE 不能超过 ACLSHMEM_MAX_PES=16384 (got '${PE_SIZE}')"
+    exit 1
+fi
+PE_SIZE=$((10#${PE_SIZE}))
 
 VALID_DATATYPES="float int8 int16 int32 int64 uint8 uint16 uint32 uint64 char all"
 if [[ ! " $VALID_DATATYPES " =~ " $DATA_TYPE " ]]; then
     echo "错误: 数据类型不在支持列表中"
+    exit 1
+fi
+
+REDUCE_DATATYPES="float int8 int16 int32 uint32"
+is_supported_dtype_for_type() {
+    local test_type="$1"
+    local data_type="$2"
+    if [[ "$test_type" == "put_reduce" ]]; then
+        [[ " $REDUCE_DATATYPES " =~ " $data_type " ]]
+        return
+    fi
+    if [[ "$test_type" == "put_value" && "$data_type" == "char" ]]; then
+        return 1
+    fi
+    return 0
+}
+if [[ "$TEST_TYPE" == "put_reduce" && "$DATA_TYPE" != "all" ]] &&
+    ! is_supported_dtype_for_type "put_reduce" "$DATA_TYPE"; then
+    echo "错误: put_reduce 仅支持数据类型: float / int8 / int16 / int32 / uint32 (got '$DATA_TYPE')"
+    exit 1
+fi
+if [[ "$TEST_TYPE" == "put_value" && "$DATA_TYPE" == "char" ]]; then
+    echo "错误: put_value 不支持数据类型 char"
     exit 1
 fi
 
@@ -163,8 +196,8 @@ if [[ ! " $VALID_METRICS " =~ " $METRIC " ]]; then
     echo "错误: --metric 必须是 'bw' 或 'lat'"
     exit 1
 fi
-if [[ "$METRIC" == "lat" && "$TEST_TYPE" != "put" ]]; then
-    echo "错误: --metric lat 仅支持 -t put (got -t $TEST_TYPE)"
+if [[ "$METRIC" == "lat" && "$TEST_TYPE" != "put" && "$TEST_TYPE" != "put_value" && "$TEST_TYPE" != "put_reduce" ]]; then
+    echo "错误: --metric lat 仅支持 -t put / put_value / put_reduce (got -t $TEST_TYPE)"
     exit 1
 fi
 
@@ -186,7 +219,7 @@ if ! [[ "$UB_SIZE" =~ ^[0-9]+$ ]]; then
 fi
 
 # 时延路径：batch 为聚合接口窗口（N 次 defer + 1 次 submit），默认 100；UB 覆盖 warmup 与窗口
-if [[ "$METRIC" == "lat" ]]; then
+if [[ "$METRIC" == "lat" && "$TEST_TYPE" == "put" ]]; then
     if [[ "$BATCH" -eq 0 ]]; then
         BATCH=100
     fi
@@ -212,8 +245,9 @@ if ! [[ "$BLOCK_SIZE_INPUT" =~ ^[0-9]+$ ]] || [ "$BLOCK_SIZE_INPUT" -lt 1 ] || [
     echo "错误: --block-size 必须是 [1,56] 内的整数"
     exit 1
 fi
-if [[ "$BLOCK_SIZE_INPUT" -gt 1 && ( "$TEST_TYPE" == "put_signal" || "$TEST_TYPE" == "all" ) ]]; then
-    echo "错误: 多 QP 仅支持 put/bi_put/get/bi_get；put_signal 保持单 QP"
+if [[ "$BLOCK_SIZE_INPUT" -gt 1 && ( "$TEST_TYPE" == "put_signal" || "$TEST_TYPE" == "put_value" ||
+    "$TEST_TYPE" == "put_reduce" || "$TEST_TYPE" == "all" ) ]]; then
+    echo "错误: 多 QP 仅支持 put/bi_put/get/bi_get；put_signal/put_value/put_reduce 保持单 QP"
     exit 1
 fi
 if [[ "$METRIC" == "lat" && "$BLOCK_SIZE_INPUT" -gt 1 ]]; then
@@ -235,7 +269,7 @@ echo "FIRST_NPU: $FIRST_NPU, FIRST_PE: $FIRST_PE"
 
 export SHMEM_CYCLE_PROF_PE=${SHMEM_CYCLE_PROF_PE:-0}
 
-ALL_TEST_TYPES=("put" "bi_put" "get" "bi_get" "put_signal")
+ALL_TEST_TYPES=("put" "bi_put" "get" "bi_get" "put_signal" "put_value" "put_reduce")
 ALL_DATATYPES=("float" "int8" "int16" "int32" "int64" "uint8" "uint16" "uint32" "uint64" "char")
 
 run_test() {
@@ -262,17 +296,29 @@ overall_failed=0
 if [[ "$TEST_TYPE" == "all" && "$DATA_TYPE" == "all" ]]; then
     for type in "${ALL_TEST_TYPES[@]}"; do
         for dtype in "${ALL_DATATYPES[@]}"; do
+            if ! is_supported_dtype_for_type "$type" "$dtype"; then
+                echo -e "\n=== 跳过不支持的组合: 测试类型 $type, 数据类型 $dtype ==="
+                continue
+            fi
             echo -e "\n=== 运行测试类型: $type, 数据类型: $dtype ==="
             run_test "$type" "$dtype" || overall_failed=1
         done
     done
 elif [[ "$TEST_TYPE" == "all" ]]; then
     for type in "${ALL_TEST_TYPES[@]}"; do
+        if ! is_supported_dtype_for_type "$type" "$DATA_TYPE"; then
+            echo -e "\n=== 跳过不支持的组合: 测试类型 $type, 数据类型 $DATA_TYPE ==="
+            continue
+        fi
         echo -e "\n=== 运行测试类型: $type, 数据类型: $DATA_TYPE ==="
         run_test "$type" "$DATA_TYPE" || overall_failed=1
     done
 elif [[ "$DATA_TYPE" == "all" ]]; then
     for dtype in "${ALL_DATATYPES[@]}"; do
+        if ! is_supported_dtype_for_type "$TEST_TYPE" "$dtype"; then
+            echo -e "\n=== 跳过不支持的组合: 测试类型 $TEST_TYPE, 数据类型 $dtype ==="
+            continue
+        fi
         echo -e "\n=== 运行测试类型: $TEST_TYPE, 数据类型: $dtype ==="
         run_test "$TEST_TYPE" "$dtype" || overall_failed=1
     done
