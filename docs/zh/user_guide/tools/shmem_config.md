@@ -211,7 +211,7 @@ shmem-config --diagnose
 
 若 `multi_so_conflict.detected` 为 `true`，请根据 `loaded_paths` 检查 `LD_LIBRARY_PATH`，移除旧安装目录或重复的 `libshmem.so` 路径，再重新启动进程。Release 包也可能在启动检查阶段直接报告 `Multiple libshmem.so instances detected` 并退出。
 
-若找不到 `shmem-config`，请确认 wheel 已安装到当前 Python 环境，并确认该环境的可执行文件目录位于 `PATH`：
+若找不到 `shmem-config`，请参考 pip 安装 `cann-shmem` 命令的提示，将 `shmem-config` 的安装目录加入 `PATH`（非 root 用户安装时通常会安装到 `~/.local/bin` 等用户目录），也可通过以下命令确认安装状态：
 
 ```bash
 python3 -m pip show cann-shmem

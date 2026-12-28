@@ -52,6 +52,9 @@ function run_py_test()
     run_torchrun --nproc-per-node "${NPROC_PER_NODE}" init_test.py
     [[ $? -eq 0 ]] || return 1
 
+    run_torchrun --nproc-per-node "${NPROC_PER_NODE}" init_alignment_test.py --mode default
+    [[ $? -eq 0 ]] || return 1
+
     run_torchrun --nproc-per-node "${NPROC_PER_NODE}" qp_num_test.py
     [[ $? -eq 0 ]] || return 1
 

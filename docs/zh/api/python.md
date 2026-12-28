@@ -1538,11 +1538,16 @@
 
     任一实例初始化后，通过绑定参数转换的数量 setter 调用均返回 `ACLSHMEM_NOT_SUPPORTED`，包括 0、引擎范围外的数量和同值写入；超出 `uint32_t` 范围的整数仍先抛出 `TypeError`。没有存活实例时，受支持引擎的 setter 不接受 0，只有初始化属性中的 0 表示继承。新实例可通过自己的初始化参数覆盖数量。最后一个实例销毁后，各引擎进程预设恢复为 1。在 UDMA relay 构建中，启用 UDMA 的实例要求有效 UDMA 数量为 1，否则初始化返回 `ACLSHMEM_NOT_SUPPORTED`。
 
-    以下例子要求 Ascend 950PR&950DT系列产品支持 UDMA。每个 PE 先选择设备，并使用同一实例的 UID、本 PE rank、PE 总数和对称内存大小准备 `attributes`；所有 PE 按相同顺序初始化和销毁实例。
+    以下例子要求 Ascend 950PR&950DT系列产品支持 UDMA。假设每个 PE 已选定设备，并已准备好同一实例的已广播 `uid`、本 PE `rank`、PE 总数 `n_pes` 和对称内存字节数 `local_mem_size`；所有 PE 按相同顺序初始化和销毁实例。
 
     ```python
     import shmem as ash
 
+    # uid 由单个 PE 调用 ash.aclshmemx_get_uniqueid(uid) 生成并广播给所有 PE
+    attributes = ash.InitAttr()
+    status = ash.aclshmemx_set_attr_uniqueid_args(rank, n_pes, local_mem_size, uid, attributes)
+    if status != 0:
+        raise RuntimeError(status)
     engine = ash.OpEngineType.UDMA
     attributes.option_attr.data_op_engine_type = engine
     attributes.runtime_config.udma_qp_num = 4
@@ -1561,13 +1566,23 @@
 
     `aclshmemx_get_qp_num(engine)` 返回 `(status, Q)`。当前 Host 上下文初始化前，Q 为进程预设；成功初始化后，为当前实例已启用引擎的成功配置数量，包括单 PE。SDMA 返回配置的本地流数，UDMA/ROCE 的逻辑索引范围为 `[0,Q)`。查询不报告特定 peer 的可达性或实际物理资源；单 PE 可以返回非零 Q 而不创建 transport。初始化后修改调用方属性不改变查询值。禁用引擎、MTE 和非 RDMA v2 的 ROCE 查询返回 `ACLSHMEM_NOT_SUPPORTED`；出错时不能使用 Q。
 
-    Host 当前上下文由 `aclshmemx_instance_ctx_set(id)` 选择，且为进程共享。多线程可切换实例时，调用方必须把上下文选择和依赖它的查询作为整体，与其他上下文切换操作共同串行化。新实例的零值字段继承进程预设，与当前查询结果无关。原生 C/C++ 的 `aclshmemx_init_attr_with_buffers` 采用相同数量规则，但保持自己的引擎支持范围；当前 Python 未绑定该入口。
+    Host 当前上下文由 `aclshmemx_instance_ctx_set(id)` 选择，且为进程共享。多线程可切换实例时，调用方必须把上下文选择和依赖它的查询作为整体，与其他上下文切换操作共同串行化。新实例的零值字段继承进程预设，与当前查询结果无关。Python 已提供 `shmem.aclshmemx_init_attr_with_buffers` 同名绑定（也可经 `shmem.core.init_attr` 的 `buffers` 参数使用），与 C++ 共用相同的 QP 数量规则和引擎限制（支持 fabric handle 时可用 MTE，Ascend 950 构建还支持 UDMA，不支持 SDMA 和 ROCE；具体见第 70 项）。
 
     **UDMA 网络层策略：** 适用于 Ascend 950PR&950DT系列产品直连 UDMA，通过 `shmem.aclshmemx_set_qp_net_layer` 和 `shmem.NetLayer` 配置。预设 Q=8、q=7 有策略时，attr Q=4 只裁剪本实例副本，后续 attr=0 仍继承 Q=8 及 q=7 策略。降低进程预设到 4 之前，必须用 `shmem.NetLayer.DEFAULT` 清除所有 q>=4 的显式条目。
 
-    **多实例示例：** 同样要求直接 UDMA；`a`、`b` 已分别准备各自实例的 UID、rank 和 PE 总数，各 PE 对同一实例使用相同有效配置。示例按单线程执行，不包含数据面通信验证。
+    **多实例示例：** 同样要求直接 UDMA。假设每个 PE 已准备好实例 1、实例 2 各自的已广播 `uid_a`、`uid_b`，以及 `rank`、`n_pes` 和 `local_mem_size`；各 PE 对同一实例使用相同有效配置。示例按单线程执行，不包含数据面通信验证。
 
     ```python
+    import shmem as ash
+
+    # uid_a、uid_b 分别由单个 PE 调用 ash.aclshmemx_get_uniqueid(...) 生成并广播给所有 PE
+    a = ash.InitAttr()
+    b = ash.InitAttr()
+    for attr, uid in ((a, uid_a), (b, uid_b)):
+        ret = ash.aclshmemx_set_attr_uniqueid_args(rank, n_pes, local_mem_size, uid, attr)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+
     ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
     if ret != 0:
         raise RuntimeError(f"Unexpected API status: {ret}")
@@ -2204,6 +2219,7 @@
     |instance_id|[in]|多实例 ID，绑定层仅接受 0 到 254 范围内的非 bool 整数，默认 0|
 
     如需启用**实验性**动态元数据地址，请在首次初始化前导入按动态寻址方式构建的外部算子扩展。构建和运行要求见[动态元数据地址（实验性）](../installation/build.md#动态元数据地址实验性)。
+    进程内所有活跃实例必须使用同一模式。
 
     ``my_pe`` 与 ``my_rank`` 指向同一字段，``n_pes`` 与 ``n_ranks`` 同理。
     ``set_comm_args(address, owner)`` 设置地址并保留可选的 Python owner。直接写入 ``comm_args`` 会清除对象中原先保留的 owner。初始化调用使用进入时的属性副本，并将当时的 owner 保留到调用返回。

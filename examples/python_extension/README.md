@@ -93,6 +93,7 @@ SHMEM_TEST_ENGINE=ROCE torchrun \
 
 |用例|覆盖内容|
 |-|-|
+|``test/init_alignment_test.py``|Python/C++ Host 初始化对齐（导出与 owner 保活、``--mode default\|uid\|buffers\|empty`` 使用 ``torchrun`` 运行，其中 ``buffers`` 需支持物理内存映射和 fabric handle；``--mode mpi`` 在配置 MPI 插件和 ``mpi4py`` 后使用 ``mpiexec -n 2`` 运行，至少需要两个 WORLD rank）；``run.sh`` 默认执行 ``--mode default``|
 |``test/core/test_memory.py``|``aclshmemx_malloc/calloc/align/free``、``MemType``、peer buffer|
 |``test/core/test_sync_config_prof.py``|4 个 config 接口、4 个 Host 集合同步接口、2 个 stream barrier、``get_prof/show_prof``|
 |``test/core/test_multi_instance.py``|UID 属性构造链路、``instance_ctx_get/set``、heap 隔离、指定实例 finalize|

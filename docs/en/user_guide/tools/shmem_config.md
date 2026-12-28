@@ -207,7 +207,7 @@ If Ascend950 is selected as `910`, confirm that the driver is loaded and the dev
 
 If `multi_so_conflict.detected` is `true`, check `LD_LIBRARY_PATH` against `loaded_paths`. Remove the old installation directories or duplicate `libshmem.so` paths, and restart the process. A Release package may also directly report `Multiple libshmem.so instances detected` and exit during the startup check.
 
-If `shmem-config` is not found, confirm that the wheel is installed in the current Python environment. Also confirm that the executable directory of this environment is in `PATH`:
+If `shmem-config` is not found, follow the message printed when installing `cann-shmem` with `pip` to add the `shmem-config` installation directory to `PATH` (for non-root users, it is typically installed in a user directory such as `~/.local/bin`). You can also verify the installation with:
 
 ```bash
 python3 -m pip show cann-shmem

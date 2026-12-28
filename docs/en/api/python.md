@@ -1457,7 +1457,11 @@ The following APIs expose the same operations as their Host counterparts. Addres
     def aclshmemx_set_qp_num(engine: OpEngineType, qp_num: int) -> int
     ```
 
-    Choose SDMA, UDMA or ROCE. SDMA requests local device streams when a transport is created, from 1 through the smaller of the device vector-core count and 72. Direct UDMA on Ascend 950PR&950DT products and ROCE with RDMA v2 request logical QP indices per peer, from 1 through 56. The setter creates no resources. It returns 0 on success, `ACLSHMEM_INVALID_VALUE` for a count representable as `uint32_t` but outside the engine range, or `ACLSHMEM_NOT_SUPPORTED` for an unsupported engine, build capability or instance state.
+    |Parameter/Return Value|Direction|Meaning|
+    |-|-|-|
+    |engine|[in]|One engine: SDMA, UDMA, or ROCE. The UDMA data plane requires Ascend 950PR&950DT products, and ROCE count configuration requires RDMA v2.|
+    |qp_num|[in]|SDMA requests local device streams when a transport is created, from 1 through the smaller of the device vector-core count and 72. Direct UDMA and ROCE with RDMA v2 request logical QP indices per peer, from 1 through 56. The setter creates no resources.|
+    |Return Value|[out]|Returns 0 on success, `ACLSHMEM_INVALID_VALUE` for a count representable as `uint32_t` but outside the engine range, or `ACLSHMEM_NOT_SUPPORTED` for an unsupported engine, build capability, or instance state.|
 
     The binding accepts count integers from 0 through `2**32 - 1`. Values such as `-1` and `2**32` raise `TypeError` before the native setter is called. The same conversion applies when assigning the three `RuntimeConfig` count properties; representable values are stored, and their engine ranges are checked during initialization.
 
@@ -1467,11 +1471,16 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     While any instance is initialized, count setter calls that pass Python argument conversion return `ACLSHMEM_NOT_SUPPORTED`, including zero, counts outside the engine range, and same-value writes. Integers outside `uint32_t` still raise `TypeError` first. With no initialized instance, a supported engine setter rejects zero; zero means inheritance only in initialization attributes. New instances can override counts in their own attributes. Finalizing the last instance restores all presets to 1. A UDMA relay instance enabling UDMA requires an effective UDMA count of 1 or initialization returns `ACLSHMEM_NOT_SUPPORTED`.
 
-    This example requires direct UDMA on Ascend 950PR&950DT products. Each PE first selects its device and prepares `attributes` with the instance UID, its rank, the PE count and symmetric memory size. All PEs initialize and finalize in the same order.
+    This example requires direct UDMA on Ascend 950PR&950DT products. Assume each PE has selected its device and already prepared the broadcast `uid`, its `rank`, the PE count `n_pes`, and the symmetric memory size `local_mem_size` in bytes. All PEs initialize and finalize in the same order.
 
     ```python
     import shmem as ash
 
+    # Generate uid on one PE with ash.aclshmemx_get_uniqueid(uid) and broadcast it to all PEs.
+    attributes = ash.InitAttr()
+    status = ash.aclshmemx_set_attr_uniqueid_args(rank, n_pes, local_mem_size, uid, attributes)
+    if status != 0:
+        raise RuntimeError(status)
     engine = ash.OpEngineType.UDMA
     attributes.option_attr.data_op_engine_type = engine
     attributes.runtime_config.udma_qp_num = 4
@@ -1490,13 +1499,23 @@ The following APIs expose the same operations as their Host counterparts. Addres
 
     `aclshmemx_get_qp_num(engine)` returns `(status, Q)`. Before the current Host context is initialized, Q is the process preset. After successful initialization, it is that instance's successful count for an enabled engine, including single-PE instances. SDMA reports the configured local stream count; UDMA/ROCE indices range over `[0,Q)`. This is not a peer reachability or physical resource query: a single-PE instance can return a nonzero Q without creating transport resources. Changing caller attributes after initialization leaves the result unchanged. Disabled engines, MTE, and ROCE without RDMA v2 return `ACLSHMEM_NOT_SUPPORTED`. Do not use Q on error.
 
-    `aclshmemx_instance_ctx_set(id)` selects a process-wide Host context. If multiple threads can switch instances, externally serialize selection and the dependent query together with all other context-changing operations. A new instance's zero count inherits the process preset independently of this query. The native C/C++ `aclshmemx_init_attr_with_buffers` entry uses the same count rules with its own engine restrictions; Python does not currently expose that entry.
+    `aclshmemx_instance_ctx_set(id)` selects a process-wide Host context. If multiple threads can switch instances, externally serialize selection and the dependent query together with all other context-changing operations. A new instance's zero count inherits the process preset independently of this query. Python provides the matching `shmem.aclshmemx_init_attr_with_buffers` binding (also available via the `buffers` parameter of `shmem.core.init_attr`), which shares the same QP count rules and engine restrictions with C++ (MTE when fabric handles are supported, plus UDMA on Ascend 950 builds; SDMA and ROCE are not supported; see item 70).
 
     **UDMA network-layer policy:** configure direct UDMA on Ascend 950PR&950DT products with `shmem.aclshmemx_set_qp_net_layer` and `shmem.NetLayer`. With preset Q=8 and a q=7 policy, attr Q=4 clips only the instance copy; a later zero-attr instance still inherits Q=8 and q=7. Before lowering the process preset to 4, clear every explicit entry with q>=4 using `shmem.NetLayer.DEFAULT`.
 
-    **Two live instances:** this also requires direct UDMA. Prepare `a` and `b` with their own UIDs, ranks and PE counts. All PEs agree on each instance's effective configuration. The example runs in one thread and does not verify data transfers.
+    **Two live instances:** this also requires direct UDMA. Assume each PE has already prepared the broadcast `uid_a` and `uid_b` for instances 1 and 2, along with `rank`, `n_pes`, and `local_mem_size`. All PEs agree on each instance's effective configuration. The example runs in one thread and does not verify data transfers.
 
     ```python
+    import shmem as ash
+
+    # Generate uid_a and uid_b on one PE with ash.aclshmemx_get_uniqueid(...) and broadcast them to all PEs.
+    a = ash.InitAttr()
+    b = ash.InitAttr()
+    for attr, uid in ((a, uid_a), (b, uid_b)):
+        ret = ash.aclshmemx_set_attr_uniqueid_args(rank, n_pes, local_mem_size, uid, attr)
+        if ret != 0:
+            raise RuntimeError(f"Unexpected API status: {ret}")
+
     ret = ash.aclshmemx_set_qp_num(ash.OpEngineType.UDMA, 8)
     if ret != 0:
         raise RuntimeError(f"Unexpected API status: {ret}")

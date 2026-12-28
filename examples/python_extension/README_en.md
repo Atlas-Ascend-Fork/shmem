@@ -112,6 +112,7 @@ must be configured in advance.
 
 |Test Case|Covered Content|
 |-|-|
+|``test/init_alignment_test.py``|Python/C++ host initialization alignment (exports and owner lifetime; run ``--mode default\|uid\|buffers\|empty`` with ``torchrun``, where ``buffers`` requires physical memory mapping and fabric handle support; run ``--mode mpi`` with ``mpiexec -n 2`` when the MPI plugin and ``mpi4py`` are available, requiring at least two WORLD ranks); ``run.sh`` runs ``--mode default`` by default|
 |``test/core/test_memory.py``|``aclshmemx_malloc/calloc/align/free``, ``MemType``, peer buffer|
 |``test/core/test_sync_config_prof.py``|4 configuration interfaces, 4 host collective synchronization interfaces, 2 stream barriers, ``get_prof/show_prof``|
 |``test/core/test_multi_instance.py``|UID attribute construction chain, ``instance_ctx_get/set``, heap isolation, finalize of a specified instance|
