@@ -55,6 +55,8 @@ public:
 
     virtual Result UnReserveMemorySpace() noexcept = 0;
 
+    virtual Result PrepareHostAccess() noexcept { return ACLSHMEM_INVALID_PARAM; }
+
     /*
      * Allocate memory according to segType
      * @return 0 if successful

@@ -127,6 +127,7 @@ public:
     explicit AclMemSegmentDevice(const MemSegmentOptions& options, int eid) : MemSegmentDevice{options, eid} {}
     ~AclMemSegmentDevice() override = default;
 
+    Result PrepareHostAccess() noexcept override;
     Result ValidateOptions() noexcept override;
     Result ReserveMemorySpace(void** address) noexcept override;
     Result UnReserveMemorySpace() noexcept override;
@@ -156,6 +157,7 @@ protected:
     Result ReserveEachPeMemorySpace(size_t reserveAlignedSize, size_t totalReservedSize, uint64_t expectSt) noexcept;
 
 private:
+    int32_t hostAccessId_ = -1;
     Result BuildUserBufferHeap(std::shared_ptr<MemSlice>& slice) noexcept;
     Result ImportUserBufferHeap(const std::vector<std::string>& allInfos) noexcept;
     Result MapUserBufferHeap() noexcept;

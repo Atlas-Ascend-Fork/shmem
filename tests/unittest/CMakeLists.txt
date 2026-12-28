@@ -27,6 +27,9 @@ add_subdirectory(include)
 # The mixed Host/Device tests complete device linking in their shared libraries.
 set(CMAKE_CXX_COMPILER g++)
 add_executable(aclshmem_unittest $<TARGET_OBJECTS:aclshmem_unittest_host>)
+if(HAS_ACLRT_MEM_FABRIC_HANDLE)
+    target_link_options(aclshmem_unittest PRIVATE -Wl,--wrap=aclrtMemSetAccess)
+endif()
 # Host initialization dlopens this plugin; build the matching revision for UTs.
 add_dependencies(aclshmem_unittest aclshmem_bootstrap_config_store)
 target_link_directories(aclshmem_unittest PRIVATE

@@ -14,6 +14,9 @@
 #include <string>
 #include <mutex>
 #include "acl/acl_rt.h"
+#ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
+#include "acl/acl.h"
+#endif
 #include "shmemi_functions.h"
 #include "host/shmem_host_def.h"
 #include "host_device/shmem_common_macros.h"
@@ -62,6 +65,9 @@ public:
     }
     static Result LoadLibrary(const std::string& libDirPath);
     static void CleanupLibrary();
+#ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
+    static aclError GetRuntimeVersion(char (&version)[ACL_PKG_VERSION_MAX_SIZE]);
+#endif
 
     static inline Result AclrtSetDevice(int32_t deviceId)
     {

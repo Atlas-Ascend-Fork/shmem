@@ -962,6 +962,12 @@ int aclshmemi_init_backend::setup_heap(aclshmem_mem_type_t mem_type)
         return ACLSHMEM_INNER_ERROR;
     }
 
+    // Even PEs with identical device IDs must join before any PE allocates or exchanges a Fabric host slice.
+    if (mem_type == HOST_SIDE) {
+        const auto accessStatus = hybm_prepare_host_access(entity);
+        ACLSHMEM_CHECK_RET(aclshmemi_collective_status_gate(accessStatus, host_state->npes, elem->entity_boot_handle));
+    }
+
     // alloc memory
     const bool useUserBufferHeap = mem_type == DEVICE_SIDE && elem->user_buffer_heap_input != nullptr;
     auto slice = hybm_alloc_local_memory(entity, mType, host_state->heap_size, 0);

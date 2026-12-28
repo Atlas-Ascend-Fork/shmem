@@ -30,6 +30,7 @@
 #include "shmemi_net_util.h"
 #include "hybm_ex_info_transfer.h"
 #include "hybm_device_mem_segment.h"
+#include "hybm_mem_access_device.h"
 #include "init/shmemi_user_buffer_heap.h"
 
 namespace shm {
@@ -158,19 +159,37 @@ Result AclMemSegmentDevice::FindAvaliableVirtualAddr(uint64_t size, uint64_t& ba
     return ACLSHMEM_SUCCESS;
 }
 
+Result AclMemSegmentDevice::PrepareHostAccess() noexcept
+{
+    hostAccessId_ = -1;
+    const auto status = shm::get_mem_access_device(deviceId_, logicDeviceId_, &hostAccessId_);
+    return status == ACL_SUCCESS ? ACLSHMEM_SUCCESS : ACLSHMEM_SMEM_ERROR;
+}
+
 Result AclMemSegmentDevice::SetMemAccess() noexcept
 {
     if (options_.segType == HYBM_MST_DRAM) {
         aclrtMemLocation loc;
         loc.type = ACL_MEM_LOCATION_TYPE_DEVICE;
-        loc.id = options_.rankId;
+        if (hostAccessId_ < 0) {
+            SHM_LOG_ERROR(
+                "Host access device not initialized, rankId=" << options_.rankId << ", userDeviceId=" << deviceId_
+                                                              << ", logicDeviceId=" << logicDeviceId_);
+            return ACLSHMEM_NOT_INITED;
+        }
+        loc.id = hostAccessId_;
         aclrtMemAccessDesc des;
         des.location = loc;
         des.flags = ACL_RT_MEM_ACCESS_FLAGS_READWRITE;
         auto localVirtualBase = reservedVirtualAddresses_[options_.rankId];
-        ACLSHMEM_CHECK_RET(
-            aclrtMemSetAccess(reinterpret_cast<void*>(localVirtualBase), options_.size, &des, 1),
-            "aclrtMemSetAccess failed.", ACLSHMEM_SMEM_ERROR);
+        const auto status = aclrtMemSetAccess(reinterpret_cast<void*>(localVirtualBase), options_.size, &des, 1);
+        if (status != ACL_SUCCESS) {
+            SHM_LOG_ERROR(
+                "aclrtMemSetAccess failed, ret=" << status << ", rankId=" << options_.rankId
+                                                 << ", userDeviceId=" << deviceId_
+                                                 << ", logicDeviceId=" << logicDeviceId_ << ", accessId=" << loc.id);
+            return ACLSHMEM_SMEM_ERROR;
+        }
     }
     return ACLSHMEM_SUCCESS;
 }

@@ -53,6 +53,7 @@ public:
     int32_t ReserveMemorySpace(void** reservedMem) noexcept override;
     int32_t UnReserveMemorySpace() noexcept override;
     void* GetReservedMemoryPtr(hybm_mem_type memType) noexcept override;
+    int32_t PrepareHostAccess() noexcept;
 
     int32_t AllocLocalMemory(
         uint64_t size, hybm_mem_type mType, uint32_t flags, hybm_mem_slice_t& slice) noexcept override;

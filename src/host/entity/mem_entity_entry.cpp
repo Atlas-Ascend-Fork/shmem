@@ -420,6 +420,12 @@ HYBM_API void* hybm_get_memory_ptr(hybm_entity_t e, hybm_mem_type mType)
     return entity->GetReservedMemoryPtr(mType);
 }
 
+int32_t hybm_prepare_host_access(hybm_entity_t e)
+{
+    auto entity = shm::MemEntityFactory::Instance().FindEngineByPtr(e);
+    return entity == nullptr ? ACLSHMEM_INVALID_PARAM : entity->PrepareHostAccess();
+}
+
 HYBM_API hybm_mem_slice_t hybm_alloc_local_memory(hybm_entity_t e, hybm_mem_type mType, uint64_t size, uint32_t flags)
 {
     SHM_ASSERT_RETURN(e != nullptr, nullptr);

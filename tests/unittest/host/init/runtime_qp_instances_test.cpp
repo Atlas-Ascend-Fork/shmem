@@ -14,6 +14,7 @@
 #include "utils/under_api/dl_hccp_def.h"
 #include "unittest_main_test.h"
 #include "unittest/utils/scope_env.h"
+#include "unittest/utils/user_buffer_mapping.h"
 
 namespace {
 
@@ -185,8 +186,8 @@ void RunInstances(int rank, int ranks, uint64_t bytes, data_op_engine_type_t eng
         CheckInstances(ranks == 1 ? 0 : rank, ranks, bytes, engine, nullptr);
     } else {
 #ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
-        int32_t logic_device = -1;
-        ASSERT_EQ(aclrtGetLogicDevIdByUserDevId(device, &logic_device), ACL_SUCCESS);
+        int32_t access_id = -1;
+        ASSERT_EQ(user_buffer_test::GetAccessDevice(device, &access_id), ACL_SUCCESS);
         aclrtPhysicalMemProp prop{};
         prop.handleType = ACL_MEM_HANDLE_TYPE_NONE;
         prop.allocationType = ACL_MEM_ALLOCATION_TYPE_PINNED;
@@ -206,7 +207,7 @@ void RunInstances(int rank, int ranks, uint64_t bytes, data_op_engine_type_t eng
             ASSERT_EQ(aclrtMapMem(buffers[i].addr, size, 0, optional[i].mem_handle, 0), ACL_SUCCESS);
             aclrtMemAccessDesc access{};
             access.location.type = ACL_MEM_LOCATION_TYPE_DEVICE;
-            access.location.id = logic_device;
+            access.location.id = access_id;
             access.flags = ACL_RT_MEM_ACCESS_FLAGS_READWRITE;
             ASSERT_EQ(aclrtMemSetAccess(buffers[i].addr, size, &access, 1), ACL_SUCCESS);
             buffers[i].size = size;

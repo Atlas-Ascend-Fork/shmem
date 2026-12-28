@@ -10,26 +10,12 @@
 #ifndef SHMEM_UT_USER_BUFFER_MAPPING_H
 #define SHMEM_UT_USER_BUFFER_MAPPING_H
 
-#include <cstdio>
-#include <dlfcn.h>
-#include "acl/acl.h"
+#include "hybm_mem_access_device.h"
 
 #ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
-namespace user_buffer_test {
+#include "dl_api.h"
 
-inline aclError SelectAccessDevice(const char* version, int32_t userDeviceId, int32_t logicDeviceId, int32_t* accessId)
-{
-    int major = 0;
-    int minor = 0;
-    int patch = 0;
-    if (version == nullptr || accessId == nullptr || std::sscanf(version, "%d.%d.%d", &major, &minor, &patch) != 3 ||
-        major < 0 || minor < 0 || patch < 0) {
-        return ACL_ERROR_INVALID_PARAM;
-    }
-    // Runtime versions before 9.2 forward MemSetAccess descriptors unchanged; 9.2+ converts user IDs itself.
-    *accessId = (major < 9 || (major == 9 && minor < 2)) ? logicDeviceId : userDeviceId;
-    return ACL_SUCCESS;
-}
+namespace user_buffer_test {
 
 inline aclError GetAccessDevice(int32_t userDeviceId, int32_t* accessId)
 {
@@ -41,33 +27,11 @@ inline aclError GetAccessDevice(int32_t userDeviceId, int32_t* accessId)
     if (status != ACL_SUCCESS) {
         return status;
     }
-    if (logicDeviceId == userDeviceId) {
-        *accessId = userDeviceId;
-        return ACL_SUCCESS;
+    // The tests create their source mapping before SHMEM loads the ACL libraries.
+    if (logicDeviceId != userDeviceId && shm::DlApi::LoadAclLibrary() != ACLSHMEM_SUCCESS) {
+        return ACLSHMEM_UNDER_API_UNLOAD;
     }
-    using QueryVersion = aclError (*)(char*, char*);
-    auto query = reinterpret_cast<QueryVersion>(dlsym(RTLD_DEFAULT, "aclsysGetVersionStr"));
-    char package[] = "runtime";
-    char version[ACL_PKG_VERSION_MAX_SIZE]{};
-    if (query != nullptr) {
-        status = query(package, version);
-        if (status != ACL_SUCCESS) {
-            return status;
-        }
-        return SelectAccessDevice(version, userDeviceId, logicDeviceId, accessId);
-    }
-    // Older packages expose the enum-based query instead of the string-based query.
-    using QueryLegacyVersion = aclError (*)(aclCANNPackageName, aclCANNPackageVersion*);
-    auto legacyQuery = reinterpret_cast<QueryLegacyVersion>(dlsym(RTLD_DEFAULT, "aclsysGetCANNVersion"));
-    if (legacyQuery == nullptr) {
-        return ACL_ERROR_INVALID_PARAM;
-    }
-    aclCANNPackageVersion legacyVersion{};
-    status = legacyQuery(ACL_PKG_NAME_RUNTIME, &legacyVersion);
-    if (status != ACL_SUCCESS) {
-        return status;
-    }
-    return SelectAccessDevice(legacyVersion.version, userDeviceId, logicDeviceId, accessId);
+    return shm::get_mem_access_device(userDeviceId, logicDeviceId, accessId);
 }
 
 } // namespace user_buffer_test

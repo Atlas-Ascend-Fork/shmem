@@ -12,6 +12,16 @@
 
 ## 内存分配相关问题
 
+### 设备重映射后 Fabric VMM 的 Host 内存分配失败
+
+若 `aclshmemx_malloc(..., HOST_SIDE)` 返回空指针且日志中出现 `aclrtMemSetAccess failed`，请检查以下事项。
+
+1. 检查 `ASCEND_RT_VISIBLE_DEVICES` 与应用选卡参数是否匹配。例如，设置 `ASCEND_RT_VISIBLE_DEVICES=2,3` 后，应用应选择用户设备号 0、1。
+2. 确认驱动支持该内存授权操作，且驱动与 CANN 版本配套。
+3. 核对日志中的 `accessId`。用户设备号与逻辑设备号不同时，SHMEM 在 Runtime 9.2 之前传入逻辑设备号，从 9.2 起传入用户设备号。
+
+Fabric VMM 设备重映射仅支持 CANN 正式版，暂不支持 Beta 版本。
+
 ### aclshmem_malloc多卡分配非对称共享内存
 
 #### Q: 算子精度问题，无error日志，发现共享内存访问到的数据异常

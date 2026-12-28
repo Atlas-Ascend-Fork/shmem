@@ -16,6 +16,7 @@
 #include "transport_manager.h"
 
 int32_t hybm_get_transport_device_info(hybm_entity_t e, shm::transport::TransportDeviceInfo& out);
+int32_t hybm_prepare_host_access(hybm_entity_t e);
 
 /**
  * @brief Initialize hybrid big memory library

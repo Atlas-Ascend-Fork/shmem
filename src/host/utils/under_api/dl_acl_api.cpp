@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <cstdio>
 #include <dlfcn.h>
 #include "dl_acl_api.h"
 #include "dl_hal_api.h"
@@ -254,6 +255,37 @@ Result DlAclApi::AclrtMemGetAllocationPropertiesFromHandle(aclrtDrvMemHandle han
     }
     return getAllocationProperties(handle, property);
 }
+
+#ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
+aclError DlAclApi::GetRuntimeVersion(char (&version)[ACL_PKG_VERSION_MAX_SIZE])
+{
+    std::lock_guard<std::mutex> guard(gMutex);
+    if (!gLoaded || rtHandle == nullptr) {
+        return ACLSHMEM_UNDER_API_UNLOAD;
+    }
+    // Both APIs are optional. Resolve them only for remapped devices, under the handle lifetime lock.
+    using QueryVersion = aclError (*)(char*, char*);
+    auto query = reinterpret_cast<QueryVersion>(dlsym(rtHandle, "aclsysGetVersionStr"));
+    if (query != nullptr) {
+        char package[] = "runtime";
+        return query(package, version);
+    }
+    // Older packages expose the enum-based query instead of the string-based query.
+    using QueryLegacyVersion = aclError (*)(aclCANNPackageName, aclCANNPackageVersion*);
+    auto legacyQuery = reinterpret_cast<QueryLegacyVersion>(dlsym(rtHandle, "aclsysGetCANNVersion"));
+    if (legacyQuery == nullptr) {
+        SHM_LOG_ERROR("Neither ACL Runtime version query is available");
+        return ACLSHMEM_UNDER_API_UNLOAD;
+    }
+    aclCANNPackageVersion legacy{};
+    const auto status = legacyQuery(ACL_PKG_NAME_RUNTIME, &legacy);
+    if (status != ACL_SUCCESS) {
+        return status;
+    }
+    const int length = std::snprintf(version, sizeof(version), "%s", legacy.version);
+    return length < 0 || static_cast<size_t>(length) >= sizeof(version) ? ACL_ERROR_INVALID_PARAM : ACL_SUCCESS;
+}
+#endif
 
 void DlAclApi::CleanupLibrary()
 {

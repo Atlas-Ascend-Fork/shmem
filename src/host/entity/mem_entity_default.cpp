@@ -165,6 +165,15 @@ int32_t MemEntityDefault::UnReserveMemorySpaceLocked() noexcept
     return firstError;
 }
 
+int32_t MemEntityDefault::PrepareHostAccess() noexcept
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!initialized || dramSegment_ == nullptr) {
+        return ACLSHMEM_NOT_INITED;
+    }
+    return dramSegment_->PrepareHostAccess();
+}
+
 int32_t MemEntityDefault::AllocLocalMemory(
     uint64_t size, hybm_mem_type mType, uint32_t flags, hybm_mem_slice_t& slice) noexcept
 {

@@ -18,6 +18,38 @@
 #include "unittest_main_test.h"
 #include "user_buffer_mapping.h"
 
+#ifdef HAS_ACLRT_MEM_FABRIC_HANDLE
+TEST(MemAccessDeviceTest, SelectsDeviceAcrossRuntimeVersions)
+{
+    int32_t id = -1;
+    ASSERT_EQ(shm::select_access_device("9.1.9", 0, 2, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 2);
+    ASSERT_EQ(shm::select_access_device("9.2.0", 0, 2, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 0);
+    ASSERT_EQ(shm::select_access_device("10.0.0", 1, 3, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 1);
+    EXPECT_EQ(shm::select_access_device("unknown", 0, 2, &id), ACL_ERROR_INVALID_PARAM);
+}
+
+TEST(MemAccessDeviceTest, KeepsNumericSelectionForPrereleases)
+{
+    int32_t id = -1;
+    ASSERT_EQ(shm::select_access_device("9.1.0-beta.1", 0, 2, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 2);
+    ASSERT_EQ(shm::select_access_device("9.2.0-beta.1", 0, 2, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 0);
+    ASSERT_EQ(shm::select_access_device("9.2.0.beta.1", 1, 3, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 1);
+}
+
+TEST(MemAccessDeviceTest, PreservesIdenticalDeviceIds)
+{
+    int32_t id = -1;
+    ASSERT_EQ(shm::get_mem_access_device(2, 2, &id), ACL_SUCCESS);
+    EXPECT_EQ(id, 2);
+}
+#endif
+
 #if defined(HAS_ACLRT_MEM_FABRIC_HANDLE) && !defined(ACLSHMEM_SOC_950)
 
 namespace {

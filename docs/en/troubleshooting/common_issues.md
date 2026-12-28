@@ -12,6 +12,16 @@
 
 ## Memory Allocation
 
+### Fabric VMM host memory allocation fails after device remapping
+
+If `aclshmemx_malloc(..., HOST_SIDE)` returns a null pointer and the logs report `aclrtMemSetAccess failed`, check the following items.
+
+1. Check that the application selects devices according to `ASCEND_RT_VISIBLE_DEVICES`. For example, with `ASCEND_RT_VISIBLE_DEVICES=2,3`, select user device IDs 0 and 1.
+2. Verify that the driver supports this memory access operation and that the driver and CANN versions are compatible.
+3. Check `accessId` in the logs. When the user and logical device IDs differ, SHMEM passes the logical device ID for Runtime versions before 9.2 and the user device ID for 9.2 and later.
+
+Fabric VMM device remapping is supported only on official CANN releases. Beta versions are currently unsupported.
+
 ### aclshmem_malloc allocates asymmetric shared memory for multiple devices
 
 #### Q: The operator precision is incorrect, no error log is generated, and the data accessed by the shared memory is abnormal
