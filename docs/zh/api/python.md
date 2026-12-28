@@ -2,6 +2,36 @@
 
 ## shmem.core API
 
+异常诊断可通过 ``shmem.core.enable_exception_report(level)`` 和
+``shmem.core.report_exception()`` 使用。调用 enable 前，每个进程须先通过
+``torch.npu.set_device(device_id)`` 选择该进程使用的 NPU。例如：
+
+```python
+import torch
+import torch_npu
+from shmem import core
+
+torch.npu.set_device(0)
+core.enable_exception_report(core.ExceptionReportLevel.INFO)
+# 初始化 SHMEM 并执行操作后，在销毁前调用：
+core.report_exception()
+```
+
+多进程程序应根据各进程使用的 NPU 设置 ``device_id``，例如使用
+``torchrun`` 提供的 ``LOCAL_RANK``。可传入 ``ExceptionReportLevel.INFO``
+或 ``ExceptionReportLevel.DEBUG`` 选择诊断级别。
+上述初始化前开启的示例适用于默认实例；使用非零实例时，请先初始化并激活该实例，
+再开启异常记录，并在该实例仍为当前活动实例时上报。各实例的诊断配置独立保存，
+Runtime 回调则是进程级的。初始化前开启时，Runtime 回调符号不可用会延迟注册。
+上报针对当前活动的 SHMEM 实例。在对应设备、默认流和实例仍有效的安全点调用 report；不得与 finalize 或实例、设备切换并发。
+成功返回也可能表示没有待上报记录或 Runtime 不支持异常上报，不能仅凭返回成功断定已输出诊断。
+DEBUG 可能同步默认流并读取设备数据。级别类型错误抛出 ``AclshmemInvalid``，原生调用返回非零状态码时抛出包含状态码的 ``AclshmemError``。
+开启后会接管进程级 Runtime 异常回调；最后一个实例销毁时，如当前状态表明回调已注册，SHMEM 会将其清除，原回调不会恢复。
+当前 Python 接口不接收用户回调。
+
+底层也可通过 ``shmem.aclshmemx_enable_exception_report(level)`` 和
+``shmem.aclshmemx_report_exception()`` 调用，成功返回 0，失败返回原生状态码。
+
 ### 对外接口
 
 1. **get_version** — 获取当前库版本。返回 ACLSHMEM 库的版本信息。

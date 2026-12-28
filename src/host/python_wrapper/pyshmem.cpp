@@ -831,6 +831,27 @@ PYBIND11_MODULE(_pyshmem, m)
     DefineShmemMemType(m);
     DefineShmemTaskTypes(m);
 
+    py::enum_<aclshmemx_exception_report_level_t>(m, "ExceptionReportLevel")
+        .value("INFO", ACLSHMEMX_EXCEPTION_REPORT_INFO)
+        .value("DEBUG", ACLSHMEMX_EXCEPTION_REPORT_DEBUG);
+    m.def(
+        "aclshmemx_enable_exception_report",
+        [](aclshmemx_exception_report_level_t level) { return aclshmemx_enable_exception_report(nullptr, level); },
+        py::call_guard<py::gil_scoped_release>(), py::arg("level"),
+        R"(Enable Runtime exception recording without a user callback.
+Before calling, select this process's NPU, for example with
+torch.npu.set_device(device_id). For a nonzero instance, initialize and activate it
+before enabling. The last instance's finalization clears the Runtime callback when
+the current exception-report state indicates that it was registered.)");
+    m.def(
+        "aclshmemx_report_exception", &aclshmemx_report_exception, py::call_guard<py::gil_scoped_release>(),
+        R"(Report pending Runtime exception diagnostics for the current active SHMEM instance.
+Call at a safe point while its device, default stream and instance remain valid.
+Do not call concurrently with finalization or an active instance/device switch.
+Success can mean no report is pending or Runtime exception reporting is unsupported;
+it does not guarantee diagnostic output.
+DEBUG may synchronize the default stream and copy device data.)");
+
     m.def(
         "aclshmem_init", &shm::aclshmem_initialize, py::arg("attributes"),
         R"(

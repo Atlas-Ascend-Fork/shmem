@@ -236,6 +236,7 @@ def _import_bindings():
     from ._pyshmem import (  # noqa: E402
         aclshmem_init, aclshmem_get_unique_id, aclshmem_init_using_unique_id,
         aclshmem_finalize, aclshmemx_finalize, aclshmemx_abort, aclshmemx_resume,
+        aclshmemx_enable_exception_report, aclshmemx_report_exception, ExceptionReportLevel,
         aclshmem_malloc, aclshmem_free,
         aclshmemx_set_attr_uniqueid_args, aclshmemx_init_attr,
         aclshmemx_get_uniqueid, aclshmemx_init_attr_with_buffers,
@@ -305,6 +306,9 @@ def _ensure_native_libraries():
 # shmem-config --diagnose) work without native libraries being loaded.
 # Accessing any exported name triggers lazy native loading via __getattr__.
 __all__ = [
+    'aclshmemx_enable_exception_report',
+    'aclshmemx_report_exception',
+    'ExceptionReportLevel',
     'aclshmem_init',
     'aclshmem_get_unique_id',
     'aclshmem_init_using_unique_id',

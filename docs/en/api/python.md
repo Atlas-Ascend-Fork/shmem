@@ -1,5 +1,43 @@
 # SHMEM Python API Reference
 ## shmem.core API
+
+Use ``shmem.core.enable_exception_report(level)`` and
+``shmem.core.report_exception()`` for exception diagnostics. Before enabling,
+each process must select its NPU with ``torch.npu.set_device(device_id)``:
+
+```python
+import torch
+import torch_npu
+from shmem import core
+
+torch.npu.set_device(0)
+core.enable_exception_report(core.ExceptionReportLevel.INFO)
+# After initializing SHMEM and performing operations, before finalization:
+core.report_exception()
+```
+
+In a multi-process program, select the NPU used by each process, for example
+using ``LOCAL_RANK`` from ``torchrun``. Select the diagnostic level with
+``ExceptionReportLevel.INFO`` or ``ExceptionReportLevel.DEBUG``.
+The enable-before-initialization example applies to the default instance. For a
+nonzero instance, initialize and activate it before enabling recording, and
+report while it remains active. Diagnostic settings are stored per instance,
+while the Runtime callback is process-wide. Before initialization, registration
+is deferred if Runtime callback symbols are unavailable.
+Reporting targets the current active SHMEM instance. Report at a safe point while the device,
+default stream, and active instance are valid. Do not race reporting with
+finalization or instance/device switching. Success can mean that no report is
+pending or Runtime exception reporting is unsupported; it does not guarantee
+diagnostic output. DEBUG may synchronize the default
+stream and read device data. An invalid level type raises ``AclshmemInvalid``;
+a nonzero native status raises ``AclshmemError`` with that status. Enabling
+takes over the process-wide Runtime exception callback. When the last instance
+is finalized, SHMEM clears the callback if the current state indicates it was
+registered. An earlier callback is not restored.
+The Python interface does not accept a user callback.
+
+The low-level ``shmem.aclshmemx_enable_exception_report(level)`` and
+``shmem.aclshmemx_report_exception()`` return 0 on success or a native error code.
 ### External APIs
 1. **get_version** — Obtain the current library version. The ACLSHMEM library version is returned.
 

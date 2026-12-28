@@ -24,7 +24,8 @@ from shmem.core.utils import (
 )
 
 __all__ = ['get_unique_id', 'init', 'init_attr', 'finalize', 'get_version', 'UniqueID',
-           'InitAttr', 'InitMode', 'BufferDesc', 'BufferOptionalAttr']
+           'InitAttr', 'InitMode', 'BufferDesc', 'BufferOptionalAttr',
+           'ExceptionReportLevel', 'enable_exception_report', 'report_exception']
 
 logger = logging.getLogger("aclshmem")
 
@@ -33,6 +34,36 @@ InitAttr = _pyshmem.InitAttr
 InitMode = _pyshmem.InitMode
 BufferDesc = _pyshmem.BufferDesc
 BufferOptionalAttr = _pyshmem.BufferOptionalAttr
+ExceptionReportLevel = _pyshmem.ExceptionReportLevel
+
+
+def enable_exception_report(level: ExceptionReportLevel) -> None:
+    """Enable Runtime exception recording.
+
+    Before calling, select this process's NPU, for example with
+    ``torch.npu.set_device(device_id)``.
+    For a nonzero instance, initialize and activate it before enabling.
+    """
+    if not isinstance(level, ExceptionReportLevel):
+        raise AclshmemInvalid("level must be an ExceptionReportLevel.")
+    with _instance_lock:
+        ret = _pyshmem.aclshmemx_enable_exception_report(level)
+        if ret != 0:
+            raise AclshmemError(f"Enable exception reporting failed, ret={ret}.")
+
+
+def report_exception() -> None:
+    """Report pending diagnostics for the current active SHMEM instance.
+
+    Call at a safe point while its device, default stream and instance remain
+    valid. Do not call concurrently with finalization or instance/device
+    switching. Success can mean no report is pending or Runtime exception
+    reporting is unsupported; it does not guarantee diagnostic output.
+    """
+    with _instance_lock:
+        ret = _pyshmem.aclshmemx_report_exception()
+        if ret != 0:
+            raise AclshmemError(f"Exception reporting failed, ret={ret}.")
 
 
 def _setup_init_logger() -> None:
