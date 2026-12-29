@@ -625,6 +625,12 @@ Result AclMemSegmentDevice::Import(const std::vector<std::string>& allExInfo, vo
                                << ", version=" << desInfos[i].version);
             return ACLSHMEM_INVALID_PARAM;
         }
+        if (desInfos[i].rankId >= options_.rankCnt) {
+            SHM_LOG_ERROR(
+                "import info(" << i << ") rankId(" << desInfos[i].rankId << ") exceeds rank count(" << options_.rankCnt
+                               << ").");
+            return ACLSHMEM_INVALID_PARAM;
+        }
         importMap.emplace(desInfos[i].rankId, desInfos[i]);
     }
     importMap_ = std::move(importMap);

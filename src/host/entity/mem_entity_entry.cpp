@@ -524,6 +524,12 @@ hybm_import(hybm_entity_t e, const hybm_exchange_info allExInfo[], uint32_t coun
     SHM_ASSERT_RETURN(allExInfo != nullptr, ACLSHMEM_INVALID_PARAM);
     std::vector<shm::ExchangeInfoReader> readers(count);
     for (auto i = 0U; i < count; i++) {
+        if (allExInfo[i].descLen > sizeof(allExInfo[i].desc)) {
+            SHM_LOG_ERROR(
+                "import info(" << i << ") descLen(" << allExInfo[i].descLen << ") exceeds capacity("
+                               << sizeof(allExInfo[i].desc) << ").");
+            return ACLSHMEM_INVALID_PARAM;
+        }
         readers[i].Reset(allExInfo + i);
     }
 

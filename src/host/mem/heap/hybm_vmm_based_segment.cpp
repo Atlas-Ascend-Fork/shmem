@@ -344,6 +344,12 @@ Result HybmVmmBasedSegment::Import(const std::vector<std::string>& allExInfo, vo
                                << ") invalid.");
             return ACLSHMEM_INVALID_PARAM;
         }
+        if (desInfos[i].rankId >= options_.rankCnt) {
+            SHM_LOG_ERROR(
+                "import info(" << i << ") rankId(" << desInfos[i].rankId << ") exceeds rank count(" << options_.rankCnt
+                               << ").");
+            return ACLSHMEM_INVALID_PARAM;
+        }
         if (i == 0) {
             heapSize = desInfos[i].size;
         } else if (heapSize != desInfos[i].size) {
