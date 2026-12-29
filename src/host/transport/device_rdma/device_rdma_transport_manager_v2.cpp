@@ -989,20 +989,24 @@ try {
                     SHM_LOG_ERROR("rank[" << rankId_ << "] unaligned RDMA queue index address");
                     return ACLSHMEM_INNER_ERROR;
                 }
-                addresses.push_back(address);
+                if constexpr (!IN_DIE_RDMA) {
+                    addresses.push_back(address);
+                }
             }
         }
     }
-    std::sort(addresses.begin(), addresses.end());
-    addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
-    const uint32_t initialIndex = 0;
-    for (auto address : addresses) {
-        auto ret = DlAclApi::AclrtMemcpy(
-            reinterpret_cast<void*>(address), sizeof(initialIndex), &initialIndex, sizeof(initialIndex),
-            ACL_MEMCPY_HOST_TO_DEVICE);
-        if (ret != ACLSHMEM_SUCCESS) {
-            SHM_LOG_ERROR("rank[" << rankId_ << "] initialize RDMA queue index failed: " << ret);
-            return ACLSHMEM_INNER_ERROR;
+    if constexpr (!IN_DIE_RDMA) {
+        std::sort(addresses.begin(), addresses.end());
+        addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
+        const uint32_t initialIndex = 0;
+        for (auto address : addresses) {
+            auto ret = DlAclApi::AclrtMemcpy(
+                reinterpret_cast<void*>(address), sizeof(initialIndex), &initialIndex, sizeof(initialIndex),
+                ACL_MEMCPY_HOST_TO_DEVICE);
+            if (ret != ACLSHMEM_SUCCESS) {
+                SHM_LOG_ERROR("rank[" << rankId_ << "] initialize RDMA queue index failed: " << ret);
+                return ACLSHMEM_INNER_ERROR;
+            }
         }
     }
     return ACLSHMEM_SUCCESS;
@@ -1025,8 +1029,8 @@ try {
         return ret;
     }
 
-    // Initialize the new queues' GM index mirrors before publishing the table.
-    // Channel creation may reuse the backing memory across QP generations.
+    // Validate queue index addresses before publishing the table. Only non-IN_DIE
+    // backends expose host-writable GM mirrors; A2/A3 IN_DIE uses hardware windows.
     ret = ResetQueueIndexMirrors(*copyInfo);
     if (ret != ACLSHMEM_SUCCESS) {
         return ret;
