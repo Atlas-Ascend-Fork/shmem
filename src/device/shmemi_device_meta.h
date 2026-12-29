@@ -14,6 +14,18 @@
 
 #if defined(ACLSHMEM_DEVICE_META_ROOT)
 extern "C" __attribute__((visibility("hidden"))) __gm__ uint64_t g_meta_root;
+
+// Load g_meta_root through a non-inlined pointer indirection so BiSheng emits a
+// normal cacheable GM load instead of per-access DCCI + DSB + LD_IO for the
+// global __gm__ symbol. g_meta_root is written only by the host between kernel
+// launches (init/finalize) and is invariant throughout kernel execution, so
+// marking the helper `const` lets the compiler CSE and hoist it across device
+// stores and loops.
+__attribute__((noinline, const)) __aicore__ __inline__ uint64_t aclshmemi_load_meta_root(
+    const __gm__ uint64_t* root_ptr)
+{
+    return *root_ptr;
+}
 #endif
 
 constexpr uint64_t SMEM_SHM_DEVICE_END_ADDR = 0x180000000000ULL - (1UL << 30UL);
@@ -31,7 +43,7 @@ constexpr uint64_t SMEM_SHM_DEVICE_META_ADDR = SMEM_SHM_DEVICE_END_ADDR - SMEM_S
 ACLSHMEM_DEVICE uint64_t aclshmemi_get_meta_base()
 {
 #if defined(ACLSHMEM_DEVICE_META_ROOT)
-    const uint64_t root = g_meta_root;
+    const uint64_t root = aclshmemi_load_meta_root(&g_meta_root);
     return root == 0 ? SMEM_SHM_DEVICE_META_ADDR : root;
 #else
     return SMEM_SHM_DEVICE_META_ADDR;
