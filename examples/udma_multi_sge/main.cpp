@@ -31,54 +31,6 @@ int f_npu = 0;
 
 aclshmemx_uniqueid_t default_flag_uid;
 
-// Notify all ranks and exit without collective cleanup; some bootstrap implementations return.
-[[noreturn]] static void abort_after_shmem_init()
-{
-    std::fflush(nullptr);
-    aclshmem_global_exit(EXIT_FAILURE);
-    std::_Exit(EXIT_FAILURE);
-}
-
-static bool is_valid_ipport(const char* text)
-{
-    if (text == nullptr) {
-        return false;
-    }
-    const size_t length = std::strlen(text);
-    if (length == 0 || length >= ACLSHMEM_MAX_IP_PORT_LEN) {
-        return false;
-    }
-    constexpr const char kPrefix[] = "tcp://";
-    constexpr size_t kPrefixLength = sizeof(kPrefix) - 1;
-    if (std::strncmp(text, kPrefix, kPrefixLength) != 0) {
-        return false;
-    }
-    const char* host_begin = text + kPrefixLength;
-    const char* colon = std::strrchr(host_begin, ':');
-    if (colon == nullptr || colon == host_begin) {
-        return false;
-    }
-    for (const char* cursor = host_begin; cursor < colon; ++cursor) {
-        const unsigned char ch = static_cast<unsigned char>(*cursor);
-        if (!std::isalnum(ch) && ch != '-' && ch != '.') {
-            return false;
-        }
-    }
-    const char* port_text = colon + 1;
-    if (*port_text == '\0') {
-        return false;
-    }
-    for (const char* cursor = port_text; *cursor != '\0'; ++cursor) {
-        if (*cursor < '0' || *cursor > '9') {
-            return false;
-        }
-    }
-    errno = 0;
-    char* end = nullptr;
-    const long port = std::strtol(port_text, &end, 10);
-    return errno != ERANGE && end != nullptr && *end == '\0' && port >= 1025 && port <= 65535;
-}
-
 static uint8_t pattern_byte(uint32_t pe, uint32_t segment, uint32_t offset)
 {
     return static_cast<uint8_t>((pe * 53U + segment * 19U + offset * 7U + 0x31U) & 0xFFU);
@@ -412,21 +364,6 @@ int test_aclshmem_udma_multi_sge(int pe_id, int n_pes, uint64_t local_mem_size)
         record_cleanup(aclFinalize(), "aclFinalize");
     }
     return status;
-}
-
-static bool parse_int_arg(const char* text, int& value)
-{
-    if (text == nullptr || text[0] == '\0') {
-        return false;
-    }
-    errno = 0;
-    char* end = nullptr;
-    long parsed = std::strtol(text, &end, 10);
-    if (errno == ERANGE || end == text || *end != '\0' || parsed < INT_MIN || parsed > INT_MAX) {
-        return false;
-    }
-    value = static_cast<int>(parsed);
-    return true;
 }
 
 int main(int argc, char* argv[])

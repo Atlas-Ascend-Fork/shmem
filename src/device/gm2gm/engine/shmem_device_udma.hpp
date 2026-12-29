@@ -94,6 +94,39 @@ ACLSHMEM_DEVICE constexpr void aclshmemi_udma_require_defer_no_cqe()
     static_assert(CONFIG.cqe == 0U, "UDMA aggregate defer operations require CONFIG.cqe == 0");
 }
 
+template <aclshmemi_udma_opcode_t OP_CODE>
+ACLSHMEM_DEVICE constexpr bool aclshmemi_udma_is_reduce_opcode()
+{
+    return OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE ||
+           OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_READ_WITH_REDUCE;
+}
+
+template <aclshmemi_udma_opcode_t OP_CODE>
+ACLSHMEM_DEVICE constexpr __gm__ const char* aclshmemi_udma_reduce_name()
+{
+    static_assert(
+        aclshmemi_udma_is_reduce_opcode<OP_CODE>(), "UDMA reduce name supports WRITE_WITH_REDUCE and READ_WITH_REDUCE");
+    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE) {
+        return "put_reduce";
+    } else {
+        return "get_reduce";
+    }
+}
+
+// Reduce operations are encoded as their base opcode (WRITE/READ) with the UDF flag and reduce
+// attributes; all other opcodes are written to the SQE as-is.
+template <aclshmemi_udma_opcode_t OP_CODE>
+ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_encoded_opcode()
+{
+    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE) {
+        return static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_WRITE);
+    } else if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_READ_WITH_REDUCE) {
+        return static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_READ);
+    } else {
+        return static_cast<uint32_t>(OP_CODE);
+    }
+}
+
 template <
     aclshmemi_udma_opcode_t OP_CODE, const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT,
     bool INLINE = false>
@@ -102,7 +135,7 @@ ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_build_flag()
     aclshmemi_udma_check_config<CONFIG>();
     uint32_t flag = CONFIG.odr | (CONFIG.fence << ACLSHMEM_UDMA_FLAG_FENCE_SHIFT) |
                     (CONFIG.se << ACLSHMEM_UDMA_FLAG_SE_SHIFT) | (CONFIG.cqe << ACLSHMEM_UDMA_FLAG_CQE_SHIFT);
-    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE) {
+    if constexpr (aclshmemi_udma_is_reduce_opcode<OP_CODE>()) {
         flag |= ACLSHMEM_UDMA_FLAG_UDF;
     }
     if constexpr (INLINE) {
@@ -501,9 +534,8 @@ ACLSHMEM_DEVICE void aclshmemi_fill_sge_ctx(
         __gm__ T* cmp_data_addr = (__gm__ T*)((__gm__ uint8_t*)swap_data_addr + sizeof(T));
         *cmp_data_addr = params.cond; // fill in cmp_data
     } else {
-        // WRITE_WITH_REDUCE sources its operand through the SGE: the vector form points at the
-        // caller's local buffer, and the scalar form travels as WQE inline data and never
-        // reaches this fill.
+        // WRITE_WITH_REDUCE / READ_WITH_REDUCE pass their operand through the SGE: va points to
+        // local_addr (local src for put, local dst for get) and len is message_len.
         aclshmemi_fill_sge_header_ctx(sge_ctx, message_len, reinterpret_cast<uint64_t>(local_addr));
     }
 }
@@ -609,11 +641,25 @@ ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_reduce_data_type()
 }
 
 template <aclshmemx_reduce_op_t REDUCE_OP>
-ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_reduce_opcode()
+ACLSHMEM_DEVICE constexpr bool aclshmemi_udma_is_supported_reduce_op()
+{
+    return REDUCE_OP == ACLSHMEMX_REDUCE_ADD || REDUCE_OP == ACLSHMEMX_REDUCE_MAX || REDUCE_OP == ACLSHMEMX_REDUCE_MIN;
+}
+
+template <typename T, aclshmemx_reduce_op_t REDUCE_OP>
+ACLSHMEM_DEVICE constexpr void aclshmemi_udma_check_reduce_params()
 {
     static_assert(
-        REDUCE_OP == ACLSHMEMX_REDUCE_ADD || REDUCE_OP == ACLSHMEMX_REDUCE_MAX || REDUCE_OP == ACLSHMEMX_REDUCE_MIN,
-        "UDMA put reduce supports ACLSHMEMX_REDUCE_ADD, ACLSHMEMX_REDUCE_MAX and ACLSHMEMX_REDUCE_MIN");
+        aclshmemi_udma_reduce_data_type<T>() != ACLSHMEM_UDMA_INVALID_REDUCE_DATA_TYPE,
+        "UDMA reduce supports int8_t, int16_t, int32_t, uint32_t, half, float and bfloat16_t");
+    static_assert(
+        aclshmemi_udma_is_supported_reduce_op<REDUCE_OP>(),
+        "UDMA reduce supports ACLSHMEMX_REDUCE_ADD, ACLSHMEMX_REDUCE_MAX and ACLSHMEMX_REDUCE_MIN");
+}
+
+template <aclshmemx_reduce_op_t REDUCE_OP>
+ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_reduce_opcode()
+{
     if constexpr (REDUCE_OP == ACLSHMEMX_REDUCE_MAX) {
         return 0x8U;
     } else if constexpr (REDUCE_OP == ACLSHMEMX_REDUCE_MIN) {
@@ -626,7 +672,7 @@ ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_reduce_opcode()
 template <typename T, aclshmemi_udma_opcode_t OP_CODE, aclshmemx_reduce_op_t REDUCE_OP = ACLSHMEMX_REDUCE_ADD>
 ACLSHMEM_DEVICE constexpr uint32_t aclshmemi_udma_get_reduce_attr()
 {
-    if constexpr (OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE) {
+    if constexpr (aclshmemi_udma_is_reduce_opcode<OP_CODE>()) {
         return (aclshmemi_udma_reduce_data_type<T>() << ACLSHMEM_UDMA_REDUCE_DATA_TYPE_SHIFT) |
                (aclshmemi_udma_reduce_opcode<REDUCE_OP>() << ACLSHMEM_UDMA_REDUCE_OPCODE_SHIFT);
     } else {
@@ -648,9 +694,7 @@ ACLSHMEM_DEVICE void aclshmemi_udma_fill_sqe_base_ctx(
     SqeQwordPtr sqe64 = (SqeQwordPtr)sqe_ctx;
 
     constexpr uint32_t flag = aclshmemi_udma_build_flag<OP_CODE, CONFIG, INLINE>();
-    constexpr uint32_t opcode = OP_CODE == aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE ?
-                                    static_cast<uint32_t>(aclshmemi_udma_opcode_t::UDMA_OP_WRITE) :
-                                    static_cast<uint32_t>(OP_CODE);
+    constexpr uint32_t opcode = aclshmemi_udma_encoded_opcode<OP_CODE>();
     uint32_t dw0 = (flag << 16) | (static_cast<uint32_t>(remote_mem_info->token_value_valid) << 28) |
                    (ACLSHMEM_UDMA_REMOTE_JETTY_TYPE << 29);
     uint32_t dw1 = (remote_mem_info->target_hint & 0xFFU) | (opcode << 8);
@@ -2223,31 +2267,47 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_value_nbi(__gm__ T* dst, T value, int pe
     }
 }
 
-template <typename T, aclshmemx_reduce_op_t REDUCE_OP, const aclshmemx_udma_op_config_t& CONFIG>
-ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src, uint32_t elem_size, int pe)
+template <
+    typename T, aclshmemi_udma_opcode_t OP_CODE, aclshmemx_reduce_op_t REDUCE_OP,
+    const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemi_udma_reduce_nbi(
+    __gm__ uint8_t* remote_addr, __gm__ uint8_t* local_addr, uint32_t elem_size, int pe)
 {
     static_assert(
-        aclshmemi_udma_reduce_data_type<T>() != ACLSHMEM_UDMA_INVALID_REDUCE_DATA_TYPE,
-        "UDMA put reduce supports int8_t, int16_t, int32_t, uint32_t, half, float and bfloat16_t");
-    static_assert(
-        REDUCE_OP == ACLSHMEMX_REDUCE_ADD || REDUCE_OP == ACLSHMEMX_REDUCE_MAX || REDUCE_OP == ACLSHMEMX_REDUCE_MIN,
-        "UDMA put reduce supports ACLSHMEMX_REDUCE_ADD, ACLSHMEMX_REDUCE_MAX and ACLSHMEMX_REDUCE_MIN");
+        aclshmemi_udma_is_reduce_opcode<OP_CODE>(), "UDMA reduce supports WRITE_WITH_REDUCE and READ_WITH_REDUCE");
+    aclshmemi_udma_check_reduce_params<T, REDUCE_OP>();
     if constexpr (ACLSHMEM_UDMA_SUPPORTED) {
         const uint64_t message_len = static_cast<uint64_t>(elem_size) * sizeof(T);
         // Reduce is a read-modify-write; an over-limit length would be silently truncated in the SGE.
         if (message_len > ACLSHMEM_UDMA_MAX_REQ_BYTES) {
             ACLSHMEM_DEBUG_FUNC(
-                aclshmemi_kernel_abort, "udma put reduce: message_len=%llu exceeds 256 MB\n",
-                static_cast<unsigned long long>(message_len));
+                aclshmemi_kernel_abort, "udma %s: message_len=%llu exceeds 256 MB\n",
+                aclshmemi_udma_reduce_name<OP_CODE>(), static_cast<unsigned long long>(message_len));
         }
-        aclshmemi_udma_params_t<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE> reduce_params{};
-        aclshmemi_udma_post_send<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE, CONFIG, false, REDUCE_OP>(
-            reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), static_cast<uint32_t>(pe),
-            0, message_len, reduce_params);
+        aclshmemi_udma_params_t<T, OP_CODE> reduce_params{};
+        aclshmemi_udma_post_send<T, OP_CODE, CONFIG, false, REDUCE_OP>(
+            remote_addr, local_addr, static_cast<uint32_t>(pe), 0, message_len, reduce_params);
     } else {
         ACLSHMEM_DEBUG_FUNC(
-            aclshmemi_kernel_abort, "aclshmemx_udma_put_reduce_nbi: UDMA is supported only on Ascend950 or later\n");
+            aclshmemi_kernel_abort, "aclshmemx_udma_%s_nbi: UDMA is supported only on Ascend950 or later\n",
+            aclshmemi_udma_reduce_name<OP_CODE>());
     }
+}
+
+template <typename T, aclshmemx_reduce_op_t REDUCE_OP, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src, uint32_t elem_size, int pe)
+{
+    aclshmemi_udma_reduce_nbi<T, aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE, REDUCE_OP, CONFIG>(
+        reinterpret_cast<__gm__ uint8_t*>(dst), reinterpret_cast<__gm__ uint8_t*>(src), elem_size, pe);
+}
+
+template <typename T, aclshmemx_reduce_op_t REDUCE_OP, const aclshmemx_udma_op_config_t& CONFIG>
+ACLSHMEM_DEVICE void aclshmemx_udma_get_reduce_nbi(__gm__ T* dst, __gm__ T* src, uint32_t elem_size, int pe)
+{
+    // For UDMA_OP_READ_WITH_REDUCE, the SQE's "remote_addr" slot carries src (remote)
+    // and "local_addr" carries dst (local), matching aclshmemi_udma_read().
+    aclshmemi_udma_reduce_nbi<T, aclshmemi_udma_opcode_t::UDMA_OP_READ_WITH_REDUCE, REDUCE_OP, CONFIG>(
+        reinterpret_cast<__gm__ uint8_t*>(src), reinterpret_cast<__gm__ uint8_t*>(dst), elem_size, pe);
 }
 
 template <typename T, pipe_t WQE_PIPE, const aclshmemx_udma_op_config_t& CONFIG>

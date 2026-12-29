@@ -137,12 +137,13 @@ template <aclshmemi_udma_opcode_t OP_CODE, const aclshmemx_udma_op_config_t& CON
 __simt_callee__ inline void aclshmemi_simt_udma_build_sqe_header(
     __gm__ aclshmemi_ubmem_info_t* mem_info, uint32_t cur_head, uint32_t next_head, uint64_t& w01, uint64_t& w23)
 {
-    // SIMT UDMA does not support WRITE_WITH_REDUCE: the reduce attributes (udf_type /
-    // reduce_data_type / reduce_opcode) and the amo_addr SGE va are not assembled by this
-    // cooperative 16-lane path. Reject at compile time to avoid silent data corruption.
+    // SIMT UDMA does not support WRITE_WITH_REDUCE / READ_WITH_REDUCE: the reduce attributes
+    // (udf_type / reduce_data_type / reduce_opcode) and the amo_addr SGE va are not assembled by
+    // this cooperative 16-lane path. Reject at compile time to avoid silent data corruption.
     static_assert(
-        OP_CODE != aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE,
-        "SIMT UDMA does not support UDMA_OP_WRITE_WITH_REDUCE");
+        OP_CODE != aclshmemi_udma_opcode_t::UDMA_OP_WRITE_WITH_REDUCE &&
+            OP_CODE != aclshmemi_udma_opcode_t::UDMA_OP_READ_WITH_REDUCE,
+        "SIMT UDMA does not support UDMA_OP_WRITE_WITH_REDUCE or UDMA_OP_READ_WITH_REDUCE");
     constexpr uint32_t flag = aclshmemi_simt_udma_build_flag<CONFIG>();
     constexpr uint32_t opcode = static_cast<uint32_t>(OP_CODE);
     uint32_t dw0 = (next_head & 0xFFFFU) | (flag << 16U) | (static_cast<uint32_t>(mem_info->token_value_valid) << 28U) |

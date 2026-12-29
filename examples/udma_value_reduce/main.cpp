@@ -23,7 +23,7 @@
 #include "acl/acl.h"
 #include "shmem.h"
 #include "utils.h"
-#include "udma_put_value_reduce_kernel.h"
+#include "udma_value_reduce_kernel.h"
 #if defined(ENABLE_ASCENDC_DUMP)
 #include "debug.h"
 #endif
@@ -36,54 +36,6 @@ constexpr uint64_t DEBUG_DUMP_SIZE = 200 * 1024 * 1024;
 
 aclshmemx_uniqueid_t default_flag_uid;
 
-// Notify all ranks and exit without collective cleanup; some bootstrap implementations return.
-[[noreturn]] static void abort_after_shmem_init()
-{
-    std::fflush(nullptr);
-    aclshmem_global_exit(EXIT_FAILURE);
-    std::_Exit(EXIT_FAILURE);
-}
-
-static bool is_valid_ipport(const char* text)
-{
-    if (text == nullptr) {
-        return false;
-    }
-    const size_t length = std::strlen(text);
-    if (length == 0 || length >= ACLSHMEM_MAX_IP_PORT_LEN) {
-        return false;
-    }
-    constexpr const char kPrefix[] = "tcp://";
-    constexpr size_t kPrefixLength = sizeof(kPrefix) - 1;
-    if (std::strncmp(text, kPrefix, kPrefixLength) != 0) {
-        return false;
-    }
-    const char* host_begin = text + kPrefixLength;
-    const char* colon = std::strrchr(host_begin, ':');
-    if (colon == nullptr || colon == host_begin) {
-        return false;
-    }
-    for (const char* cursor = host_begin; cursor < colon; ++cursor) {
-        const unsigned char ch = static_cast<unsigned char>(*cursor);
-        if (!std::isalnum(ch) && ch != '-' && ch != '.') {
-            return false;
-        }
-    }
-    const char* port_text = colon + 1;
-    if (*port_text == '\0') {
-        return false;
-    }
-    for (const char* cursor = port_text; *cursor != '\0'; ++cursor) {
-        if (*cursor < '0' || *cursor > '9') {
-            return false;
-        }
-    }
-    errno = 0;
-    char* end = nullptr;
-    const long port = std::strtol(port_text, &end, 10);
-    return errno != ERANGE && end != nullptr && *end == '\0' && port >= 1025 && port <= 65535;
-}
-
 static int32_t src_value(int32_t pe, uint32_t elem) { return pe * 100 + static_cast<int32_t>(elem); }
 
 // Seed the destination one below, equal to, or one above the source so both operands win for
@@ -93,19 +45,36 @@ static int32_t reduce_seed_value(int32_t pe, uint32_t elem)
     return src_value(pe, elem) + static_cast<int32_t>(elem % 3) - 1;
 }
 
-static void prepare_input(std::vector<int32_t>& host_data, int n_pes)
+// The first get_reduce read of a PE is its next peer; seed relative to that peer so the
+// source-wins, equal, and destination-wins branches are covered when there are two PEs.
+static int32_t get_reduce_seed_value(int32_t pe, int n_pes, uint32_t elem)
 {
+    return reduce_seed_value((pe + 1) % n_pes, elem);
+}
+
+static void prepare_input(std::vector<int32_t>& host_data, int n_pes, int pe_id)
+{
+    constexpr int32_t SRC_GUARD = -123456789;
     const size_t slot_words = SLOT_BYTES / sizeof(int32_t);
     for (int32_t pe = 0; pe < n_pes; ++pe) {
-        int32_t* src = host_data.data() + static_cast<size_t>(pe) * REGIONS_PER_PE * slot_words;
-        int32_t* sum_dst = src + slot_words;
-        int32_t* max_dst = src + 2 * slot_words;
-        int32_t* min_dst = src + 3 * slot_words;
+        int32_t* base = host_data.data() + static_cast<size_t>(pe) * REGIONS_PER_PE * slot_words;
+        int32_t* src = base + SRC_SLOT * slot_words;
+        int32_t* put_sum_dst = base + PUT_SUM_SLOT * slot_words;
+        int32_t* put_max_dst = base + PUT_MAX_SLOT * slot_words;
+        int32_t* put_min_dst = base + PUT_MIN_SLOT * slot_words;
+        int32_t* get_sum_dst = base + GET_SUM_SLOT * slot_words;
+        int32_t* get_max_dst = base + GET_MAX_SLOT * slot_words;
+        int32_t* get_min_dst = base + GET_MIN_SLOT * slot_words;
         for (uint32_t i = 0; i < ELEMS_PER_SLOT; ++i) {
-            src[i] = src_value(pe, i);
-            sum_dst[i] = 1;
-            max_dst[i] = reduce_seed_value(pe, i);
-            min_dst[i] = reduce_seed_value(pe, i);
+            // Only this PE's own source slot is valid; other source slots hold a guard value
+            // so a wrong peer offset cannot pass verification.
+            src[i] = (pe == pe_id) ? src_value(pe, i) : SRC_GUARD - pe * 1000 - static_cast<int32_t>(i);
+            put_sum_dst[i] = 1;
+            put_max_dst[i] = reduce_seed_value(pe, i);
+            put_min_dst[i] = reduce_seed_value(pe, i);
+            get_sum_dst[i] = 1;
+            get_max_dst[i] = get_reduce_seed_value(pe, n_pes, i);
+            get_min_dst[i] = get_reduce_seed_value(pe, n_pes, i);
         }
     }
 }
@@ -117,10 +86,10 @@ static bool check_reduce_result(const std::vector<int32_t>& host_data, int n_pes
         if (pe == pe_id) {
             continue; // a PE does not send to itself, so its own slot keeps the host-initialized value
         }
-        const int32_t* src = host_data.data() + static_cast<size_t>(pe) * REGIONS_PER_PE * slot_words;
-        const int32_t* sum_dst = src + slot_words;
-        const int32_t* max_dst = src + 2 * slot_words;
-        const int32_t* min_dst = src + 3 * slot_words;
+        const int32_t* base = host_data.data() + static_cast<size_t>(pe) * REGIONS_PER_PE * slot_words;
+        const int32_t* put_sum_dst = base + PUT_SUM_SLOT * slot_words;
+        const int32_t* put_max_dst = base + PUT_MAX_SLOT * slot_words;
+        const int32_t* put_min_dst = base + PUT_MIN_SLOT * slot_words;
         // UDMA WRITE_WITH_REDUCE reduces element-wise: dst[i] OP src[i].
         for (uint32_t i = 0; i < ELEMS_PER_SLOT; ++i) {
             const int32_t golden = src_value(pe, i);
@@ -128,17 +97,17 @@ static bool check_reduce_result(const std::vector<int32_t>& host_data, int n_pes
             const int32_t expected_sum = 1 + golden;
             const int32_t expected_max = std::max(golden, seed);
             const int32_t expected_min = std::min(golden, seed);
-            if (sum_dst[i] != expected_sum || max_dst[i] != expected_max || min_dst[i] != expected_min) {
-                std::cout << "pe" << pe_id << ": reduce mismatch from pe" << pe << ", elem=" << i
-                          << ", sum=" << sum_dst[i] << "(expect " << expected_sum << ")"
-                          << ", max=" << max_dst[i] << "(expect " << expected_max << ")"
-                          << ", min=" << min_dst[i] << "(expect " << expected_min << ")" << std::endl;
+            if (put_sum_dst[i] != expected_sum || put_max_dst[i] != expected_max || put_min_dst[i] != expected_min) {
+                std::cout << "pe" << pe_id << ": put reduce mismatch from pe" << pe << ", elem=" << i
+                          << ", sum=" << put_sum_dst[i] << "(expect " << expected_sum << ")"
+                          << ", max=" << put_max_dst[i] << "(expect " << expected_max << ")"
+                          << ", min=" << put_min_dst[i] << "(expect " << expected_min << ")" << std::endl;
                 return false;
             }
         }
 
         uint64_t actual_value = 0;
-        std::memcpy(&actual_value, src + 4 * slot_words, sizeof(actual_value));
+        std::memcpy(&actual_value, base + VALUE_SLOT * slot_words, sizeof(actual_value));
         const uint64_t expected_value = VALUE_MAGIC | static_cast<uint64_t>(pe);
         if (actual_value != expected_value) {
             std::cout << "pe" << pe_id << ": inline value mismatch from pe" << pe << ": " << actual_value << "(expect "
@@ -146,10 +115,39 @@ static bool check_reduce_result(const std::vector<int32_t>& host_data, int n_pes
             return false;
         }
     }
+
+    // UDMA READ_WITH_REDUCE reads every peer's src and reduces it into the local get destination:
+    // dst[i] = dst[i] OP src[i].
+    const int32_t* my_base = host_data.data() + static_cast<size_t>(pe_id) * REGIONS_PER_PE * slot_words;
+    const int32_t* get_sum_dst = my_base + GET_SUM_SLOT * slot_words;
+    const int32_t* get_max_dst = my_base + GET_MAX_SLOT * slot_words;
+    const int32_t* get_min_dst = my_base + GET_MIN_SLOT * slot_words;
+    for (uint32_t i = 0; i < ELEMS_PER_SLOT; ++i) {
+        int64_t expected_sum = 1;
+        int32_t expected_max = get_reduce_seed_value(pe_id, n_pes, i);
+        int32_t expected_min = expected_max;
+        for (int32_t peer = 0; peer < n_pes; ++peer) {
+            if (peer == pe_id) {
+                continue;
+            }
+            const int32_t value = src_value(peer, i);
+            expected_sum += value;
+            expected_max = std::max(expected_max, value);
+            expected_min = std::min(expected_min, value);
+        }
+        if (get_sum_dst[i] != static_cast<int32_t>(expected_sum) || get_max_dst[i] != expected_max ||
+            get_min_dst[i] != expected_min) {
+            std::cout << "pe" << pe_id << ": get reduce mismatch from peers, elem=" << i << ", sum=" << get_sum_dst[i]
+                      << "(expect " << static_cast<int32_t>(expected_sum) << ")"
+                      << ", max=" << get_max_dst[i] << "(expect " << expected_max << ")"
+                      << ", min=" << get_min_dst[i] << "(expect " << expected_min << ")" << std::endl;
+            return false;
+        }
+    }
     return true;
 }
 
-int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem_size)
+int test_aclshmem_udma_value_reduce(int pe_id, int n_pes, uint64_t local_mem_size)
 {
     const int32_t device_id = pe_id - f_pe + f_npu;
     int status = 0;
@@ -225,7 +223,7 @@ int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem
         }
 
         std::vector<int32_t> host_data(total_words, 0);
-        prepare_input(host_data, n_pes);
+        prepare_input(host_data, n_pes, pe_id);
         status = aclrtMemcpy(ptr, total_bytes, host_data.data(), total_bytes, ACL_MEMCPY_HOST_TO_DEVICE);
         if (status != ACL_SUCCESS) {
             std::cout << "pe" << pe_id << ": H2D copy of initialization data failed, ret=" << status << std::endl;
@@ -233,7 +231,7 @@ int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem
         }
 
         // Wait for every PE to finish the H2D initialization before any PE starts
-        // writing to peers, otherwise a late H2D copy can overwrite received data.
+        // writing to or reading from peers, otherwise a late H2D copy can overwrite received data.
         status = aclshmem_barrier(ACLSHMEM_TEAM_WORLD);
         if (status != 0) {
             std::cout << "pe" << pe_id << ": failed to synchronize H2D initialization, ret=" << status << std::endl;
@@ -248,7 +246,7 @@ int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem
         }
 #endif
 
-        launch_udma_put_value_reduce(1, stream, ptr, dump);
+        launch_udma_value_reduce(1, stream, ptr, dump);
         status = aclrtSynchronizeStream(stream);
         if (status != ACL_SUCCESS) {
             std::cout << "pe" << pe_id << ": kernel execution failed, ret=" << status << std::endl;
@@ -258,12 +256,12 @@ int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem
         // Wait for every PE's kernel to finish before reading back the symmetric buffer.
         status = aclshmem_barrier(ACLSHMEM_TEAM_WORLD);
         if (status != 0) {
-            std::cout << "pe" << pe_id << ": failed to synchronize peer writes, ret=" << status << std::endl;
+            std::cout << "pe" << pe_id << ": failed to synchronize peer transfers, ret=" << status << std::endl;
             abort_after_shmem_init();
         }
 
 #if defined(ENABLE_ASCENDC_DUMP)
-        Adx::AdumpPrintWorkSpace(dump, DEBUG_DUMP_SIZE, stream, "udma_put_value_reduce");
+        Adx::AdumpPrintWorkSpace(dump, DEBUG_DUMP_SIZE, stream, "udma_value_reduce");
 #endif
 
         status = aclrtMemcpy(host_data.data(), total_bytes, ptr, total_bytes, ACL_MEMCPY_DEVICE_TO_HOST);
@@ -331,21 +329,6 @@ int test_aclshmem_udma_put_value_reduce(int pe_id, int n_pes, uint64_t local_mem
     return status;
 }
 
-static bool parse_int_arg(const char* text, int& value)
-{
-    if (text == nullptr || text[0] == '\0') {
-        return false;
-    }
-    errno = 0;
-    char* end = nullptr;
-    long parsed = std::strtol(text, &end, 10);
-    if (errno == ERANGE || end == text || *end != '\0' || parsed < INT_MIN || parsed > INT_MAX) {
-        return false;
-    }
-    value = static_cast<int>(parsed);
-    return true;
-}
-
 int main(int argc, char* argv[])
 {
     if (argc != 7) {
@@ -382,7 +365,7 @@ int main(int argc, char* argv[])
         return 1;
     }
     uint64_t local_mem_size = 1024UL * 1024UL * 1024;
-    status = test_aclshmem_udma_put_value_reduce(pe_id, n_pes, local_mem_size);
+    status = test_aclshmem_udma_value_reduce(pe_id, n_pes, local_mem_size);
     if (status != 0) {
         std::cout << "[FAILED] demo run failed in pe " << pe_id << ", status=" << status << std::endl;
     } else {

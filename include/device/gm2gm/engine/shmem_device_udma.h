@@ -426,7 +426,8 @@ ACLSHMEM_DEVICE void aclshmemx_udma_put_value_nbi(__gm__ T* dst, T value, int pe
  *                            time.
  * @tparam CONFIG             WQE control configuration. Requires CONFIG.cqe != 0.
  * @param dst               [in] Symmetric destination address on the target PE specified by pe.
- * @param src               [in] Local source address.
+ * @param src               [in] Local source address; it is read by the local UDMA engine and need not be in
+ *                          symmetric memory.
  * @param elem_size         [in] Number of T elements to reduce. One request must not exceed 256 MB.
  * @param pe                [in] Valid remote PE that owns dst. Must satisfy 0 <= pe < aclshmem_n_pes() and
  *                          pe != aclshmem_my_pe(), and the UDMA connection to pe must already be established
@@ -441,6 +442,45 @@ template <
     typename T, aclshmemx_reduce_op_t REDUCE_OP,
     const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
 ACLSHMEM_DEVICE void aclshmemx_udma_put_reduce_nbi(__gm__ T* dst, __gm__ T* src, uint32_t elem_size, int pe);
+/** @} */
+
+/**
+ * @name aclshmemx_udma_get_reduce_nbi
+ * @brief Asynchronously read remote data from a symmetric address on the specified PE while reducing it into the
+ *        local destination with UDMA.
+ *
+ * @warning When using UDMA as the underlying transport, concurrent RMA/AMO operations to the same PE are not
+ *          supported.
+ *
+ * @details The local UDMA engine combines each remote source element with the existing local destination element
+ *          using @p REDUCE_OP: dst[i] = dst[i] OP src[i]. @p dst must contain valid initial values before the call;
+ *          otherwise the reduction result is undefined. A normal return only means the WQE was submitted; it does
+ *          not mean the reduction is complete. Call @ref aclshmemx_udma_quiet before reading @p dst.
+ *
+ * @tparam T                  Element type of the reduction. Supported types are int8_t, int16_t, int32_t, uint32_t,
+ *                            half, float and bfloat16_t.
+ * @tparam REDUCE_OP          Element-wise reduction operation applied on the local destination: ACLSHMEMX_REDUCE_ADD,
+ *                            ACLSHMEMX_REDUCE_MAX or ACLSHMEMX_REDUCE_MIN. The public aclshmemx_reduce_op_t type is
+ *                            shared with the other data-plane engines; unsupported operations are rejected at compile
+ *                            time.
+ * @tparam CONFIG             WQE control configuration. Requires CONFIG.cqe != 0.
+ * @param dst               [in] Local destination address on the calling PE, which is also the accumulation side of
+ *                          the reduction.
+ * @param src               [in] Symmetric source address on the target PE specified by pe.
+ * @param elem_size         [in] Number of T elements to reduce. One request must not exceed 256 MB.
+ * @param pe                [in] Valid remote PE that owns src. Must satisfy 0 <= pe < aclshmem_n_pes() and
+ *                          pe != aclshmem_my_pe(), and the UDMA connection to pe must already be established
+ *                          during SHMEM initialization.
+ * @note Device-side interface. Call it from an AICore kernel after SHMEM initialization.
+ * @note The void return cannot report a rejected target. In a debug build a self target aborts the kernel;
+ *       release builds rely on the caller to satisfy the preconditions above.
+ *
+ * @{
+ */
+template <
+    typename T, aclshmemx_reduce_op_t REDUCE_OP,
+    const aclshmemx_udma_op_config_t& CONFIG = ACLSHMEMX_UDMA_OP_CONFIG_DEFAULT>
+ACLSHMEM_DEVICE void aclshmemx_udma_get_reduce_nbi(__gm__ T* dst, __gm__ T* src, uint32_t elem_size, int pe);
 /** @} */
 
 /**

@@ -20,6 +20,10 @@
 #include <cmath>
 #include <string>
 #include <iomanip>
+#include <cctype>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <sys/file.h>
@@ -61,6 +65,69 @@ using CsvDataTable = std::vector<std::vector<std::string>>;
             std::cerr << __FILE__ << ":" << __LINE__ << " rtError:" << error << std::endl; \
         }                                                                                  \
     } while (0)
+
+// Notify all ranks and exit without collective cleanup; some bootstrap implementations return.
+[[noreturn]] inline void abort_after_shmem_init()
+{
+    std::fflush(nullptr);
+    aclshmem_global_exit(EXIT_FAILURE);
+    std::_Exit(EXIT_FAILURE);
+}
+
+inline bool is_valid_ipport(const char* text)
+{
+    if (text == nullptr) {
+        return false;
+    }
+    const size_t length = std::strlen(text);
+    if (length == 0 || length >= ACLSHMEM_MAX_IP_PORT_LEN) {
+        return false;
+    }
+    constexpr const char kPrefix[] = "tcp://";
+    constexpr size_t kPrefixLength = sizeof(kPrefix) - 1;
+    if (std::strncmp(text, kPrefix, kPrefixLength) != 0) {
+        return false;
+    }
+    const char* host_begin = text + kPrefixLength;
+    const char* colon = std::strrchr(host_begin, ':');
+    if (colon == nullptr || colon == host_begin) {
+        return false;
+    }
+    for (const char* cursor = host_begin; cursor < colon; ++cursor) {
+        const unsigned char ch = static_cast<unsigned char>(*cursor);
+        if (!std::isalnum(ch) && ch != '-' && ch != '.') {
+            return false;
+        }
+    }
+    const char* port_text = colon + 1;
+    if (*port_text == '\0') {
+        return false;
+    }
+    for (const char* cursor = port_text; *cursor != '\0'; ++cursor) {
+        if (*cursor < '0' || *cursor > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    char* end = nullptr;
+    const long port = std::strtol(port_text, &end, 10);
+    return errno != ERANGE && end != nullptr && *end == '\0' && port >= 1025 && port <= 65535;
+}
+
+inline bool parse_int_arg(const char* text, int& value)
+{
+    if (text == nullptr || text[0] == '\0') {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    long parsed = std::strtol(text, &end, 10);
+    if (errno == ERANGE || end == text || *end != '\0' || parsed < INT_MIN || parsed > INT_MAX) {
+        return false;
+    }
+    value = static_cast<int>(parsed);
+    return true;
+}
 
 inline bool ReadFile(const std::string& filePath, void* buffer, size_t bufferSize)
 {

@@ -32,11 +32,11 @@ MAX_EXPONENT="17"
 LOOP_COUNT="1000"
 # 默认 UB size (KiB)
 UB_SIZE="16"
-# 默认 metric: bw|lat (lat 支持 -t put/put_value/put_reduce；put_value/put_reduce 仅测接口下发时延)
+# 默认 metric: bw|lat (lat 支持 -t put/put_value/put_reduce/get_reduce；put_value/put_reduce/get_reduce 仅测接口下发时延)
 METRIC="bw"
 # 默认 batch：0 表示按 loop_count 全异步提交，仅末尾一次 quiet
 # 1：每次普通 NBI 提交后调用 quiet；
-# >1：按 N 次操作分组，普通 put/get 每组执行 N-1 次 defer 和 1 次 submit，随后调用 quiet；put_signal/put_value/put_reduce 在 bw 下按普通 NBI 分组 quiet；put_value/put_reduce 的 lat 模式忽略 batch。
+# >1：按 N 次操作分组，普通 put/get 每组执行 N-1 次 defer 和 1 次 submit，随后调用 quiet；put_signal/put_value/put_reduce/get_reduce 在 bw 下按普通 NBI 分组 quiet；put_value/put_reduce/get_reduce 的 lat 模式忽略 batch。
 BATCH="0"
 # 默认RANK配置
 PE_SIZE="2"
@@ -124,7 +124,7 @@ while [[ $# -gt 0 ]]; do
         *)
             echo "Error: Unknown option $1."
             echo "使用方法: $0 [选项]"
-            echo "  -t|--test-type <type>           put|bi_put|get|bi_get|put_signal|put_value|put_reduce|all"
+            echo "  -t|--test-type <type>           put|bi_put|get|bi_get|put_signal|put_value|put_reduce|get_reduce|all"
             echo "  -d|--datatype <type>            float|int8|int16|int32|int64|uint8|uint16|uint32|uint64|char|all"
             echo "  -b|--block-size <size>          UDMA block 数，同时作为 QP 数（一个 block 对应一个 QP）"
             echo "  --block-range <min> <max>       UDMA 忽略范围，不做扫描；使用 -b|--block-size 指定 QP 数"
@@ -132,8 +132,8 @@ while [[ $# -gt 0 ]]; do
             echo "  --exponent-range <min> <max>    单个 QP 的数据量幂数范围"
             echo "  --loop-count <count>            循环次数 (默认 1000)"
             echo "  --ub-size <size>                UB size(KiB)，用于低阶 UDMA 入参和 CSV；lat 聚合窗口场景自动上调"
-            echo "  --metric <bw|lat>               性能口径 (lat 支持 -t put/put_value/put_reduce 和单 QP；-t put 遍历 plain/QP/defer/submit，put_value/put_reduce 仅测 plain 槽位)"
-            echo "  --batch <N>                     BW：0=普通 NBI 全异步，1=每次后 quiet，>1=每批 defer...submit（put_value/put_reduce 按普通 NBI 分组）后 quiet；lat（仅 -t put）：聚合窗口大小 (默认 100)"
+            echo "  --metric <bw|lat>               性能口径 (lat 支持 -t put/put_value/put_reduce/get_reduce 和单 QP；-t put 遍历 plain/QP/defer/submit，put_value/put_reduce/get_reduce 仅测 plain 槽位)"
+            echo "  --batch <N>                     BW：0=普通 NBI 全异步，1=每次后 quiet，>1=每批 defer...submit（put_value/put_reduce/get_reduce 按普通 NBI 分组）后 quiet；lat（仅 -t put）：聚合窗口大小 (默认 100)"
             echo "  -shared_jetty <0|1>             是否启用 shared jetty（0 关闭默认，1 开启；所有 PE 必须一致）"
             echo "  -pes <size>                     PE 数量"
             echo "  -ipport <ip:port>               通信地址"
@@ -146,9 +146,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-VALID_TEST_TYPES="put bi_put get bi_get put_signal put_value put_reduce all"
+VALID_TEST_TYPES="put bi_put get bi_get put_signal put_value put_reduce get_reduce all"
 if [[ ! " $VALID_TEST_TYPES " =~ " $TEST_TYPE " ]]; then
-    echo "错误: 测试类型必须是 'put' / 'bi_put' / 'get' / 'bi_get' / 'put_signal' / 'put_value' / 'put_reduce' 或 'all'"
+    echo "错误: 测试类型必须是 'put' / 'bi_put' / 'get' / 'bi_get' / 'put_signal' / 'put_value' / 'put_reduce' / 'get_reduce' 或 'all'"
     exit 1
 fi
 
@@ -169,10 +169,18 @@ if [[ ! " $VALID_DATATYPES " =~ " $DATA_TYPE " ]]; then
 fi
 
 REDUCE_DATATYPES="float int8 int16 int32 uint32"
+is_reduce_test_type() {
+    local test_type="$1"
+    [[ "$test_type" == "put_reduce" || "$test_type" == "get_reduce" ]]
+}
+is_non_aggregate_test_type() {
+    local test_type="$1"
+    [[ "$test_type" == "put_value" ]] || is_reduce_test_type "$test_type"
+}
 is_supported_dtype_for_type() {
     local test_type="$1"
     local data_type="$2"
-    if [[ "$test_type" == "put_reduce" ]]; then
+    if is_reduce_test_type "$test_type"; then
         [[ " $REDUCE_DATATYPES " =~ " $data_type " ]]
         return
     fi
@@ -181,9 +189,9 @@ is_supported_dtype_for_type() {
     fi
     return 0
 }
-if [[ "$TEST_TYPE" == "put_reduce" && "$DATA_TYPE" != "all" ]] &&
-    ! is_supported_dtype_for_type "put_reduce" "$DATA_TYPE"; then
-    echo "错误: put_reduce 仅支持数据类型: float / int8 / int16 / int32 / uint32 (got '$DATA_TYPE')"
+if [[ "$DATA_TYPE" != "all" ]] && is_reduce_test_type "$TEST_TYPE" &&
+    ! is_supported_dtype_for_type "$TEST_TYPE" "$DATA_TYPE"; then
+    echo "错误: $TEST_TYPE 仅支持数据类型: float / int8 / int16 / int32 / uint32 (got '$DATA_TYPE')"
     exit 1
 fi
 if [[ "$TEST_TYPE" == "put_value" && "$DATA_TYPE" == "char" ]]; then
@@ -196,8 +204,8 @@ if [[ ! " $VALID_METRICS " =~ " $METRIC " ]]; then
     echo "错误: --metric 必须是 'bw' 或 'lat'"
     exit 1
 fi
-if [[ "$METRIC" == "lat" && "$TEST_TYPE" != "put" && "$TEST_TYPE" != "put_value" && "$TEST_TYPE" != "put_reduce" ]]; then
-    echo "错误: --metric lat 仅支持 -t put / put_value / put_reduce (got -t $TEST_TYPE)"
+if [[ "$METRIC" == "lat" && "$TEST_TYPE" != "put" ]] && ! is_non_aggregate_test_type "$TEST_TYPE"; then
+    echo "错误: --metric lat 仅支持 -t put / put_value / put_reduce / get_reduce (got -t $TEST_TYPE)"
     exit 1
 fi
 
@@ -245,9 +253,9 @@ if ! [[ "$BLOCK_SIZE_INPUT" =~ ^[0-9]+$ ]] || [ "$BLOCK_SIZE_INPUT" -lt 1 ] || [
     echo "错误: --block-size 必须是 [1,56] 内的整数"
     exit 1
 fi
-if [[ "$BLOCK_SIZE_INPUT" -gt 1 && ( "$TEST_TYPE" == "put_signal" || "$TEST_TYPE" == "put_value" ||
-    "$TEST_TYPE" == "put_reduce" || "$TEST_TYPE" == "all" ) ]]; then
-    echo "错误: 多 QP 仅支持 put/bi_put/get/bi_get；put_signal/put_value/put_reduce 保持单 QP"
+if [[ "$BLOCK_SIZE_INPUT" -gt 1 ]] &&
+    { [[ "$TEST_TYPE" == "put_signal" || "$TEST_TYPE" == "all" ]] || is_non_aggregate_test_type "$TEST_TYPE"; }; then
+    echo "错误: 多 QP 仅支持 put/bi_put/get/bi_get；put_signal/put_value/put_reduce/get_reduce 保持单 QP"
     exit 1
 fi
 if [[ "$METRIC" == "lat" && "$BLOCK_SIZE_INPUT" -gt 1 ]]; then
@@ -269,7 +277,7 @@ echo "FIRST_NPU: $FIRST_NPU, FIRST_PE: $FIRST_PE"
 
 export SHMEM_CYCLE_PROF_PE=${SHMEM_CYCLE_PROF_PE:-0}
 
-ALL_TEST_TYPES=("put" "bi_put" "get" "bi_get" "put_signal" "put_value" "put_reduce")
+ALL_TEST_TYPES=("put" "bi_put" "get" "bi_get" "put_signal" "put_value" "put_reduce" "get_reduce")
 ALL_DATATYPES=("float" "int8" "int16" "int32" "int64" "uint8" "uint16" "uint32" "uint64" "char")
 
 run_test() {

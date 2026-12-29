@@ -8,4 +8,4 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-aclshmem_add_collective_example(udma_put_value_reduce)
+aclshmem_add_collective_example(udma_value_reduce)

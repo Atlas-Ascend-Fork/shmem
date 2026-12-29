@@ -539,22 +539,101 @@ __aicore__ inline void udma_perf_test_put_value_impl(
     }
 }
 
-template <typename T>
-__aicore__ inline constexpr bool udma_perf_is_reduce_dtype()
+template <typename T, bool IS_PUT_REDUCE>
+__aicore__ inline void udma_perf_reduce_max(__gm__ T* dst, __gm__ T* src, uint32_t elem_count, int peer_pe)
 {
-    return AscendC::IsSameType<T, int8_t>::value || AscendC::IsSameType<T, int16_t>::value ||
-           AscendC::IsSameType<T, int32_t>::value || AscendC::IsSameType<T, uint32_t>::value ||
-           AscendC::IsSameType<T, float>::value;
+    if constexpr (IS_PUT_REDUCE) {
+        aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst, src, elem_count, peer_pe);
+    } else {
+        aclshmemx_udma_get_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst, src, elem_count, peer_pe);
+    }
 }
 
-// put_reduce uses REDUCE_MAX with source 1 and destination 0 so repeated iterations are idempotent
-// and verification can require the target PE to be 1 while all other PEs remain 0.
-template <typename T>
-__aicore__ inline void udma_perf_test_put_reduce_impl(
+// Both reduce modes use REDUCE_MAX with source 1 and destination 0 so repeated iterations are
+// idempotent. put_reduce updates the target PE's destination, while get_reduce updates the
+// profiling PE's local destination; warmup reads/reduces the peer's zero destination buffer.
+template <typename T, bool IS_PUT_REDUCE>
+__aicore__ inline void udma_perf_test_reduce_impl(
     GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, int64_t prof_pe_val, int loop_count, int metric,
     int batch, GM_ADDR timing_out_gva)
 {
-    if constexpr (!udma_perf_is_reduce_dtype<T>()) {
+    int64_t pe = aclshmem_my_pe();
+    int peer_pe = (pe + 1) % aclshmem_n_pes();
+
+    // Synchronize after host-side source/destination initialization, before the profiling PE reduces.
+    aclshmemx_sync_vec_all();
+    if (pe != prof_pe_val) {
+        // Match the sender's completion barrier before this PE exits.
+        aclshmemx_sync_vec_all();
+        return;
+    }
+
+    __gm__ T* dst_gm = reinterpret_cast<__gm__ T*>(dst_gva);
+    __gm__ T* src_gm = reinterpret_cast<__gm__ T*>(src_gva);
+    const uint32_t elem_count = static_cast<uint32_t>(elements);
+    const int warmup = perftest::PERFTEST_WARMUP_ITERS;
+    const int loop_test = loop_count;
+    AscendC::PipeBarrier<PIPE_ALL>();
+    // Warm up with both operands pointing at dst: put_reduce writes local 0 into the peer's
+    // dst, while get_reduce reads the peer's zero dst and reduces it into local dst; either
+    // way the measured destination starts at zero and the measured loop switches the source
+    // operand to src.
+    for (int i = 0; i < warmup; ++i) {
+        udma_perf_reduce_max<T, IS_PUT_REDUCE>(dst_gm, dst_gm, elem_count, peer_pe);
+    }
+    aclshmemx_udma_quiet(peer_pe);
+    if (metric == static_cast<int>(perftest::PERF_METRIC_LAT)) {
+        AscendC::PipeBarrier<PIPE_ALL>();
+        SHMEMI_PROF_START(frame_id);
+        const int64_t start = AscendC::GetSystemCycle();
+        for (int op = 0; op < loop_test; ++op) {
+            udma_perf_reduce_max<T, IS_PUT_REDUCE>(dst_gm, src_gm, elem_count, peer_pe);
+        }
+        AscendC::PipeBarrier<PIPE_ALL>();
+        const int64_t total_cycles = AscendC::GetSystemCycle() - start;
+        SHMEMI_PROF_END(frame_id);
+        aclshmemx_udma_quiet(peer_pe);
+        __gm__ int64_t* timing_out = reinterpret_cast<__gm__ int64_t*>(timing_out_gva);
+        if (timing_out != nullptr) {
+            for (int iface = 0; iface < UDMA_PERF_IFACE_COUNT; ++iface) {
+                timing_out[iface] = -1;
+            }
+            timing_out[UDMA_PERF_IFACE_PLAIN] = loop_test > 0 ? total_cycles / loop_test : 0;
+            dcci_cachelines(reinterpret_cast<__gm__ uint8_t*>(timing_out), sizeof(int64_t) * UDMA_PERF_IFACE_COUNT);
+        }
+    } else {
+        const int quiet_batch = (batch > 0 && batch <= loop_test) ? batch : (loop_test > 0 ? loop_test : 1);
+        SHMEMI_PROF_START(frame_id);
+        const int full_groups = loop_test / quiet_batch;
+        const int remainder = loop_test - full_groups * quiet_batch;
+        for (int g = 0; g < full_groups; ++g) {
+            for (int op = 0; op < quiet_batch; ++op) {
+                udma_perf_reduce_max<T, IS_PUT_REDUCE>(dst_gm, src_gm, elem_count, peer_pe);
+            }
+            aclshmemx_udma_quiet(peer_pe);
+        }
+        for (int op = 0; op < remainder; ++op) {
+            udma_perf_reduce_max<T, IS_PUT_REDUCE>(dst_gm, src_gm, elem_count, peer_pe);
+        }
+        if (remainder > 0) {
+            aclshmemx_udma_quiet(peer_pe);
+        }
+        SHMEMI_PROF_END(frame_id);
+    }
+    aclshmemx_sync_vec_all();
+}
+
+// Gate the reduce test body on the library's supported reduce data types so unsupported perftest
+// types never instantiate aclshmemx_udma_put_reduce_nbi/get_reduce_nbi (and their static_asserts).
+template <typename T, bool IS_PUT_REDUCE>
+__aicore__ inline void udma_perf_test_reduce_entry(
+    GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, int64_t prof_pe_val, int loop_count, int metric,
+    int batch, GM_ADDR timing_out_gva)
+{
+    if constexpr (aclshmemi_udma_reduce_data_type<T>() != ACLSHMEM_UDMA_INVALID_REDUCE_DATA_TYPE) {
+        udma_perf_test_reduce_impl<T, IS_PUT_REDUCE>(
+            dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_out_gva);
+    } else {
         (void)dst_gva;
         (void)src_gva;
         (void)elements;
@@ -564,70 +643,25 @@ __aicore__ inline void udma_perf_test_put_reduce_impl(
         (void)metric;
         (void)batch;
         (void)timing_out_gva;
-        return;
-    } else {
-        int64_t pe = aclshmem_my_pe();
-        int peer_pe = (pe + 1) % aclshmem_n_pes();
-
-        // Synchronize after host-side source/destination initialization, before the profiling PE reduces.
-        aclshmemx_sync_vec_all();
-        if (pe != prof_pe_val) {
-            // Match the sender's completion barrier before this PE exits.
-            aclshmemx_sync_vec_all();
-            return;
-        }
-
-        __gm__ T* dst_gm = reinterpret_cast<__gm__ T*>(dst_gva);
-        __gm__ T* src_gm = reinterpret_cast<__gm__ T*>(src_gva);
-        const uint32_t elem_count = static_cast<uint32_t>(elements);
-        const int warmup = perftest::PERFTEST_WARMUP_ITERS;
-        const int loop_test = loop_count;
-        AscendC::PipeBarrier<PIPE_ALL>();
-        // Warm up with local zero destination as source so remote destination remains zero.
-        for (int i = 0; i < warmup; ++i) {
-            aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst_gm, dst_gm, elem_count, peer_pe);
-        }
-        aclshmemx_udma_quiet(peer_pe);
-        if (metric == static_cast<int>(perftest::PERF_METRIC_LAT)) {
-            AscendC::PipeBarrier<PIPE_ALL>();
-            SHMEMI_PROF_START(frame_id);
-            const int64_t start = AscendC::GetSystemCycle();
-            for (int op = 0; op < loop_test; ++op) {
-                aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst_gm, src_gm, elem_count, peer_pe);
-            }
-            AscendC::PipeBarrier<PIPE_ALL>();
-            const int64_t total_cycles = AscendC::GetSystemCycle() - start;
-            SHMEMI_PROF_END(frame_id);
-            aclshmemx_udma_quiet(peer_pe);
-            __gm__ int64_t* timing_out = reinterpret_cast<__gm__ int64_t*>(timing_out_gva);
-            if (timing_out != nullptr) {
-                for (int iface = 0; iface < UDMA_PERF_IFACE_COUNT; ++iface) {
-                    timing_out[iface] = -1;
-                }
-                timing_out[UDMA_PERF_IFACE_PLAIN] = loop_test > 0 ? total_cycles / loop_test : 0;
-                dcci_cachelines(reinterpret_cast<__gm__ uint8_t*>(timing_out), sizeof(int64_t) * UDMA_PERF_IFACE_COUNT);
-            }
-        } else {
-            const int quiet_batch = (batch > 0 && batch <= loop_test) ? batch : (loop_test > 0 ? loop_test : 1);
-            SHMEMI_PROF_START(frame_id);
-            const int full_groups = loop_test / quiet_batch;
-            const int remainder = loop_test - full_groups * quiet_batch;
-            for (int g = 0; g < full_groups; ++g) {
-                for (int op = 0; op < quiet_batch; ++op) {
-                    aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst_gm, src_gm, elem_count, peer_pe);
-                }
-                aclshmemx_udma_quiet(peer_pe);
-            }
-            for (int op = 0; op < remainder; ++op) {
-                aclshmemx_udma_put_reduce_nbi<T, ACLSHMEMX_REDUCE_MAX>(dst_gm, src_gm, elem_count, peer_pe);
-            }
-            if (remainder > 0) {
-                aclshmemx_udma_quiet(peer_pe);
-            }
-            SHMEMI_PROF_END(frame_id);
-        }
-        aclshmemx_sync_vec_all();
     }
+}
+
+template <typename T>
+__aicore__ inline void udma_perf_test_put_reduce_impl(
+    GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, int64_t prof_pe_val, int loop_count, int metric,
+    int batch, GM_ADDR timing_out_gva)
+{
+    udma_perf_test_reduce_entry<T, true>(
+        dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_out_gva);
+}
+
+template <typename T>
+__aicore__ inline void udma_perf_test_get_reduce_impl(
+    GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, int64_t prof_pe_val, int loop_count, int metric,
+    int batch, GM_ADDR timing_out_gva)
+{
+    udma_perf_test_reduce_entry<T, false>(
+        dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_out_gva);
 }
 
 #define DEFINE_UDMA_PERF_KERNEL_FOR_TYPE(type_name, cpp_type)                                                          \
@@ -679,6 +713,13 @@ __aicore__ inline void udma_perf_test_put_reduce_impl(
     {                                                                                                                  \
         udma_perf_test_put_reduce_impl<cpp_type>(                                                                      \
             dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_gva);                 \
+    }                                                                                                                  \
+    extern "C" __global__ __vector__ void udma_perf_test_##type_name##_get_reduce(                                     \
+        GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, int64_t prof_pe_val, int loop_count,         \
+        int metric, int batch, GM_ADDR timing_gva)                                                                     \
+    {                                                                                                                  \
+        udma_perf_test_get_reduce_impl<cpp_type>(                                                                      \
+            dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_gva);                 \
     }
 
 DEFINE_UDMA_PERF_KERNEL_FOR_TYPE(float, float)
@@ -712,6 +753,10 @@ DEFINE_UDMA_PERF_KERNEL_FOR_TYPE(char, char)
 
 #define DISPATCH_UDMA_PERF_PUT_REDUCE(type_name, cpp_type)                   \
     udma_perf_test_##type_name##_put_reduce<<<block_dim, nullptr, stream>>>( \
+        dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_gva)
+
+#define DISPATCH_UDMA_PERF_GET_REDUCE(type_name, cpp_type)                   \
+    udma_perf_test_##type_name##_get_reduce<<<block_dim, nullptr, stream>>>( \
         dst_gva, src_gva, elements, frame_id, prof_pe_val, loop_count, metric, batch, timing_gva)
 
 #define DISPATCH_UDMA_PERF_FOR_ALL_TYPES(MACRO) \
@@ -776,6 +821,9 @@ extern "C" void launch_udma_perf_kernel(
             break;
         case perftest::TEST_MODE_UDMA_PUT_REDUCE:
             DISPATCH_UDMA_PERF_FOR_ALL_TYPES(DISPATCH_UDMA_PERF_PUT_REDUCE);
+            break;
+        case perftest::TEST_MODE_UDMA_GET_REDUCE:
+            DISPATCH_UDMA_PERF_FOR_ALL_TYPES(DISPATCH_UDMA_PERF_GET_REDUCE);
             break;
         default:
             break;

@@ -186,7 +186,7 @@ foreach(EXAMPLE
     udma_demo
     udma_qp_demo
     udma_atomic_add
-    udma_put_value_reduce
+    udma_value_reduce
     udma_multi_sge
     tp_allreduce_udma
 )

@@ -1839,8 +1839,8 @@ void test_udma_highlevel_put_signal_split(
 }
 
 // Layout per rank: [src][sum dst][max dst][min dst] slots, followed by one put-value slot per rank.
-// The sample (examples/udma_put_value_reduce) uses a compact 5-region-per-PE layout for the same
-// feature; keep both layouts in sync when the slot semantics change.
+// The sample (examples/udma_value_reduce) uses a compact per-PE layout covering put_value,
+// put_reduce, and get_reduce; keep both layouts in sync when the slot semantics change.
 constexpr uint32_t UDMA_REDUCE_REGIONS_PER_RANK = 4;
 constexpr uint32_t UDMA_REDUCE_ELEMS = MESSAGE_SIZE / sizeof(int32_t);
 constexpr uint64_t UDMA_PUT_VALUE_MAGIC = 0x5A5A000000000000ULL;
@@ -1941,4 +1941,140 @@ extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAPutValue
 void test_udma_put_value_type_coverage(uint32_t block_dim, void* stream, uint8_t* gva)
 {
     UDMAPutValueTypeCoverageTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAGetReduceTest(GM_ADDR gva)
+{
+    const int64_t rank = aclshmem_my_pe();
+    const int64_t rank_size = aclshmem_n_pes();
+    const uint32_t n_ranks = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank);
+
+    for (int64_t peer = 0; peer < rank_size; peer++) {
+        if (peer == rank) {
+            continue;
+        }
+        const uint32_t peer_pe = static_cast<uint32_t>(peer);
+        const int32_t target = static_cast<int32_t>(peer);
+        // The remote source address uses the peer's own region offset, so on the target PE it
+        // resolves to that PE's src slot; the destination is the local slot for this peer.
+        __gm__ int32_t* src = reinterpret_cast<__gm__ int32_t*>(gva + udma_get_reduce_src_offset(peer_pe, n_ranks));
+        __gm__ int32_t* sum_dst = reinterpret_cast<__gm__ int32_t*>(
+            gva + udma_get_reduce_dst_offset(my_pe, peer_pe, UDMA_GET_REDUCE_OP_ADD, n_ranks));
+        __gm__ int32_t* max_dst = reinterpret_cast<__gm__ int32_t*>(
+            gva + udma_get_reduce_dst_offset(my_pe, peer_pe, UDMA_GET_REDUCE_OP_MAX, n_ranks));
+        __gm__ int32_t* min_dst = reinterpret_cast<__gm__ int32_t*>(
+            gva + udma_get_reduce_dst_offset(my_pe, peer_pe, UDMA_GET_REDUCE_OP_MIN, n_ranks));
+
+        aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_ADD>(sum_dst, src, UDMA_GET_REDUCE_ELEMS, target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_MAX>(max_dst, src, UDMA_GET_REDUCE_ELEMS, target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_MIN>(min_dst, src, UDMA_GET_REDUCE_ELEMS, target);
+        aclshmemx_udma_quiet(target);
+    }
+}
+
+void test_udma_get_reduce(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMAGetReduceTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+// Type-encoding coverage: int32 is covered above; each remaining reduce dtype gets a 64-byte
+// src slot per PE and one 64-byte destination slot per peer and dtype.
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAGetReduceTypeCoverageTest(GM_ADDR gva)
+{
+    const int64_t rank = aclshmem_my_pe();
+    const int64_t rank_size = aclshmem_n_pes();
+    const uint32_t n_ranks = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank);
+    constexpr uint32_t SLOT_BYTES = UDMA_GET_REDUCE_SLOT_BYTES;
+
+    for (int64_t peer = 0; peer < rank_size; peer++) {
+        if (peer == rank) {
+            continue;
+        }
+        const uint32_t peer_pe = static_cast<uint32_t>(peer);
+        const int32_t target = static_cast<int32_t>(peer);
+        __gm__ int8_t* int8_src =
+            reinterpret_cast<__gm__ int8_t*>(gva + udma_get_reduce_type_src_offset(peer_pe, 0, n_ranks));
+        __gm__ int8_t* int8_dst =
+            reinterpret_cast<__gm__ int8_t*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 0, n_ranks));
+        __gm__ int16_t* int16_src =
+            reinterpret_cast<__gm__ int16_t*>(gva + udma_get_reduce_type_src_offset(peer_pe, 1, n_ranks));
+        __gm__ int16_t* int16_dst =
+            reinterpret_cast<__gm__ int16_t*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 1, n_ranks));
+        __gm__ uint32_t* uint32_src =
+            reinterpret_cast<__gm__ uint32_t*>(gva + udma_get_reduce_type_src_offset(peer_pe, 2, n_ranks));
+        __gm__ uint32_t* uint32_dst =
+            reinterpret_cast<__gm__ uint32_t*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 2, n_ranks));
+        __gm__ half* half_src =
+            reinterpret_cast<__gm__ half*>(gva + udma_get_reduce_type_src_offset(peer_pe, 3, n_ranks));
+        __gm__ half* half_dst =
+            reinterpret_cast<__gm__ half*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 3, n_ranks));
+        __gm__ float* float_src =
+            reinterpret_cast<__gm__ float*>(gva + udma_get_reduce_type_src_offset(peer_pe, 4, n_ranks));
+        __gm__ float* float_dst =
+            reinterpret_cast<__gm__ float*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 4, n_ranks));
+        __gm__ bfloat16_t* bf16_src =
+            reinterpret_cast<__gm__ bfloat16_t*>(gva + udma_get_reduce_type_src_offset(peer_pe, 5, n_ranks));
+        __gm__ bfloat16_t* bf16_dst =
+            reinterpret_cast<__gm__ bfloat16_t*>(gva + udma_get_reduce_type_dst_offset(my_pe, peer_pe, 5, n_ranks));
+
+        aclshmemx_udma_get_reduce_nbi<int8_t, ACLSHMEMX_REDUCE_ADD>(
+            int8_dst, int8_src, SLOT_BYTES / sizeof(int8_t), target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<int16_t, ACLSHMEMX_REDUCE_ADD>(
+            int16_dst, int16_src, SLOT_BYTES / sizeof(int16_t), target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<uint32_t, ACLSHMEMX_REDUCE_ADD>(
+            uint32_dst, uint32_src, SLOT_BYTES / sizeof(uint32_t), target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<half, ACLSHMEMX_REDUCE_ADD>(
+            half_dst, half_src, SLOT_BYTES / sizeof(half), target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<float, ACLSHMEMX_REDUCE_ADD>(
+            float_dst, float_src, SLOT_BYTES / sizeof(float), target);
+        aclshmemx_udma_quiet(target);
+        aclshmemx_udma_get_reduce_nbi<bfloat16_t, ACLSHMEMX_REDUCE_ADD>(
+            bf16_dst, bf16_src, SLOT_BYTES / sizeof(bfloat16_t), target);
+        aclshmemx_udma_quiet(target);
+    }
+}
+
+void test_udma_get_reduce_type_coverage(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMAGetReduceTypeCoverageTest<<<block_dim, nullptr, stream>>>(gva);
+}
+
+// Boundary-value coverage: each PE reads the next PE's src slot and checks ADD/MAX/MIN against
+// int32_t minimum and maximum values, as well as source/destination win and equal branches.
+extern "C" [[bisheng::core_ratio(0, 1)]] __global__ __aicore__ void UDMAGetReduceBoundaryTest(GM_ADDR gva)
+{
+    const int64_t rank = aclshmem_my_pe();
+    const int64_t rank_size = aclshmem_n_pes();
+    const int64_t peer = (rank + 1) % rank_size;
+    const uint32_t my_pe = static_cast<uint32_t>(rank);
+    const uint32_t peer_pe = static_cast<uint32_t>(peer);
+    const int32_t target = static_cast<int32_t>(peer);
+
+    __gm__ int32_t* src = reinterpret_cast<__gm__ int32_t*>(gva + udma_get_reduce_boundary_src_offset(peer_pe));
+    __gm__ int32_t* sum_dst =
+        reinterpret_cast<__gm__ int32_t*>(gva + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_ADD));
+    __gm__ int32_t* max_dst =
+        reinterpret_cast<__gm__ int32_t*>(gva + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_MAX));
+    __gm__ int32_t* min_dst =
+        reinterpret_cast<__gm__ int32_t*>(gva + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_MIN));
+
+    aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_ADD>(sum_dst, src, UDMA_GET_REDUCE_BOUNDARY_ELEMS, target);
+    aclshmemx_udma_quiet(target);
+    aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_MAX>(max_dst, src, UDMA_GET_REDUCE_BOUNDARY_ELEMS, target);
+    aclshmemx_udma_quiet(target);
+    aclshmemx_udma_get_reduce_nbi<int32_t, ACLSHMEMX_REDUCE_MIN>(min_dst, src, UDMA_GET_REDUCE_BOUNDARY_ELEMS, target);
+    aclshmemx_udma_quiet(target);
+}
+
+void test_udma_get_reduce_boundary(uint32_t block_dim, void* stream, uint8_t* gva)
+{
+    UDMAGetReduceBoundaryTest<<<block_dim, nullptr, stream>>>(gva);
 }

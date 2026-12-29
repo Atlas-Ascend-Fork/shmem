@@ -162,6 +162,82 @@ UDMA_SGE_TEST_LAYOUT_FUNC uint64_t udma_sge_hc_buffer_bytes(uint32_t n_ranks)
 }
 constexpr uint32_t UDMA_SGE_STRESS_ITERATIONS = 8200; // 8200 x 4 WQEBB > UDMA_SQ_BASKBLK_CNT
 
+// UDMA get-reduce data path: each PE owns one source slot plus three destination slots
+// (ADD/MAX/MIN) per peer, so every (reader, peer) reduction is verified independently.
+constexpr uint32_t UDMA_GET_REDUCE_SLOT_BYTES = 64;
+constexpr uint32_t UDMA_GET_REDUCE_ELEMS = UDMA_GET_REDUCE_SLOT_BYTES / sizeof(int32_t);
+constexpr uint32_t UDMA_GET_REDUCE_OP_ADD = 0;
+constexpr uint32_t UDMA_GET_REDUCE_OP_MAX = 1;
+constexpr uint32_t UDMA_GET_REDUCE_OP_MIN = 2;
+constexpr uint32_t UDMA_GET_REDUCE_OPS_PER_PEER = 3;
+constexpr uint32_t UDMA_GET_REDUCE_TYPE_COUNT = 6;
+constexpr uint32_t UDMA_GET_REDUCE_BOUNDARY_SLOT_BYTES = 64;
+constexpr uint32_t UDMA_GET_REDUCE_BOUNDARY_ELEMS = UDMA_GET_REDUCE_BOUNDARY_SLOT_BYTES / sizeof(int32_t);
+constexpr uint32_t UDMA_GET_REDUCE_BOUNDARY_REGIONS_PER_PE = 4;
+
+#if defined(__CCE_AICORE__) || defined(__CCE_KT_TEST__)
+#define UDMA_REDUCE_TEST_LAYOUT_FUNC __attribute__((always_inline)) __aicore__ inline
+#else
+#define UDMA_REDUCE_TEST_LAYOUT_FUNC inline
+#endif
+
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_region_bytes(uint32_t n_ranks)
+{
+    return (1U + static_cast<uint64_t>(n_ranks) * UDMA_GET_REDUCE_OPS_PER_PEER) * UDMA_GET_REDUCE_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_src_offset(uint32_t pe, uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(pe) * udma_get_reduce_region_bytes(n_ranks);
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t
+udma_get_reduce_dst_offset(uint32_t my_pe, uint32_t peer, uint32_t op, uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(my_pe) * udma_get_reduce_region_bytes(n_ranks) +
+           (1U + static_cast<uint64_t>(peer) * UDMA_GET_REDUCE_OPS_PER_PEER + op) * UDMA_GET_REDUCE_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_buffer_bytes(uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(n_ranks) * udma_get_reduce_region_bytes(n_ranks);
+}
+
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_type_region_bytes(uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(UDMA_GET_REDUCE_TYPE_COUNT) * (1U + n_ranks) * UDMA_GET_REDUCE_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_type_src_offset(uint32_t pe, uint32_t type_idx, uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(pe) * udma_get_reduce_type_region_bytes(n_ranks) +
+           static_cast<uint64_t>(type_idx) * UDMA_GET_REDUCE_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t
+udma_get_reduce_type_dst_offset(uint32_t my_pe, uint32_t peer, uint32_t type_idx, uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(my_pe) * udma_get_reduce_type_region_bytes(n_ranks) +
+           (static_cast<uint64_t>(UDMA_GET_REDUCE_TYPE_COUNT) * (1U + peer) + type_idx) * UDMA_GET_REDUCE_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_type_buffer_bytes(uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(n_ranks) * udma_get_reduce_type_region_bytes(n_ranks);
+}
+
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_boundary_region_bytes()
+{
+    return static_cast<uint64_t>(UDMA_GET_REDUCE_BOUNDARY_REGIONS_PER_PE) * UDMA_GET_REDUCE_BOUNDARY_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_boundary_src_offset(uint32_t pe)
+{
+    return static_cast<uint64_t>(pe) * udma_get_reduce_boundary_region_bytes();
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_boundary_dst_offset(uint32_t pe, uint32_t op)
+{
+    return static_cast<uint64_t>(pe) * udma_get_reduce_boundary_region_bytes() +
+           (1U + op) * UDMA_GET_REDUCE_BOUNDARY_SLOT_BYTES;
+}
+UDMA_REDUCE_TEST_LAYOUT_FUNC uint64_t udma_get_reduce_boundary_buffer_bytes(uint32_t n_ranks)
+{
+    return static_cast<uint64_t>(n_ranks) * udma_get_reduce_boundary_region_bytes();
+}
+
 #define UDMA_SIGNAL_ACCEPTANCE_SLOT_IS_NBI(SLOT) ((SLOT) % 2 == 1)
 void test_udma_put(uint32_t block_dim, void* stream, uint8_t* gva);
 void test_udma_get(uint32_t block_dim, void* stream, uint8_t* gva);
@@ -195,5 +271,8 @@ void test_udma_highlevel_get_semantics(
 void test_udma_highlevel_put_semantics(uint32_t block_dim, void* stream, uint8_t* symmetric, uint64_t config);
 void test_udma_put_value_reduce(uint32_t block_dim, void* stream, uint8_t* gva);
 void test_udma_put_value_type_coverage(uint32_t block_dim, void* stream, uint8_t* gva);
+void test_udma_get_reduce(uint32_t block_dim, void* stream, uint8_t* gva);
+void test_udma_get_reduce_type_coverage(uint32_t block_dim, void* stream, uint8_t* gva);
+void test_udma_get_reduce_boundary(uint32_t block_dim, void* stream, uint8_t* gva);
 
 #endif // UDMA_MEM_KERNEL_H

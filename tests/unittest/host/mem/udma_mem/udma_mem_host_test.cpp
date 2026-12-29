@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <string>
 #include <vector>
@@ -1951,12 +1952,18 @@ TEST(TestMemApi, TestShmemUDMA8QpDataPath) { run_udma_qp_data_path_test(8); }
 namespace {
 
 constexpr size_t UDMA_REDUCE_SLOT_BYTES = 64;
-// Keep in sync with the sample layout in examples/udma_put_value_reduce/udma_put_value_reduce_kernel.h.
+// Keep in sync with the put-reduce slot semantics in examples/udma_value_reduce/udma_value_reduce_kernel.h.
 constexpr uint32_t UDMA_REDUCE_REGIONS_PER_RANK = 4;
 constexpr uint32_t UDMA_REDUCE_ELEMS = UDMA_REDUCE_SLOT_BYTES / sizeof(int32_t);
 constexpr uint64_t UDMA_PUT_VALUE_MAGIC = 0x5A5A000000000000ULL;
+constexpr int32_t UDMA_REDUCE_SRC_GUARD = -123456789;
 
 int32_t udma_reduce_src_value(int rank, uint32_t elem) { return rank * 100 + static_cast<int32_t>(elem); }
+
+int32_t udma_reduce_src_guard(int rank, uint32_t elem)
+{
+    return UDMA_REDUCE_SRC_GUARD - rank * 1000 - static_cast<int32_t>(elem);
+}
 
 // Seed the destination one below, equal to, or one above the source so both operands win for
 // MAX/MIN depending on the element index.
@@ -1965,7 +1972,36 @@ int32_t udma_reduce_seed_value(int rank, uint32_t elem)
     return udma_reduce_src_value(rank, elem) + static_cast<int32_t>(elem % 3) - 1;
 }
 
-void prepare_udma_put_value_reduce_input(std::vector<int32_t>& data, int rank_size)
+template <typename Word, typename PrepareFunc, typename VerifyFunc, typename LaunchFunc>
+void run_udma_reduce_case(
+    int rank_id, int n_ranks, uint64_t local_mem_size, size_t total_bytes, PrepareFunc prepare, VerifyFunc verify,
+    LaunchFunc launch)
+{
+    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
+    aclrtStream stream = nullptr;
+    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
+    ASSERT_NE(stream, nullptr);
+
+    auto* symmetric = static_cast<uint8_t*>(aclshmem_malloc(total_bytes));
+    ASSERT_NE(symmetric, nullptr);
+
+    std::vector<Word> host_data(total_bytes / sizeof(Word), 0);
+    prepare(host_data);
+    ASSERT_EQ(aclrtMemcpy(symmetric, total_bytes, host_data.data(), total_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+    launch(1, stream, symmetric);
+    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
+    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+
+    ASSERT_EQ(aclrtMemcpy(host_data.data(), total_bytes, symmetric, total_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
+    verify(host_data);
+
+    aclshmem_free(symmetric);
+    test_finalize(stream, device_id);
+}
+
+void prepare_udma_put_value_reduce_input(std::vector<int32_t>& data, int rank_size, int rank_id)
 {
     const size_t slot_words = UDMA_REDUCE_SLOT_BYTES / sizeof(int32_t);
     for (int writer = 0; writer < rank_size; ++writer) {
@@ -1974,7 +2010,7 @@ void prepare_udma_put_value_reduce_input(std::vector<int32_t>& data, int rank_si
         int32_t* max_dst = src + 2 * slot_words;
         int32_t* min_dst = src + 3 * slot_words;
         for (uint32_t i = 0; i < UDMA_REDUCE_ELEMS; ++i) {
-            src[i] = udma_reduce_src_value(writer, i);
+            src[i] = (writer == rank_id) ? udma_reduce_src_value(writer, i) : udma_reduce_src_guard(writer, i);
             sum_dst[i] = 1;
             max_dst[i] = udma_reduce_seed_value(writer, i);
             min_dst[i] = udma_reduce_seed_value(writer, i);
@@ -2022,31 +2058,15 @@ void verify_udma_put_value_reduce_output(const std::vector<int32_t>& data, int r
 
 void test_aclshmem_udma_put_value_reduce(int rank_id, int n_ranks, uint64_t local_mem_size)
 {
-    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
-    aclrtStream stream = nullptr;
-    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
-    ASSERT_NE(stream, nullptr);
-
     const size_t slot_words = UDMA_REDUCE_SLOT_BYTES / sizeof(int32_t);
     const size_t total_words = static_cast<size_t>(n_ranks) * (UDMA_REDUCE_REGIONS_PER_RANK + 1) * slot_words;
-    const size_t total_bytes = total_words * sizeof(int32_t);
-    auto* symmetric = static_cast<uint8_t*>(aclshmem_malloc(total_bytes));
-    ASSERT_NE(symmetric, nullptr);
-
-    std::vector<int32_t> host_data(total_words, 0);
-    prepare_udma_put_value_reduce_input(host_data, n_ranks);
-    ASSERT_EQ(aclrtMemcpy(symmetric, total_bytes, host_data.data(), total_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
-
-    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
-    test_udma_put_value_reduce(1, stream, symmetric);
-    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
-    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
-
-    ASSERT_EQ(aclrtMemcpy(host_data.data(), total_bytes, symmetric, total_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    verify_udma_put_value_reduce_output(host_data, n_ranks, rank_id);
-
-    aclshmem_free(symmetric);
-    test_finalize(stream, device_id);
+    run_udma_reduce_case<int32_t>(
+        rank_id, n_ranks, local_mem_size, total_words * sizeof(int32_t),
+        [rank_id, n_ranks](std::vector<int32_t>& data) { prepare_udma_put_value_reduce_input(data, n_ranks, rank_id); },
+        [rank_id, n_ranks](const std::vector<int32_t>& data) {
+            verify_udma_put_value_reduce_output(data, n_ranks, rank_id);
+        },
+        test_udma_put_value_reduce);
 }
 
 // Type-encoding coverage: int32 is covered above; each remaining reduce dtype gets a 64-byte
@@ -2066,31 +2086,38 @@ void fill_udma_type_slot(uint8_t* slot, T value)
 }
 
 template <typename T>
-void expect_udma_type_slot(const uint8_t* slot, T expected, int writer, const char* type_name)
+void expect_udma_type_slot(const uint8_t* slot, T expected, int source_rank, const char* type_name)
 {
     for (size_t i = 0; i < UDMA_TYPE_SLOT_BYTES / sizeof(T); ++i) {
         T actual{};
         std::memcpy(&actual, slot + i * sizeof(T), sizeof(T));
-        EXPECT_EQ(actual, expected) << "writer=" << writer << ", type=" << type_name << ", elem=" << i;
+        EXPECT_EQ(actual, expected) << "source=" << source_rank << ", type=" << type_name << ", elem=" << i;
     }
 }
 
-void prepare_udma_type_coverage_input(std::vector<uint8_t>& data, int rank_size)
+void prepare_udma_type_coverage_input(std::vector<uint8_t>& data, int rank_size, int rank_id)
 {
     for (int writer = 0; writer < rank_size; ++writer) {
         uint8_t* base = data.data() + static_cast<size_t>(writer) * UDMA_TYPE_RANK_BYTES;
-        fill_udma_type_slot<int8_t>(base + 0 * UDMA_TYPE_SLOT_BYTES, 1);
+        const bool own_source = writer == rank_id;
+        const int8_t int8_source = own_source ? 1 : 7;
+        const int16_t int16_source = own_source ? 1 : 7;
+        const uint32_t uint32_source = own_source ? 1U : 7U;
+        const uint16_t half_source = own_source ? 0x3C00U : 0x4700U;          // half 1.0 / 7.0
+        const uint32_t float_source = own_source ? 0x3F800000U : 0x40E00000U; // float 1.0 / 7.0
+        const uint16_t bf16_source = own_source ? 0x3F80U : 0x40E0U;          // bfloat16 1.0 / 7.0
+        fill_udma_type_slot<int8_t>(base + 0 * UDMA_TYPE_SLOT_BYTES, int8_source);
         fill_udma_type_slot<int8_t>(base + 1 * UDMA_TYPE_SLOT_BYTES, 2);
-        fill_udma_type_slot<int16_t>(base + 2 * UDMA_TYPE_SLOT_BYTES, 1);
+        fill_udma_type_slot<int16_t>(base + 2 * UDMA_TYPE_SLOT_BYTES, int16_source);
         fill_udma_type_slot<int16_t>(base + 3 * UDMA_TYPE_SLOT_BYTES, 2);
-        fill_udma_type_slot<uint32_t>(base + 4 * UDMA_TYPE_SLOT_BYTES, 1U);
+        fill_udma_type_slot<uint32_t>(base + 4 * UDMA_TYPE_SLOT_BYTES, uint32_source);
         fill_udma_type_slot<uint32_t>(base + 5 * UDMA_TYPE_SLOT_BYTES, 2U);
-        fill_udma_type_slot<uint16_t>(base + 6 * UDMA_TYPE_SLOT_BYTES, 0x3C00U); // half 1.0
-        fill_udma_type_slot<uint16_t>(base + 7 * UDMA_TYPE_SLOT_BYTES, 0x3C00U);
-        fill_udma_type_slot<uint32_t>(base + 8 * UDMA_TYPE_SLOT_BYTES, 0x3F800000U); // float 1.0
-        fill_udma_type_slot<uint32_t>(base + 9 * UDMA_TYPE_SLOT_BYTES, 0x3F800000U);
-        fill_udma_type_slot<uint16_t>(base + 10 * UDMA_TYPE_SLOT_BYTES, 0x3F80U); // bfloat16 1.0
-        fill_udma_type_slot<uint16_t>(base + 11 * UDMA_TYPE_SLOT_BYTES, 0x3F80U);
+        fill_udma_type_slot<uint16_t>(base + 6 * UDMA_TYPE_SLOT_BYTES, half_source);
+        fill_udma_type_slot<uint16_t>(base + 7 * UDMA_TYPE_SLOT_BYTES, 0x3C00U); // half 1.0
+        fill_udma_type_slot<uint32_t>(base + 8 * UDMA_TYPE_SLOT_BYTES, float_source);
+        fill_udma_type_slot<uint32_t>(base + 9 * UDMA_TYPE_SLOT_BYTES, 0x3F800000U); // float 1.0
+        fill_udma_type_slot<uint16_t>(base + 10 * UDMA_TYPE_SLOT_BYTES, bf16_source);
+        fill_udma_type_slot<uint16_t>(base + 11 * UDMA_TYPE_SLOT_BYTES, 0x3F80U); // bfloat16 1.0
     }
 }
 
@@ -2115,29 +2142,247 @@ void verify_udma_type_coverage_output(const std::vector<uint8_t>& data, int rank
 
 void test_aclshmem_udma_put_value_type_coverage(int rank_id, int n_ranks, uint64_t local_mem_size)
 {
-    const int32_t device_id = rank_id % test_gnpu_num + test_first_npu;
-    aclrtStream stream = nullptr;
-    ASSERT_EQ(test_udma_init(rank_id, n_ranks, local_mem_size, &stream), 0);
-    ASSERT_NE(stream, nullptr);
-
     const size_t total_bytes = static_cast<size_t>(n_ranks) * UDMA_TYPE_RANK_BYTES;
-    auto* symmetric = static_cast<uint8_t*>(aclshmem_malloc(total_bytes));
-    ASSERT_NE(symmetric, nullptr);
+    run_udma_reduce_case<uint8_t>(
+        rank_id, n_ranks, local_mem_size, total_bytes,
+        [rank_id, n_ranks](std::vector<uint8_t>& data) { prepare_udma_type_coverage_input(data, n_ranks, rank_id); },
+        [rank_id, n_ranks](const std::vector<uint8_t>& data) {
+            verify_udma_type_coverage_output(data, n_ranks, rank_id);
+        },
+        test_udma_put_value_type_coverage);
+}
 
-    std::vector<uint8_t> host_data(total_bytes, 0);
-    prepare_udma_type_coverage_input(host_data, n_ranks);
-    ASSERT_EQ(aclrtMemcpy(symmetric, total_bytes, host_data.data(), total_bytes, ACL_MEMCPY_HOST_TO_DEVICE), 0);
+// Get-reduce: each PE reads every other PE's src slot and reduces it into its own per-peer
+// destination slot (dst[i] = dst[i] OP src[i]), matching the put-reduce layout style.
+void prepare_udma_get_reduce_input(std::vector<int32_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    for (uint32_t pe = 0; pe < rank_count; ++pe) {
+        int32_t* src = data.data() + udma_get_reduce_src_offset(pe, rank_count) / sizeof(int32_t);
+        for (uint32_t i = 0; i < UDMA_GET_REDUCE_ELEMS; ++i) {
+            src[i] = (pe == my_pe) ? udma_reduce_src_value(static_cast<int>(pe), i) :
+                                     udma_reduce_src_guard(static_cast<int>(pe), i);
+        }
+        for (uint32_t peer = 0; peer < rank_count; ++peer) {
+            int32_t* sum_dst = data.data() + udma_get_reduce_dst_offset(pe, peer, UDMA_GET_REDUCE_OP_ADD, rank_count) /
+                                                 sizeof(int32_t);
+            int32_t* max_dst = data.data() + udma_get_reduce_dst_offset(pe, peer, UDMA_GET_REDUCE_OP_MAX, rank_count) /
+                                                 sizeof(int32_t);
+            int32_t* min_dst = data.data() + udma_get_reduce_dst_offset(pe, peer, UDMA_GET_REDUCE_OP_MIN, rank_count) /
+                                                 sizeof(int32_t);
+            for (uint32_t i = 0; i < UDMA_GET_REDUCE_ELEMS; ++i) {
+                sum_dst[i] = 1;
+                max_dst[i] = udma_reduce_seed_value(static_cast<int>(peer), i);
+                min_dst[i] = udma_reduce_seed_value(static_cast<int>(peer), i);
+            }
+        }
+    }
+}
 
-    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
-    test_udma_put_value_type_coverage(1, stream, symmetric);
-    ASSERT_EQ(aclrtSynchronizeStream(stream), 0);
-    ASSERT_EQ(aclshmemi_control_barrier_all(), 0);
+void verify_udma_get_reduce_output(const std::vector<int32_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    for (uint32_t peer = 0; peer < rank_count; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        const int32_t* sum_dst =
+            data.data() + udma_get_reduce_dst_offset(my_pe, peer, UDMA_GET_REDUCE_OP_ADD, rank_count) / sizeof(int32_t);
+        const int32_t* max_dst =
+            data.data() + udma_get_reduce_dst_offset(my_pe, peer, UDMA_GET_REDUCE_OP_MAX, rank_count) / sizeof(int32_t);
+        const int32_t* min_dst =
+            data.data() + udma_get_reduce_dst_offset(my_pe, peer, UDMA_GET_REDUCE_OP_MIN, rank_count) / sizeof(int32_t);
+        // UDMA READ_WITH_REDUCE reduces element-wise into local dst: dst[i] OP src[i].
+        for (uint32_t i = 0; i < UDMA_GET_REDUCE_ELEMS; ++i) {
+            const int32_t src_value = udma_reduce_src_value(static_cast<int>(peer), i);
+            const int32_t seed_value = udma_reduce_seed_value(static_cast<int>(peer), i);
+            ASSERT_EQ(sum_dst[i], 1 + src_value) << "peer=" << peer << ", elem=" << i;
+            ASSERT_EQ(max_dst[i], std::max(src_value, seed_value)) << "peer=" << peer << ", elem=" << i;
+            ASSERT_EQ(min_dst[i], std::min(src_value, seed_value)) << "peer=" << peer << ", elem=" << i;
+        }
+    }
+}
 
-    ASSERT_EQ(aclrtMemcpy(host_data.data(), total_bytes, symmetric, total_bytes, ACL_MEMCPY_DEVICE_TO_HOST), 0);
-    verify_udma_type_coverage_output(host_data, n_ranks, rank_id);
+void test_aclshmem_udma_get_reduce(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(n_ranks);
+    const size_t total_bytes = static_cast<size_t>(udma_get_reduce_buffer_bytes(rank_count));
+    run_udma_reduce_case<int32_t>(
+        rank_id, n_ranks, local_mem_size, total_bytes,
+        [rank_id, n_ranks](std::vector<int32_t>& data) { prepare_udma_get_reduce_input(data, n_ranks, rank_id); },
+        [rank_id, n_ranks](const std::vector<int32_t>& data) { verify_udma_get_reduce_output(data, n_ranks, rank_id); },
+        test_udma_get_reduce);
+}
 
-    aclshmem_free(symmetric);
-    test_finalize(stream, device_id);
+// Type-encoding coverage: int32 is covered above; each remaining reduce dtype gets a 64-byte
+// src slot per PE and one 64-byte destination slot per peer and dtype.
+void prepare_udma_get_reduce_type_coverage_input(std::vector<uint8_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    auto src_slot = [&](uint32_t pe, uint32_t type_idx) {
+        return data.data() + udma_get_reduce_type_src_offset(pe, type_idx, rank_count);
+    };
+    auto dst_slot = [&](uint32_t pe, uint32_t peer, uint32_t type_idx) {
+        return data.data() + udma_get_reduce_type_dst_offset(pe, peer, type_idx, rank_count);
+    };
+    for (uint32_t pe = 0; pe < rank_count; ++pe) {
+        const bool own_source = pe == my_pe;
+        const int8_t int8_source = own_source ? 1 : 7;
+        const int16_t int16_source = own_source ? 1 : 7;
+        const uint32_t uint32_source = own_source ? 1U : 7U;
+        const uint16_t half_source = own_source ? 0x3C00U : 0x4700U;          // half 1.0 / 7.0
+        const uint32_t float_source = own_source ? 0x3F800000U : 0x40E00000U; // float 1.0 / 7.0
+        const uint16_t bf16_source = own_source ? 0x3F80U : 0x40E0U;          // bfloat16 1.0 / 7.0
+        fill_udma_type_slot<int8_t>(src_slot(pe, 0), int8_source);
+        fill_udma_type_slot<int16_t>(src_slot(pe, 1), int16_source);
+        fill_udma_type_slot<uint32_t>(src_slot(pe, 2), uint32_source);
+        fill_udma_type_slot<uint16_t>(src_slot(pe, 3), half_source);
+        fill_udma_type_slot<uint32_t>(src_slot(pe, 4), float_source);
+        fill_udma_type_slot<uint16_t>(src_slot(pe, 5), bf16_source);
+        for (uint32_t peer = 0; peer < rank_count; ++peer) {
+            fill_udma_type_slot<int8_t>(dst_slot(pe, peer, 0), 2);
+            fill_udma_type_slot<int16_t>(dst_slot(pe, peer, 1), 2);
+            fill_udma_type_slot<uint32_t>(dst_slot(pe, peer, 2), 2U);
+            fill_udma_type_slot<uint16_t>(dst_slot(pe, peer, 3), 0x3C00U);     // half 1.0
+            fill_udma_type_slot<uint32_t>(dst_slot(pe, peer, 4), 0x3F800000U); // float 1.0
+            fill_udma_type_slot<uint16_t>(dst_slot(pe, peer, 5), 0x3F80U);     // bfloat16 1.0
+        }
+    }
+}
+
+void verify_udma_get_reduce_type_coverage_output(const std::vector<uint8_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    for (uint32_t peer = 0; peer < rank_count; ++peer) {
+        if (peer == my_pe) {
+            continue;
+        }
+        auto dst_slot = [&](uint32_t type_idx) {
+            return data.data() + udma_get_reduce_type_dst_offset(my_pe, peer, type_idx, rank_count);
+        };
+        expect_udma_type_slot<int8_t>(dst_slot(0), 3, static_cast<int>(peer), "int8_t");
+        expect_udma_type_slot<int16_t>(dst_slot(1), 3, static_cast<int>(peer), "int16_t");
+        expect_udma_type_slot<uint32_t>(dst_slot(2), 3U, static_cast<int>(peer), "uint32_t");
+        expect_udma_type_slot<uint16_t>(dst_slot(3), 0x4000U, static_cast<int>(peer), "half");       // 2.0
+        expect_udma_type_slot<uint32_t>(dst_slot(4), 0x40000000U, static_cast<int>(peer), "float");  // 2.0f
+        expect_udma_type_slot<uint16_t>(dst_slot(5), 0x4000U, static_cast<int>(peer), "bfloat16_t"); // 2.0
+    }
+}
+
+void test_aclshmem_udma_get_reduce_type_coverage(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(n_ranks);
+    const size_t total_bytes = static_cast<size_t>(udma_get_reduce_type_buffer_bytes(rank_count));
+    run_udma_reduce_case<uint8_t>(
+        rank_id, n_ranks, local_mem_size, total_bytes,
+        [rank_id, n_ranks](std::vector<uint8_t>& data) {
+            prepare_udma_get_reduce_type_coverage_input(data, n_ranks, rank_id);
+        },
+        [rank_id, n_ranks](const std::vector<uint8_t>& data) {
+            verify_udma_get_reduce_type_coverage_output(data, n_ranks, rank_id);
+        },
+        test_udma_get_reduce_type_coverage);
+}
+
+// Boundary-value coverage: extreme int32_t operands plus source-wins, equal, and destination-wins
+// cases. The last three source elements carry the source rank so a wrong peer offset is caught.
+int32_t udma_get_reduce_boundary_src_value(int rank, uint32_t elem)
+{
+    constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
+    constexpr int32_t kMax = std::numeric_limits<int32_t>::max();
+    constexpr int32_t kSrc[UDMA_GET_REDUCE_BOUNDARY_ELEMS] = {kMin, kMax, kMin, kMax,     kMin + 1, kMax - 1, -1, 0,
+                                                              1,    kMin, kMax, kMin + 1, kMax - 1, 0,        0,  0};
+    if (elem >= 13U) {
+        return rank * 100 + static_cast<int32_t>(elem);
+    }
+    return kSrc[elem];
+}
+
+int32_t udma_get_reduce_boundary_sum_seed(uint32_t elem)
+{
+    constexpr int32_t kSeed[UDMA_GET_REDUCE_BOUNDARY_ELEMS] = {1, -1, 0, 0, -1, 1, 1, -1, 0, 1, -1, -1, 1, -1, 1, -1};
+    return kSeed[elem];
+}
+
+int32_t udma_get_reduce_boundary_max_seed(uint32_t elem)
+{
+    constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
+    constexpr int32_t kMax = std::numeric_limits<int32_t>::max();
+    constexpr int32_t kSeed[UDMA_GET_REDUCE_BOUNDARY_ELEMS] = {kMin, kMax, kMin + 1, kMax - 1, kMin, kMax, 0,    -1,
+                                                               1,    kMax, kMin,     kMin,     kMax, 0,    kMax, 0};
+    return kSeed[elem];
+}
+
+int32_t udma_get_reduce_boundary_min_seed(uint32_t elem)
+{
+    constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
+    constexpr int32_t kMax = std::numeric_limits<int32_t>::max();
+    constexpr int32_t kSeed[UDMA_GET_REDUCE_BOUNDARY_ELEMS] = {kMin, kMax, kMin + 1, kMax - 1, kMin, kMax, 0,    1,
+                                                               1,    kMin, kMax,     kMax,     kMin, kMax, kMin, kMax};
+    return kSeed[elem];
+}
+
+void prepare_udma_get_reduce_boundary_input(std::vector<int32_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    for (uint32_t pe = 0; pe < rank_count; ++pe) {
+        int32_t* src = data.data() + udma_get_reduce_boundary_src_offset(pe) / sizeof(int32_t);
+        int32_t* sum_dst =
+            data.data() + udma_get_reduce_boundary_dst_offset(pe, UDMA_GET_REDUCE_OP_ADD) / sizeof(int32_t);
+        int32_t* max_dst =
+            data.data() + udma_get_reduce_boundary_dst_offset(pe, UDMA_GET_REDUCE_OP_MAX) / sizeof(int32_t);
+        int32_t* min_dst =
+            data.data() + udma_get_reduce_boundary_dst_offset(pe, UDMA_GET_REDUCE_OP_MIN) / sizeof(int32_t);
+        for (uint32_t i = 0; i < UDMA_GET_REDUCE_BOUNDARY_ELEMS; ++i) {
+            src[i] = (pe == my_pe) ? udma_get_reduce_boundary_src_value(static_cast<int>(pe), i) :
+                                     udma_reduce_src_guard(static_cast<int>(pe), i);
+            sum_dst[i] = udma_get_reduce_boundary_sum_seed(i);
+            max_dst[i] = udma_get_reduce_boundary_max_seed(i);
+            min_dst[i] = udma_get_reduce_boundary_min_seed(i);
+        }
+    }
+}
+
+void verify_udma_get_reduce_boundary_output(const std::vector<int32_t>& data, int rank_size, int rank_id)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(rank_size);
+    const uint32_t my_pe = static_cast<uint32_t>(rank_id);
+    const uint32_t peer = (my_pe + 1U) % rank_count;
+    const int32_t* sum_dst =
+        data.data() + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_ADD) / sizeof(int32_t);
+    const int32_t* max_dst =
+        data.data() + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_MAX) / sizeof(int32_t);
+    const int32_t* min_dst =
+        data.data() + udma_get_reduce_boundary_dst_offset(my_pe, UDMA_GET_REDUCE_OP_MIN) / sizeof(int32_t);
+    for (uint32_t i = 0; i < UDMA_GET_REDUCE_BOUNDARY_ELEMS; ++i) {
+        const int32_t src_value = udma_get_reduce_boundary_src_value(static_cast<int>(peer), i);
+        const int32_t sum_seed = udma_get_reduce_boundary_sum_seed(i);
+        const int32_t max_seed = udma_get_reduce_boundary_max_seed(i);
+        const int32_t min_seed = udma_get_reduce_boundary_min_seed(i);
+        ASSERT_EQ(sum_dst[i], sum_seed + src_value) << "peer=" << peer << ", elem=" << i;
+        ASSERT_EQ(max_dst[i], std::max(max_seed, src_value)) << "peer=" << peer << ", elem=" << i;
+        ASSERT_EQ(min_dst[i], std::min(min_seed, src_value)) << "peer=" << peer << ", elem=" << i;
+    }
+}
+
+void test_aclshmem_udma_get_reduce_boundary(int rank_id, int n_ranks, uint64_t local_mem_size)
+{
+    const uint32_t rank_count = static_cast<uint32_t>(n_ranks);
+    const size_t total_bytes = static_cast<size_t>(udma_get_reduce_boundary_buffer_bytes(rank_count));
+    run_udma_reduce_case<int32_t>(
+        rank_id, n_ranks, local_mem_size, total_bytes,
+        [rank_id, n_ranks](std::vector<int32_t>& data) {
+            prepare_udma_get_reduce_boundary_input(data, n_ranks, rank_id);
+        },
+        [rank_id, n_ranks](const std::vector<int32_t>& data) {
+            verify_udma_get_reduce_boundary_output(data, n_ranks, rank_id);
+        },
+        test_udma_get_reduce_boundary);
 }
 
 } // namespace
@@ -2168,6 +2413,48 @@ TEST(TestMemApi, TestShmemUDMAPutValueTypeCoverage)
     }
     const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
     test_mutil_task(test_aclshmem_udma_put_value_type_coverage, local_mem_size, process_count);
+}
+
+TEST(TestMemApi, TestShmemUDMAGetReduce)
+{
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA get reduce test requires Ascend950";
+    }
+    const int process_count = test_gnpu_num;
+    if (process_count < 2) {
+        GTEST_SKIP() << "UDMA get reduce test requires at least 2 NPUs";
+    }
+    const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
+    test_mutil_task(test_aclshmem_udma_get_reduce, local_mem_size, process_count);
+}
+
+TEST(TestMemApi, TestShmemUDMAGetReduceTypeCoverage)
+{
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA get reduce type coverage test requires Ascend950";
+    }
+    const int process_count = test_gnpu_num;
+    if (process_count < 2) {
+        GTEST_SKIP() << "UDMA get reduce type coverage test requires at least 2 NPUs";
+    }
+    const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
+    test_mutil_task(test_aclshmem_udma_get_reduce_type_coverage, local_mem_size, process_count);
+}
+
+TEST(TestMemApi, TestShmemUDMAGetReduceBoundary)
+{
+    const char* soc_name = aclrtGetSocName();
+    if (soc_name == nullptr || std::string(soc_name).find("Ascend950") == std::string::npos) {
+        GTEST_SKIP() << "UDMA get reduce boundary test requires Ascend950";
+    }
+    const int process_count = test_gnpu_num;
+    if (process_count < 2) {
+        GTEST_SKIP() << "UDMA get reduce boundary test requires at least 2 NPUs";
+    }
+    const uint64_t local_mem_size = 1024UL * 1024UL * 1024UL;
+    test_mutil_task(test_aclshmem_udma_get_reduce_boundary, local_mem_size, process_count);
 }
 
 #ifndef ACLSHMEM_RELAY_SUPPORT

@@ -57,6 +57,8 @@ static perftest::udma_mode_t get_udma_mode(const char* test_type_str)
         return perftest::TEST_MODE_UDMA_PUT_VALUE;
     if (strcmp(test_type_str, "put_reduce") == 0)
         return perftest::TEST_MODE_UDMA_PUT_REDUCE;
+    if (strcmp(test_type_str, "get_reduce") == 0)
+        return perftest::TEST_MODE_UDMA_GET_REDUCE;
     return perftest::TEST_MODE_UDMA_PUT;
 }
 
@@ -68,6 +70,26 @@ static bool is_udma_reduce_dtype(const char* data_type_str)
 }
 
 static bool is_udma_put_value_dtype(const char* data_type_str) { return strcmp(data_type_str, "char") != 0; }
+
+static bool is_udma_reduce_test_type(const char* test_type)
+{
+    return strcmp(test_type, "put_reduce") == 0 || strcmp(test_type, "get_reduce") == 0;
+}
+
+static bool is_udma_non_aggregate_test_type(const char* test_type)
+{
+    return strcmp(test_type, "put_value") == 0 || is_udma_reduce_test_type(test_type);
+}
+
+static bool is_udma_reduce_mode(perftest::udma_mode_t test_mode)
+{
+    return test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE || test_mode == perftest::TEST_MODE_UDMA_GET_REDUCE;
+}
+
+static bool is_udma_plain_lat_mode(perftest::udma_mode_t test_mode)
+{
+    return test_mode == perftest::TEST_MODE_UDMA_PUT_VALUE || is_udma_reduce_mode(test_mode);
+}
 
 static perftest::perf_metric_t get_perf_metric(const char* metric_str)
 {
@@ -83,9 +105,8 @@ int test_udma_perf_test_impl(
     perftest::perf_metric_t metric, int batch, int qp_count, std::vector<std::vector<std::string>>& csv_data)
 {
     static const char* kFunc = "test_udma_perf_test_impl";
-    const bool is_single_block =
-        test_mode == perftest::TEST_MODE_UDMA_PUT_SIGNAL || test_mode == perftest::TEST_MODE_UDMA_PUT_VALUE ||
-        test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE || metric == perftest::PERF_METRIC_LAT;
+    const bool is_single_block = test_mode == perftest::TEST_MODE_UDMA_PUT_SIGNAL ||
+                                 is_udma_plain_lat_mode(test_mode) || metric == perftest::PERF_METRIC_LAT;
     const uint32_t block_dim = is_single_block ? 1U : static_cast<uint32_t>(qp_count);
     int32_t device_id = (pe_id % g_npus + f_npu);
     pe_id += f_pe;
@@ -119,7 +140,7 @@ int test_udma_perf_test_impl(
     test_set_attr(pe_id, n_pes, local_mem_size, ipport, default_flag_uid, &attributes);
     attributes.comm_args = nullptr;
 #if !defined(ACLSHMEM_RELAY_SUPPORT)
-    if (test_mode == perftest::TEST_MODE_UDMA_PUT_VALUE || test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE) {
+    if (is_udma_plain_lat_mode(test_mode)) {
         // Direct UDMA requires QP0 to every peer; an explicit bitmap makes missing routes fail together during init.
         qp_bitmap.assign(static_cast<size_t>(n_pes), 0);
         for (int peer = 0; peer < n_pes; ++peer) {
@@ -204,7 +225,7 @@ int test_udma_perf_test_impl(
         std::vector<T> src_input(total_elements, 0);
         std::vector<T> dst_input(total_elements, 0);
         for (size_t i = 0; i < total_elements; i++) {
-            if (test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE) {
+            if (is_udma_reduce_mode(test_mode)) {
                 src_input[i] = static_cast<T>(1);
                 dst_input[i] = static_cast<T>(0);
             } else {
@@ -293,6 +314,20 @@ int test_udma_perf_test_impl(
             if (!compare_values(dst_host.data(), expected_val, total_elements, "dst", "expected")) {
                 verify_success = false;
             }
+            if (!compare_values(src_host.data(), static_cast<T>(1), total_elements, "src", "expected")) {
+                verify_success = false;
+            }
+        } else if (test_mode == perftest::TEST_MODE_UDMA_GET_REDUCE) {
+            INFO_LOG("[Verification] get_reduce: checking...");
+            // get_reduce uses REDUCE_MAX with remote source 1 and local destination 0.
+            // Repeated iterations are idempotent, so only the profiling PE moves from 0 to 1.
+            const T expected_val = static_cast<T>(pe_id == prof_pe ? 1 : 0);
+            if (!compare_values(dst_host.data(), expected_val, total_elements, "dst", "expected")) {
+                verify_success = false;
+            }
+            if (!compare_values(src_host.data(), static_cast<T>(1), total_elements, "src", "expected")) {
+                verify_success = false;
+            }
         } else if (test_mode == perftest::TEST_MODE_UDMA_GET) {
             INFO_LOG("[Verification] get: checking...");
             if (pe_id == prof_pe) {
@@ -340,8 +375,7 @@ int test_udma_perf_test_impl(
             std::string lat_cell[LAT_IFACE_COUNT] = {"-", "-", "-", "-"};
             if (pe_id == prof_pe) {
                 for (int iface = 0; iface < LAT_IFACE_COUNT; ++iface) {
-                    if (iface != 0 && (test_mode == perftest::TEST_MODE_UDMA_PUT_VALUE ||
-                                       test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE)) {
+                    if (iface != 0 && is_udma_plain_lat_mode(test_mode)) {
                         continue;
                     }
                     const int64_t cycles = timing_host[iface];
@@ -507,9 +541,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     perftest::perf_metric_t metric = get_perf_metric(metric_str);
-    if (metric == perftest::PERF_METRIC_LAT && strcmp(test_type, "put") != 0 && strcmp(test_type, "put_value") != 0 &&
-        strcmp(test_type, "put_reduce") != 0) {
-        ERROR_LOG("Error: --metric lat is only supported with -t put/put_value/put_reduce (got '%s')", test_type);
+    if (metric == perftest::PERF_METRIC_LAT && strcmp(test_type, "put") != 0 &&
+        !is_udma_non_aggregate_test_type(test_type)) {
+        ERROR_LOG(
+            "Error: --metric lat is only supported with -t put/put_value/put_reduce/get_reduce (got '%s')", test_type);
         return 1;
     }
     if (metric == perftest::PERF_METRIC_LAT && qp_count > 1) {
@@ -520,8 +555,9 @@ int main(int argc, char* argv[])
         ERROR_LOG("Error: -pes must be in [2, %d] (got %d)", ACLSHMEM_MAX_PES, n_pes);
         return 1;
     }
-    if (strcmp(test_type, "put_reduce") == 0 && !is_udma_reduce_dtype(fuc_data_type)) {
-        ERROR_LOG("Error: UDMA put_reduce supports float/int8/int16/int32/uint32 only (got '%s')", fuc_data_type);
+    if (is_udma_reduce_test_type(test_type) && !is_udma_reduce_dtype(fuc_data_type)) {
+        ERROR_LOG(
+            "Error: UDMA put_reduce/get_reduce supports float/int8/int16/int32/uint32 only (got '%s')", fuc_data_type);
         return 1;
     }
     if (strcmp(test_type, "put_value") == 0 && !is_udma_put_value_dtype(fuc_data_type)) {
@@ -542,11 +578,11 @@ int main(int argc, char* argv[])
         ERROR_LOG("Error: --block-size must be in [1, %u] (got %d)", ACLSHMEM_MAX_QP_NUM, qp_count);
         return 1;
     }
-    if (qp_count > 1 && (strcmp(test_type, "put_signal") == 0 || strcmp(test_type, "put_value") == 0 ||
-                         strcmp(test_type, "put_reduce") == 0 || strcmp(test_type, "all") == 0)) {
+    if (qp_count > 1 && (strcmp(test_type, "put_signal") == 0 || is_udma_non_aggregate_test_type(test_type) ||
+                         strcmp(test_type, "all") == 0)) {
         ERROR_LOG(
-            "Error: UDMA multi-QP is supported for put/bi_put/get/bi_get only; put_signal, put_value and put_reduce "
-            "remain single-QP");
+            "Error: UDMA multi-QP is supported for put/bi_put/get/bi_get only; put_signal, put_value, put_reduce and "
+            "get_reduce remain single-QP");
         return 1;
     }
 #if defined(ACLSHMEM_RELAY_SUPPORT)
@@ -560,7 +596,7 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (metric == perftest::PERF_METRIC_BW && batch > 1 && strcmp(test_type, "put_signal") != 0 &&
-        strcmp(test_type, "put_value") != 0 && strcmp(test_type, "put_reduce") != 0) {
+        !is_udma_non_aggregate_test_type(test_type)) {
         constexpr uint64_t UDMA_SQ_RING_DEPTH = 32768;  // UDMA SQ ring capacity in 64B WQEBBs (8192 WQEs x 4 BB).
         constexpr uint64_t UDMA_WQE_STAGING_BYTES = 64; // One staged data-mover WQE.
         const uint64_t effective_batch = static_cast<uint64_t>(batch > loop_count ? loop_count : batch);
@@ -606,9 +642,9 @@ int main(int argc, char* argv[])
     const uint64_t dtype_size = static_cast<uint64_t>(get_datatype_size(fuc_data_type));
     const uint64_t max_per_qp_datasize =
         (test_mode == perftest::TEST_MODE_UDMA_PUT_VALUE) ? dtype_size : (1ULL << max_exponent);
-    if (test_mode == perftest::TEST_MODE_UDMA_PUT_REDUCE && max_per_qp_datasize > 256ULL * 1024ULL * 1024ULL) {
+    if (is_udma_reduce_mode(test_mode) && max_per_qp_datasize > 256ULL * 1024ULL * 1024ULL) {
         ERROR_LOG(
-            "Error: UDMA put_reduce single request size %llu B exceeds 256 MB",
+            "Error: UDMA put_reduce/get_reduce single request size %llu B exceeds 256 MB",
             (unsigned long long)max_per_qp_datasize);
         return 1;
     }

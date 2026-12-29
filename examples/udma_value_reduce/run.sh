@@ -13,7 +13,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-BIN="${PROJECT_ROOT}/build/bin/udma_put_value_reduce"
+BIN="${PROJECT_ROOT}/build/bin/udma_value_reduce"
 export PROJECT_ROOT
 export LD_LIBRARY_PATH="${PROJECT_ROOT}/build/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 

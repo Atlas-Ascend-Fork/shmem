@@ -29,7 +29,8 @@ enum class aclshmemi_udma_opcode_t : uint32_t {
     UDMA_OP_ATOMIC_LOAD,
     UDMA_OPCODE_FAA = 0xb,
     UDMA_OP_WRITE_WITH_REDUCE = 0x10, // self-defined opcode, will be converted to UDMA_OP_WRITE in actual usage
-    UDMA_OPCODE_NOP = 0x11
+    UDMA_OPCODE_NOP = 0x11,
+    UDMA_OP_READ_WITH_REDUCE = 0x12, // self-defined opcode, will be converted to UDMA_OP_READ in actual usage
 };
 
 // Queue / memory-region base-address table. All arrays are indexed by
