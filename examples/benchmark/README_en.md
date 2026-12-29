@@ -23,7 +23,8 @@ bash build.sh --help
 python3 -m pip install -r requirements-benchmark.txt
 ```
 
-- Match `launch.rank_map` to the logical device IDs visible to the process. Check network connectivity before running RDMA.
+- In `launch.rank_map`, environment snapshots and Plans, `device_id` is the process-local ID. With `ASCEND_RT_VISIBLE_DEVICES=4,7`, IDs 0 and 1 map to logical IDs (`logical_id`) 4 and 7. Snapshots and Plans also record `physical_id`, or `null` if unavailable. Regenerate old snapshots and Plans.
+- Check network connectivity before running RDMA.
 - For Team or Atomic, check the `--case` options in `bash build.sh --help`. If only `p2p` appears, use a checkout with the corresponding Suite, build script and CMake targets.
 - Ascend950 builds require nlohmann/json v3.11.3. The script looks for `3rdparty/json/single_include/nlohmann/json.hpp` under the repository root and uses Git to fetch the dependency if its directory is absent. Provide it in advance for offline builds.
 
@@ -337,7 +338,7 @@ In addition to the [prerequisites](#prerequisites), the P2P smoke test uses the 
 For explicit QPs, the P2P worker also reports `p2p_execution_contract=qp-map-v3` in `--native-features`.
 
 Run the following from `examples/benchmark` to build and test MTE on Ascend950. Adjust the CANN environment script path to your installation.
-Use `npu-smi info` to find two idle, connected local devices and replace 0 and 1 below. If device visibility is restricted, pass the logical device IDs visible to the process.
+Use `npu-smi info` to find two idle, connected local devices. Set `DEV0` and `DEV1` to their process-local IDs. For example, with `ASCEND_RT_VISIBLE_DEVICES=4,7`, keep 0 and 1 below.
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh

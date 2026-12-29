@@ -10,7 +10,7 @@ import logging
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from ...common import RDMA_BACKENDS, TEAM_SCOPES, file_hash, fingerprint, map_visible_device_ids, require
+from ...common import RDMA_BACKENDS, TEAM_SCOPES, file_hash, fingerprint, require
 from ...common.p2p_qp_layout import P2P_EXECUTION_CONTRACT
 from ...common.project_paths import CONFIG_ROOT, REPOSITORY_ROOT
 
@@ -92,33 +92,31 @@ def local_ranks(host, launch):
     ranks = sorted(launch["rank_map"], key=lambda rank: rank["pe"])
     require(all(rank["host"] in (host.get("hostname"), "localhost", "127.0.0.1", "::1") for rank in ranks),
             "environment: no local snapshot for one or more launch.rank_map hosts")
-    ids = [rank["device_id"] for rank in ranks]
-    return ranks, map_visible_device_ids(host.get("ascend_rt_visible_devices"), ids)
+    return ranks
 
 
 def resolve_devices(environment, config):
-    """Bind local host aliases to physical inventory and freeze per-PE capacity decisions."""
-    host = environment["host"]
-    ranks, physical_ids = local_ranks(host, config["launch"])
+    """Bind each PE to the recorded runtime device and freeze capacity decisions."""
+    ranks = local_ranks(environment["host"], config["launch"])
     width = config["resources"]["cores"]
-    mapping = "ASCEND_RT_VISIBLE_DEVICES" if host.get("ascend_rt_visible_devices") else "runtime_id"
     inventory = {device["device_id"]: device for device in environment["devices"]}
     devices, unknown = [], []
-    for rank, physical in zip(ranks, physical_ids):
-        require(physical in inventory,
-                f"launch.rank_map: runtime device {rank['device_id']} maps to missing inventory device {physical}")
-        device = inventory[physical]
+    for rank in ranks:
+        device_id = rank["device_id"]
+        require(device_id in inventory, f"launch.rank_map: runtime device {device_id} missing from environment")
+        device = inventory[device_id]
         cores = device.get("capabilities", {}).get("vector_cores", {})
         observed = cores.get("status") == "observed"
         if observed:
             require(width <= cores["value"],
-                    f"PE {rank['pe']}, runtime device {rank['device_id']} needs {width} Vector Cores, "
+                    f"PE {rank['pe']}, runtime device {device_id} needs {width} Vector Cores, "
                     f"observed {cores['value']} ({cores['source']})")
         else:
-            unknown.append(f"PE {rank['pe']}/device {rank['device_id']} ({cores.get('status', 'unknown')})")
+            unknown.append(f"PE {rank['pe']}/device {device_id} ({cores.get('status', 'unknown')})")
         memory = {k: v for k, v in device.get("memory", {}).items() if k in ("hbm_used_mb", "hbm_total_mb")}
-        item = dict(pe=rank["pe"], host=rank["host"], device_id=rank["device_id"], inventory_device_id=physical,
-                    mapping_source=mapping, soc_type=device["soc_type"], vector_capacity="observed" if observed else "runtime",
+        item = dict(pe=rank["pe"], host=rank["host"], device_id=device_id,
+                    logical_id=device["logical_id"], physical_id=device["physical_id"],
+                    soc_type=device["soc_type"], vector_capacity="observed" if observed else "runtime",
                     memory=memory, capabilities=device.get("capabilities", {}))
         if config["engine"] == "rdma":
             item["roce"] = {key: device.get("roce", {}).get(key) for key in ("ip", "health")}

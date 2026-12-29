@@ -8,15 +8,17 @@
 """Read-only machine inventory. No Schema, Plan, compiler or kernel dependency."""
 
 import datetime
+import json
 import os
 import platform
 import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
-from ..common import BenchmarkError, COMMUNICATION_VARIABLES, map_visible_device_ids
+from ..common import COMMUNICATION_VARIABLES, map_visible_device_ids
 
 from ..common.project_paths import REPOSITORY_ROOT as PROJECT_ROOT
 from ..common.software_version_reader import read_software_version
@@ -65,10 +67,16 @@ def _soc_type(model):
     return None
 
 
+def _device_record(npu, chip, logic, model, bus_id=None, memory=None):
+    return {"logical_id": logic, "npu_id": npu, "chip_id": chip, "model": model, "soc_type": _soc_type(model),
+            "memory": memory or {}, "bus_id": bus_id, "roce": {"ip": None, "health": None}}
+
+
 def _parse_devices(output):
     """Read both card/chip rows and separate NPU ID/Name columns from npu-smi."""
     devices, card, model = [], None, None
     separate_columns, pending = False, None
+    chip_header = "Chip"
     output = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", output)
 
     def hbm_memory(cells):
@@ -86,15 +94,17 @@ def _parse_devices(output):
         cells = [cell.strip() for cell in line.split("|")[1:-1]]
         if not cells:
             continue
+        if cells[0].startswith("Chip"):
+            chip_header = " ".join(cells[0].split())
+            continue
         if cells[:3] == ["NPU ID", "Name", "Health"]:
             separate_columns = True
             continue
         if separate_columns:
             if len(cells) >= 3 and re.fullmatch(r"\d+", cells[0]) and cells[1]:
                 # This layout reports one NPU ID per row, with no chip ID.
-                pending = {"device_id": int(cells[0]), "npu_id": int(cells[0]), "chip_id": None,
-                           "model": cells[1], "soc_type": _soc_type(cells[1]), "memory": {},
-                           "bus_id": None, "roce": {"ip": None, "health": None}}
+                npu = int(cells[0])
+                pending = _device_record(npu, None, None, cells[1])
                 devices.append(pending)
             elif len(cells) >= 3 and not cells[0] and not cells[1] and pending is not None:
                 pending.update(bus_id=cells[2] or None, memory=hbm_memory(cells))
@@ -105,12 +115,63 @@ def _parse_devices(output):
         if header and (re.search(r"[A-Za-z]", header[2]) or header[2] in ("910", "950") or health_row):
             card, model = int(header[1]), header[2]
             continue
-        chip = re.fullmatch(r"(\d+)\s+(\d+)", cells[0])
+        chip = re.fullmatch(r"(\d+)(?:\s+(\d+))?", cells[0])
         if chip and card is not None:
-            devices.append({"device_id": int(chip[2]), "npu_id": card, "chip_id": int(chip[1]),
-                            "model": model, "soc_type": _soc_type(model), "memory": hbm_memory(cells),
-                            "bus_id": cells[1] if len(cells) > 1 else None,
-                            "roce": {"ip": None, "health": None}})
+            bus_id = cells[1] if len(cells) > 1 else None
+            row = _device_record(card, int(chip[1]), None, model, bus_id, hbm_memory(cells))
+            if chip[2] is not None:
+                if chip_header == "Chip Phy-ID":
+                    row["physical_id"] = int(chip[2])
+                elif chip_header in ("Chip Logic-ID", "Chip Logic ID"):
+                    row["logical_id"] = int(chip[2])
+                else:
+                    continue
+            elif chip_header != "Chip":
+                continue
+            devices.append(row)
+    return devices
+
+
+def _acl_device_ids(output, visible, warnings):
+    # Runtime diagnostics may also be written to stdout.
+    try:
+        payload = next(line for line in output.splitlines() if line.startswith("ACL_DEVICE_IDS "))
+        ids = json.loads(payload.partition(" ")[2])
+        if any(logic is None for logic, _ in ids):
+            logical = map_visible_device_ids(visible, list(range(len(ids))))
+            warnings.append("acl_device_ids: using device visibility for missing logical IDs")
+            return [(logical[i] if logic is None else logic, phy) for i, (logic, phy) in enumerate(ids)]
+        return ids
+    except (StopIteration, ValueError, TypeError) as exc:
+        warnings.append(f"acl_device_ids: invalid Runtime response {exc}")
+        return []
+
+
+def _device_inventory(ids, summary, warnings):
+    """Keep ACL user order and attach only unambiguous npu-smi details."""
+    counts = Counter(phy for _, phy in ids if phy is not None)
+    shared = {phy for phy, count in counts.items() if count > 1}
+    if shared:
+        warnings.append(f"Multiple ACL logical devices share physical IDs {sorted(shared)}; skipping physical lookup")
+        ids = [(logic, None if phy in shared else phy) for logic, phy in ids]
+
+    physical_to_logic = {phy: logic for logic, phy in ids if phy is not None}
+    details = {}
+    for row in _parse_devices(summary):
+        logic = row["logical_id"]
+        if logic is None:
+            # Multi-chip cards report a distinct Phy-ID for each chip.
+            logic = physical_to_logic.get(row.get("physical_id", row["npu_id"]))
+        if logic is not None:
+            details[logic] = row if logic not in details else None
+
+    devices = []
+    for device_id, (logic, phy) in enumerate(ids):
+        device = details.get(logic)
+        if device is None:
+            warnings.append(f"No unique npu-smi row for ACL logical device {logic} (physical {phy})")
+            device = _device_record(None, None, logic, None)
+        devices.append(dict(device, device_id=device_id, logical_id=logic, physical_id=phy))
     return devices
 
 
@@ -179,9 +240,10 @@ def _topology_groups(path, devices):
             if (node.get("chipphyid") or "").isdigit()
         }
         buses = {bdf(node.get("busid")) for node in group.iter("pci")} - {None}
-        phy_ids.update(device["device_id"] for device in devices if bdf(device.get("bus_id")) in buses)
+        phy_ids.update(d["physical_id"] for d in devices
+                       if d["physical_id"] is not None and bdf(d.get("bus_id")) in buses)
         records.append({"kind": group.tag, "group_index": index, "attributes": dict(group.attrib),
-                        "device_ids": sorted(phy_ids),
+                        "physical_ids": sorted(phy_ids),
                         "nic_names": sorted({node.get("name") for node in group.iter("net") if node.get("name")})})
     return {"source": str(path), "groups": records}
 
@@ -198,29 +260,22 @@ def collect_environment(*, project_root=PROJECT_ROOT, sysfs=Path("/sys/class/inf
             return ""
         return result["stdout"].strip()
 
+    probe = Path(__file__).with_name("vector_core_probe.py")
+    observed = query("acl_device_ids", [sys.executable, str(probe), "--device-ids"], timeout_s=30)
+    visible_devices = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")
+    ids = _acl_device_ids(observed, visible_devices, warnings) if observed else []
     summary = query("npu_smi", ["npu-smi", "info"], timeout_s=30, attempts=2)
     topology = query("topology", ["npu-smi", "info", "-t", "topo"])
     rdma = query("ibv_devinfo", ["ibv_devinfo"])
-    devices = _parse_devices(summary)
-    visible_devices = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")
-    try:
-        runtime_ids = (list(device_ids) if device_ids is not None else
-                       list(range(len(visible_devices.split(",")))) if visible_devices else
-                       [device["device_id"] for device in devices])
-        runtime_by_inventory = dict(zip(map_visible_device_ids(visible_devices, runtime_ids), runtime_ids))
-    except BenchmarkError as exc:
-        runtime_by_inventory = {}
-        warnings.append(str(exc))
+    devices = _device_inventory(ids, summary, warnings)
     for device in devices:
+        runtime_id = device["device_id"]
         device["capabilities"] = {
             name: {"value": None, "status": "unknown", "source": None}
             for name in ("vector_cores", "ub_bytes")}
-        if device["device_id"] not in runtime_by_inventory:
+        if device_ids is not None and runtime_id not in device_ids:
             continue
-        device_id = device["device_id"]
-        runtime_id = runtime_by_inventory[device_id]
         key = f"acl_vector_cores_{runtime_id}"
-        probe = Path(__file__).with_name("vector_core_probe.py")
         observed = query(key, [sys.executable, str(probe), str(runtime_id)], timeout_s=30)
         match = re.fullmatch(rf"{runtime_id} (aclrtGetDeviceInfo|aclGetDeviceCapability) ([1-9][0-9]*)", observed)
         if match:
@@ -228,9 +283,11 @@ def collect_environment(*, project_root=PROJECT_ROOT, sysfs=Path("/sys/class/inf
                 "value": int(match[2]), "status": "observed", "source": f"{key}: {match[1]}(device={runtime_id})"}
         elif probes[key]["returncode"] == 0:
             warnings.append(f"{key}: incomplete ACL response for runtime device {runtime_id}")
-        prefix = ["hccn_tool", "-i", str(device_id)]
-        address = query(f"hccn_ip_{device_id}", prefix + ["-ip", "-g"])
-        health = query(f"hccn_health_{device_id}", prefix + ["-net_health", "-g"])
+        if device["physical_id"] is None:
+            continue
+        prefix = ["hccn_tool", "-i", str(device["physical_id"])]
+        address = query(f"hccn_ip_{device['logical_id']}", prefix + ["-ip", "-g"])
+        health = query(f"hccn_health_{device['logical_id']}", prefix + ["-net_health", "-g"])
         match = re.search(r"\b(?:ip(?:addr|_addr(?:ess)?|\s+address)?|address)\s*[:=]\s*(\S+)", address, re.I)
         device["roce"]["ip"] = match[1] if match else None
         match = re.search(r"net health status\s*:\s*(\S+)", health, re.I)
@@ -244,7 +301,7 @@ def collect_environment(*, project_root=PROJECT_ROOT, sysfs=Path("/sys/class/inf
         "shmem_dirty", ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], project_root
     )
     if not devices:
-        warnings.append("No NPU device rows recognized; Plan cannot assume a platform or device IDs.")
+        warnings.append("No visible ACL devices found. Check the acl_device_ids probe and ASCEND_RT_VISIBLE_DEVICES.")
     for name, version in (("CANN", cann), ("HDK", hdk)):
         if version["version"] is None:
             warnings.append(f"{name} version unavailable; check its version.info and environment paths.")

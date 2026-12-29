@@ -34,7 +34,7 @@ def _chart_key(conditions, axis):
         launch = {k: v for k, v in config["launch"].items() if k not in ("world_size", "rank_map")}
         config = dict(config, launch=launch)
         case = {k: v for k, v in case.items() if k != "participants_list"}
-        # Probe descriptions include the physical device ID, even on identical cards.
+        # Probe descriptions include runtime device IDs, even on identical cards.
         profiles = {fingerprint({name: (item.get("value"), item["status"]) for name, item in caps.items()})
                     for _, caps in conditions["devices"]}
         conditions = dict(conditions, devices=sorted(profiles))
@@ -51,7 +51,7 @@ def _team_pe_series(summaries, runs):
     for run in runs:
         if run["has_coverage"] and run["plan"]["plan"]["config"]["case"] in TEAM_SCOPES:
             plan = run["plan"]["plan"]
-            devices = {d["pe"]: (d["inventory_device_id"], d["capabilities"]) for d in plan["target"]["devices"]}
+            devices = {d["pe"]: (d["logical_id"], d["capabilities"]) for d in plan["target"]["devices"]}
             layouts[run["run_id"]] = [
                 (r, devices[r["pe"]])
                 for r in sorted(plan["config"]["launch"]["rank_map"], key=lambda r: r["pe"])
@@ -107,7 +107,7 @@ def _summary(artifact, run_id, index, rows):
                       products=artifact["build"]["sha256"], source=build["source"], compiler=build["compiler"],
                       flags=build["compile_environment"], suite=software.get("shmem"),
                       cann=build["cann_version"], hdk=software.get("hdk", {}).get("version"),
-                      devices=[(d["inventory_device_id"], d["capabilities"]) for d in target["devices"]],
+                      devices=[(d["logical_id"], d["capabilities"]) for d in target["devices"]],
                       communication=env["host"].get("communication_environment"), completion=completion,
                       timing={k: timing[k] for k in ("source", "scope", "sample_scope", "frequency_hz", "frequency_source")})
     dimensions = dict(size_bytes=size, cores=res["cores"], pe_count=c["launch"]["world_size"],

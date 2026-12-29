@@ -10,7 +10,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from ..common import BenchmarkError, map_visible_device_ids, require, write_json
+from ..common import BenchmarkError, require, write_json
 from .environment_json_validator import validate_environment
 from .machine_environment_collector import collect_environment
 
@@ -39,17 +39,13 @@ def main(argv=None):
         errors.append('CANN home/version unavailable; checked ASCEND_HOME_PATH, ASCEND_TOOLKIT_HOME and PATH bisheng. '
                       'Source the selected CANN set_env.sh in this shell before collecting.')
     if not snapshot['devices']:
-        probe = snapshot['probes'].get('npu_smi', {})
+        probe = snapshot['probes'].get('acl_device_ids', {})
         errors.append('NPU inventory unavailable: ' +
-                      (probe.get('error') or probe.get('stderr') or 'no recognized device rows'))
+                      (probe.get('error') or probe.get('stderr') or 'no visible ACL devices'))
     elif args.device_ids is not None:
-        try:
-            used = map_visible_device_ids(snapshot['host'].get('ascend_rt_visible_devices'), args.device_ids)
-            missing = sorted(set(used) - {device['device_id'] for device in snapshot['devices']})
-            if missing:
-                errors.append('requested inventory devices not observed: ' + str(missing))
-        except BenchmarkError as exc:
-            errors.append(str(exc))
+        missing = sorted(set(args.device_ids) - {device['device_id'] for device in snapshot['devices']})
+        if missing:
+            errors.append('requested runtime devices not observed: ' + str(missing))
     if errors:
         print(f'environment: collection incomplete; diagnostic snapshot saved to {args.output}', file=sys.stderr)
         for error in errors:

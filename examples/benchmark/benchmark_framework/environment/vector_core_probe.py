@@ -5,13 +5,39 @@
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
-"""Read the same ACL device attributes as validate_vector_capacity in an isolated process."""
+"""Query visible devices or the Vector Core count in an isolated ACL process."""
 import ctypes
+import json
 import sys
 
 
-def read_vector_cores(runtime_id):
-    if not 0 <= runtime_id <= 0xffffffff:
+def _device_ids(acl):
+    """Return (logical ID, physical ID) in ACL user-device order."""
+    count = ctypes.c_uint32()
+    acl.aclrtGetDeviceCount.argtypes = [ctypes.POINTER(ctypes.c_uint32)]
+    status = acl.aclrtGetDeviceCount(ctypes.byref(count))
+    if status:
+        raise RuntimeError(f"aclrtGetDeviceCount returned {status}")
+
+    def read_id(query, user):
+        if query is None:
+            return None
+        query.argtypes = [ctypes.c_int32, ctypes.POINTER(ctypes.c_int32)]
+        value = ctypes.c_int32(-1)
+        if query(user, ctypes.byref(value)) == 0 and value.value >= 0:
+            return value.value
+        return None
+
+    logic = (getattr(acl, "aclrtGetLogicDevIdByUserDevId", None) or
+             getattr(acl, "rtGetLogicDevIdByUserDevId", None))
+    # The deprecated physical-ID API also takes a user ID.
+    physical = (getattr(acl, "aclrtGetPhyDevIdByUserDevId", None) or
+                getattr(acl, "aclrtGetPhyDevIdByLogicDevId", None))
+    return [(read_id(logic, user), read_id(physical, user)) for user in range(count.value)]
+
+
+def _probe(runtime_id=None):
+    if runtime_id is not None and not 0 <= runtime_id <= 0xffffffff:
         raise ValueError(f"ACL runtime device ID {runtime_id} is outside uint32")
     acl = ctypes.CDLL("libascendcl.so")
     acl.aclInit.argtypes = [ctypes.c_char_p]
@@ -20,6 +46,8 @@ def read_vector_cores(runtime_id):
     if status:
         raise RuntimeError(f"aclInit returned {status}")
     try:
+        if runtime_id is None:
+            return _device_ids(acl)
         # aclrtDevAttr::ACL_DEV_ATTR_VECTOR_CORE_NUM and the legacy
         # aclDeviceInfo::ACL_DEVICE_INFO_VECTOR_CORE_NUM have different ABI values.
         for name, attribute in (("aclrtGetDeviceInfo", 201), ("aclGetDeviceCapability", 1)):
@@ -44,9 +72,12 @@ def read_vector_cores(runtime_id):
 
 
 if __name__ == "__main__":
-    device_id = int(sys.argv[1])
     try:
-        api, cores = read_vector_cores(device_id)
+        if sys.argv[1] == "--device-ids":
+            print("ACL_DEVICE_IDS", json.dumps(_probe()))
+        else:
+            device_id = int(sys.argv[1])
+            api, cores = _probe(device_id)
+            print(device_id, api, cores)
     except (AttributeError, OSError, RuntimeError, ValueError) as exc:
         sys.exit(str(exc))
-    print(device_id, api, cores)

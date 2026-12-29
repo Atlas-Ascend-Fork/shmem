@@ -9,6 +9,7 @@
 from ..common import (
     COMMUNICATION_VARIABLES,
     RDMA_BACKENDS,
+    parse_device_visibility,
     require,
 )
 
@@ -54,6 +55,21 @@ def validate_host_software(value):
             "environment: invalid CANN home")
 
 
+def validate_device_ids(devices, host):
+    """Check recorded bindings without changing the IDs used to select devices."""
+    visible = parse_device_visibility(host.get("ascend_rt_visible_devices"))
+    for device in devices:
+        require(isinstance(device, dict) and {"device_id", "logical_id", "physical_id"} <= device.keys(),
+                "missing device IDs; collect a new environment and regenerate the Plan")
+        runtime, logic, phy = device["device_id"], device["logical_id"], device["physical_id"]
+        require(type(runtime) is int and runtime >= 0 and type(logic) is int and logic >= 0
+                and (phy is None or type(phy) is int and phy >= 0), "invalid device IDs")
+        require(not visible or (runtime < len(visible) and visible[runtime] == logic),
+                "device IDs conflict with ASCEND_RT_VISIBLE_DEVICES")
+    for key in ("device_id", "logical_id"):
+        require(len({d[key] for d in devices}) == len(devices), f"duplicate {key}")
+
+
 def validate_environment(value):
     """Check the independent snapshot contract; unknown facts remain null."""
     require(isinstance(value, dict), "environment snapshot must be an object")
@@ -61,17 +77,13 @@ def validate_environment(value):
     validate_host_software(value)
     for name in ("devices", "rdma_devices"):
         require(isinstance(value.get(name), list), f"environment: {name} must be an array")
-    ids = []
+    validate_device_ids(value["devices"], value["host"])
     for device in value["devices"]:
-        require(isinstance(device, dict) and type(device.get("device_id")) is int and device["device_id"] >= 0,
-                "environment: invalid NPU device_id")
-        ids.append(device["device_id"])
         require("soc_type" in device and (device["soc_type"] is None or isinstance(device["soc_type"], str)),
                 "environment: missing or invalid device SoC")
         require(isinstance(device.get("memory", {}), dict) and isinstance(device.get("roce", {}), dict),
                 "environment: device memory/roce must be objects")
         validate_capabilities(device.get("capabilities", {}))
-    require(len(ids) == len(set(ids)), "environment: duplicate device_id")
     names = []
     for nic in value["rdma_devices"]:
         require(isinstance(nic, dict) and isinstance(nic.get("name"), str) and nic["name"],

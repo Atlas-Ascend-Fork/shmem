@@ -10,7 +10,7 @@ import re
 
 from ...common import fingerprint, read_json, require, require_format
 from ...common.p2p_qp_layout import P2P_EXECUTION_CONTRACT
-from ...environment.environment_json_validator import validate_capabilities, validate_host_software
+from ...environment.environment_json_validator import validate_capabilities, validate_device_ids, validate_host_software
 from ...schema import resolve
 from ..build.spec import (BUILD_TARGET, LIBRARIES, _build_feature, _validate_target, binary_path,
                           build_identity, local_ranks)
@@ -45,15 +45,16 @@ def verify_plan(artifact):
         products = artifact["build"]["sha256"]
         require(products.keys() == {BUILD_TARGET, *LIBRARIES} and
                 all(re.fullmatch("[0-9a-f]{64}", digest) for digest in products.values()), "invalid ready build evidence")
-    ranks, ids = local_ranks(env["host"], config["launch"])
+    ranks = local_ranks(env["host"], config["launch"])
     devices = target["devices"]
     require(len(ranks) == len(devices), "plan: invalid local WORLD")
-    for rank, physical, device in zip(ranks, ids, devices):
+    validate_device_ids(devices, env["host"])
+    for rank, device in zip(ranks, devices):
         validate_capabilities(device["capabilities"])
         cores = device["capabilities"].get("vector_cores", {})
         observed = cores.get("status") == "observed"
         require(all(type(device[k]) is type(rank[k]) and rank[k] == device[k] for k in ("pe", "host", "device_id"))
-                and device["inventory_device_id"] == physical and device["soc_type"] == target["soc_type"]
+                and device["soc_type"] == target["soc_type"]
                 and device["vector_capacity"] == ("observed" if observed else "runtime")
                 and (not observed or config["resources"]["cores"] <= cores["value"]),
                 "plan: invalid PE/device binding or capacity")

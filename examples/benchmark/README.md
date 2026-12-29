@@ -23,7 +23,8 @@ bash build.sh --help
 python3 -m pip install -r requirements-benchmark.txt
 ```
 
-- 确认 `launch.rank_map` 中的设备号与当前进程可见的逻辑设备号一致。使用 RDMA 前检查网络连通性。
+- `launch.rank_map`、环境快照和 Plan 中的 `device_id` 都是进程内编号。设置 `ASCEND_RT_VISIBLE_DEVICES=4,7` 后，配置中的 0、1 对应逻辑编号 `logical_id` 4、7。快照和 Plan 还记录物理编号 `physical_id`，查不到时为 `null`。旧快照和旧 Plan 需要重新生成。
+- 使用 RDMA 前检查网络连通性。
 - 运行 Team 或 Atomic 前，检查 `bash build.sh --help` 中的 `--case` 选项。若仅列出 `p2p`，请使用包含相应 Suite、构建脚本和 CMake 目标的源码版本。
 - Ascend950 构建依赖 nlohmann/json v3.11.3。构建脚本在仓库根目录下查找 `3rdparty/json/single_include/nlohmann/json.hpp`。依赖目录不存在时脚本会用 Git 下载，离线构建请提前准备。
 
@@ -320,7 +321,7 @@ Aggregate 每批在一个 QP 上提交 `n` 次操作时，该 QP 的 UB 工作�
 显式 QP 的 P2P worker 在 `--native-features` 中还会报告映射协议 `p2p_execution_contract=qp-map-v3`。
 
 以下命令从 `examples/benchmark` 目录执行，在 Ascend950 上构建并运行 MTE。按安装位置调整 CANN 环境脚本路径。
-用 `npu-smi info` 确认本机两张空闲、互通的设备，替换示例的 0 和 1。如果限制了可见设备，请传入当前进程的逻辑设备号。
+用 `npu-smi info` 确认本机两张空闲、互通的设备。下方 `DEV0` 和 `DEV1` 使用进程内编号。例如设置 `ASCEND_RT_VISIBLE_DEVICES=4,7` 后，仍填 0 和 1。
 
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
