@@ -65,13 +65,13 @@ __aicore__ inline void run_incast_phase(
 }
 
 template <typename T, aclshmem_benchmark_backend_t B, bool IS_PUT>
-__global__ __vector__ void incast_correctness_kernel(uint64_t ffts_addr, GM_ADDR dst, GM_ADDR src, IncastParams params)
+ACLSHMEM_GLOBAL_VECTOR void incast_correctness_kernel(uint64_t ffts_addr, GM_ADDR dst, GM_ADDR src, IncastParams params)
 {
     run_incast_phase<T, B, IS_PUT>(ffts_addr, dst, src, params, nullptr, nullptr, 0, 1);
 }
 
 template <typename T, aclshmem_benchmark_backend_t B, bool IS_PUT>
-__global__ __vector__ void incast_measurement_kernel(
+ACLSHMEM_GLOBAL_VECTOR void incast_measurement_kernel(
     uint64_t ffts_addr, GM_ADDR dst, GM_ADDR src, IncastParams params, GM_ADDR duration, GM_ADDR core_durations,
     uint32_t warmup, uint32_t rounds)
 {

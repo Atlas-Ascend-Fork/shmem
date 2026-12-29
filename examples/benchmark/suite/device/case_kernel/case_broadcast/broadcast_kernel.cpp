@@ -68,14 +68,14 @@ __aicore__ inline void run_broadcast_phase(
 }
 
 template <typename T, aclshmem_benchmark_backend_t B, bool IS_PUT>
-__global__ __vector__ void broadcast_correctness_kernel(
+ACLSHMEM_GLOBAL_VECTOR void broadcast_correctness_kernel(
     uint64_t ffts_addr, GM_ADDR dst, GM_ADDR src, BroadcastParams params)
 {
     run_broadcast_phase<T, B, IS_PUT>(ffts_addr, dst, src, params, nullptr, nullptr, 0, 1);
 }
 
 template <typename T, aclshmem_benchmark_backend_t B, bool IS_PUT>
-__global__ __vector__ void broadcast_measurement_kernel(
+ACLSHMEM_GLOBAL_VECTOR void broadcast_measurement_kernel(
     uint64_t ffts_addr, GM_ADDR dst, GM_ADDR src, BroadcastParams params, GM_ADDR duration, GM_ADDR core_durations,
     uint32_t warmup, uint32_t rounds)
 {

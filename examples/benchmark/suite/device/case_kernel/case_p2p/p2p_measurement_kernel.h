@@ -59,7 +59,7 @@ __aicore__ inline void p2p_publish_result(
 }
 
 template <typename T, class Shape, class Submit, class Channel>
-__global__ __vector__ void p2p_measurement_kernel(
+ACLSHMEM_GLOBAL_VECTOR void p2p_measurement_kernel(
     uint64_t ffts_addr, GM_ADDR src_gva, GM_ADDR dst_gva, uint64_t payload_bytes, uint64_t core_offset_bytes,
     uint64_t slot_stride_bytes, GM_ADDR signals, GM_ADDR durations, uint32_t cores, uint32_t peer,
     uint32_t ub_capacity_bytes, uint32_t is_bidirectional, uint32_t sync_id, uint32_t relay_pe, uint32_t is_l2_enabled,
