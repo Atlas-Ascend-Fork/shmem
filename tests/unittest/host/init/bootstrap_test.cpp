@@ -9,9 +9,12 @@
  */
 #include <gtest/gtest.h>
 
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -84,11 +87,35 @@ TEST(BootstrapTest, MissingSoFails)
 
 TEST(BootstrapTest, ModeSwitching)
 {
-    // should handle MPI and DEFAULT modes
-    int rc = try_bootstrap(ACLSHMEMX_INIT_WITH_MPI);
-    EXPECT_NE(rc, ACLSHMEM_SUCCESS); // MPI so usually not present
-    rc = try_bootstrap(ACLSHMEMX_INIT_WITH_DEFAULT);
+    // Isolate the MPI bootstrap probe in a child process so loading aclshmem_bootstrap_mpi.so
+    // (RTLD_NODELETE) and calling MPI_Init/MPI_Finalize never pollutes the gtest main process.
+    // For example, MPICH installs a SIGUSR1 handler in MPI_Init and leaves it registered after
+    // MPI_Finalize.
+    std::fflush(nullptr);
+    pid_t pid = fork();
+    ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
+    if (pid == 0) {
+        int rc = try_bootstrap(ACLSHMEMX_INIT_WITH_MPI);
+        if (rc == ACLSHMEM_SUCCESS) {
+            const int fin_rc = aclshmemi_bootstrap_finalize();
+            _exit(fin_rc == ACLSHMEM_SUCCESS ? 0 : 2);
+        }
+        // When aclshmem_bootstrap_mpi.so is absent or MPI cannot initialize, non-success is expected.
+        _exit(0);
+    }
+
+    int status = 0;
+    pid_t waited = -1;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    ASSERT_EQ(waited, pid);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+
+    int rc = try_bootstrap(ACLSHMEMX_INIT_WITH_DEFAULT);
     // rc either success or invalid_value depending on so presence
+    (void)rc;
     aclshmemi_bootstrap_finalize();
 }
 

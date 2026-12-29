@@ -302,6 +302,15 @@ const std::string& get_multi_instance_port_range()
     return port_range;
 }
 
+[[noreturn]] static void terminate_child_process(int sig)
+{
+    // Restore default disposition so a signal handler installed by a third-party library
+    // cannot swallow SIGUSR1/SIGUSR2 and let the forked worker return into GoogleTest.
+    std::signal(sig, SIG_DFL);
+    std::raise(sig);
+    _exit(127);
+}
+
 void test_mutil_task(std::function<void(int, int, uint64_t)> func, uint64_t local_mem_size, int process_count)
 {
     constexpr int child_skipped = 77;
@@ -315,7 +324,7 @@ void test_mutil_task(std::function<void(int, int, uint64_t)> func, uint64_t loca
             if (!::testing::Test::HasFailure() && ::testing::Test::IsSkipped()) {
                 _exit(child_skipped);
             }
-            raise(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
+            terminate_child_process(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
         }
     }
     int skipped = 0;
@@ -454,22 +463,22 @@ void test_mutil_task_with_uid(
                 if (write_full(uid_pipe[1], &ret, sizeof(ret)) != sizeof(ret) ||
                     write_full(uid_pipe[1], &uid, sizeof(uid)) != sizeof(uid)) {
                     close(uid_pipe[1]);
-                    raise(SIGUSR2);
+                    terminate_child_process(SIGUSR2);
                 }
                 close(uid_pipe[1]);
                 func(i + test_first_rank, test_global_ranks, local_mem_size, uid);
-                raise(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
+                terminate_child_process(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
             }
             close(uid_pipe[1]);
 
             if (read_full(dist_pipes[i][0], &uid, sizeof(uid)) != sizeof(uid)) {
                 close(dist_pipes[i][0]);
-                raise(SIGUSR2);
+                terminate_child_process(SIGUSR2);
             }
             close(dist_pipes[i][0]);
 
             func(i + test_first_rank, test_global_ranks, local_mem_size, uid);
-            raise(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
+            terminate_child_process(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
         }
     }
 
@@ -609,16 +618,16 @@ void test_mutil_task_uid_loop(
                 if (i == 0) {
                     int ret = aclshmemx_get_uniqueid(&uid);
                     if (ret != ACLSHMEM_SUCCESS || uid.version != ACLSHMEM_UNIQUEID_VERSION) {
-                        raise(SIGUSR2);
+                        terminate_child_process(SIGUSR2);
                     }
                     for (int j = 1; j < process_count; ++j) {
                         if (write_full(uid_to_rank[j][1], &uid, sizeof(uid)) != sizeof(uid)) {
-                            raise(SIGUSR2);
+                            terminate_child_process(SIGUSR2);
                         }
                     }
                 } else {
                     if (read_full(uid_to_rank[i][0], &uid, sizeof(uid)) != sizeof(uid)) {
-                        raise(SIGUSR2);
+                        terminate_child_process(SIGUSR2);
                     }
                 }
                 func(i + test_first_rank, test_global_ranks, local_mem_size, uid);
@@ -634,7 +643,7 @@ void test_mutil_task_uid_loop(
             } else {
                 close(uid_to_rank[i][0]);
             }
-            raise(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
+            terminate_child_process(::testing::Test::HasFailure() ? SIGUSR2 : SIGUSR1);
         }
     }
 
