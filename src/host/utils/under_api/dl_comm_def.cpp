@@ -31,7 +31,7 @@ HybmGvaVersion checkVer = HYBM_GVA_UNKNOWN;
 static std::string cachedCannVersion;
 static std::once_flag cannVersionOnce;
 
-HybmGvaVersion HybmGetGvaVersion() { return checkVer; }
+HybmGvaVersion aclshmemi_get_gva_version() { return checkVer; }
 
 static std::vector<int32_t> ParseVersion(const std::string& ver)
 {

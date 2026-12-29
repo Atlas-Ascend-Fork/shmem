@@ -15,8 +15,8 @@
 
 #include "mem_entity_def.h"
 
-int32_t HybmGetInitDeviceId();
+int32_t aclshmemi_get_init_device_id();
 
-bool HybmHasInited();
+bool aclshmemi_has_inited();
 
 #endif // MEM_FABRIC_HYBRID_HYBM_COMMON_INCLUDE_H

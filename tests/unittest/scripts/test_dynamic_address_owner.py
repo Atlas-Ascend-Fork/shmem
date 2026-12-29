@@ -91,7 +91,7 @@ int HalGvaPrecheck(){return 0;}
 int hybm_load_library(){return 0;}
 int gvaVersion=4, legacyFd=7, legacyCalls=0;
 AscendSocType testSoc=ASCEND_950;
-int HybmGetGvaVersion(){return gvaVersion;}
+int aclshmemi_get_gva_version(){return gvaVersion;}
 namespace shm {
 struct DlApi {static int LoadLibrary(){return 0;} static void CleanupLibrary() {assert(!live);} static AscendSocType GetAscendSocType(){return testSoc;}};
 struct DlAclApi {static int RtGetLogicDevIdByUserDevId(int id,int* out){*out=id;return 0;} static int AclrtSetDevice(int id){currentDevice=id;return 0;}};

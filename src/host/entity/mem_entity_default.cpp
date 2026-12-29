@@ -87,13 +87,13 @@ int32_t MemEntityDefault::SetThreadAclDevice()
     if (isSetDevice_) {
         return ACLSHMEM_SUCCESS;
     }
-    auto ret = DlAclApi::AclrtSetDevice(HybmGetInitDeviceId());
+    auto ret = DlAclApi::AclrtSetDevice(aclshmemi_get_init_device_id());
     if (ret != ACLSHMEM_SUCCESS) {
-        SHM_LOG_ERROR("Set device id to be " << HybmGetInitDeviceId() << " failed: " << ret);
+        SHM_LOG_ERROR("Set device id to be " << aclshmemi_get_init_device_id() << " failed: " << ret);
         return ret;
     }
     isSetDevice_ = true;
-    SHM_LOG_DEBUG("Set device id to be " << HybmGetInitDeviceId() << " success.");
+    SHM_LOG_DEBUG("Set device id to be " << aclshmemi_get_init_device_id() << " success.");
     return ACLSHMEM_SUCCESS;
 }
 
@@ -952,7 +952,7 @@ int32_t MemEntityDefault::ImportForTransport(const ExchangeInfoReader desc[], ui
 Result MemEntityDefault::InitSegment()
 {
     SHM_LOG_DEBUG("Initialize segment with type: " << std::hex << static_cast<uint32_t>(options_.memType));
-    if (HybmHasMemType(options_.memType, hybm_mem_type::HYBM_MEM_TYPE_DEVICE)) {
+    if (aclshmemi_has_mem_type(options_.memType, hybm_mem_type::HYBM_MEM_TYPE_DEVICE)) {
         auto ret = InitHbmSegment();
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("InitHbmSegment() failed: " << ret);
@@ -960,7 +960,7 @@ Result MemEntityDefault::InitSegment()
         }
     }
 
-    if (HybmHasMemType(options_.memType, hybm_mem_type::HYBM_MEM_TYPE_HOST)) {
+    if (aclshmemi_has_mem_type(options_.memType, hybm_mem_type::HYBM_MEM_TYPE_HOST)) {
         auto ret = InitDramSegment();
         if (ret != ACLSHMEM_SUCCESS) {
             SHM_LOG_ERROR("InitDramSegment() failed: " << ret);
@@ -979,7 +979,7 @@ Result MemEntityDefault::InitHbmSegment()
     }
     segmentOptions.size = options_.deviceVASpace;
     segmentOptions.segType = HYBM_MST_HBM;
-    segmentOptions.devId = HybmGetInitDeviceId();
+    segmentOptions.devId = aclshmemi_get_init_device_id();
     segmentOptions.role = options_.role;
     segmentOptions.dataOpType = options_.bmDataOpType;
     segmentOptions.rankId = options_.rankId;
@@ -1001,7 +1001,7 @@ Result MemEntityDefault::InitDramSegment()
 
     MemSegmentOptions segmentOptions;
     segmentOptions.size = options_.hostVASpace;
-    segmentOptions.devId = HybmGetInitDeviceId();
+    segmentOptions.devId = aclshmemi_get_init_device_id();
     segmentOptions.segType = HYBM_MST_DRAM;
     segmentOptions.rankId = options_.rankId;
     segmentOptions.rankCnt = options_.rankCount;

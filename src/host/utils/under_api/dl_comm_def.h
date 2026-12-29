@@ -91,7 +91,7 @@ struct ShareHandleAttr {
 #define MEM_RSV_TYPE_REMOTE_MAP_BIT 9 /* this va only map remote addr, not create double page table */
 #define MEM_RSV_TYPE_REMOTE_MAP (0x1u << MEM_RSV_TYPE_REMOTE_MAP_BIT)
 
-HybmGvaVersion HybmGetGvaVersion();
+HybmGvaVersion aclshmemi_get_gva_version();
 
 std::string GetCannVersion();
 bool CannVersionCheck(const std::string& requiredVer);

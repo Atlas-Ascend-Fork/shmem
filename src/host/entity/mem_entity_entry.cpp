@@ -86,7 +86,7 @@ int32_t hybm_retry_pending_meta(void)
 #endif
 }
 
-int32_t HybmGetInitDeviceId() { return inited_device_id; }
+int32_t aclshmemi_get_init_device_id() { return inited_device_id; }
 
 uint64_t hybm_get_meta_base(void)
 {
@@ -200,7 +200,7 @@ HYBM_API int32_t hybm_init(int32_t deviceId, uint64_t flags)
 #if ACLSHMEM_DYNAMIC_META
     // Legacy data-heap mappers still need the device/fd setup even though
     // metadata itself no longer uses the legacy GVA allocation path.
-    if (soc_type != AscendSocType::ASCEND_950 && HybmGetGvaVersion() != HYBM_GVA_V4) {
+    if (soc_type != AscendSocType::ASCEND_950 && aclshmemi_get_gva_version() != HYBM_GVA_V4) {
         int32_t fd = shm::DlHalApi::GetFd();
         if (fd < 0) {
             SHM_LOG_ERROR("legacy HAL device fd is unavailable");
@@ -232,7 +232,7 @@ HYBM_API int32_t hybm_init(int32_t deviceId, uint64_t flags)
     }
     metaCleanupPending = false;
 #else
-    if ((soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
+    if ((soc_type == AscendSocType::ASCEND_950) || (aclshmemi_get_gva_version() == HYBM_GVA_V4)) {
         ret = init_meta_memory_for_modern(&globalMemoryBase, allocSize);
     } else {
         ret = init_meta_memory_for_legacy(&globalMemoryBase, allocSize, flags);
@@ -260,7 +260,7 @@ int32_t hybm_uninit_with_status(void)
     return CleanupMetaLocked();
 #else
     int ret = 0;
-    if ((soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
+    if ((soc_type == AscendSocType::ASCEND_950) || (aclshmemi_get_gva_version() == HYBM_GVA_V4)) {
         if (g_baseAddr != 0ULL) {
             ret = shm::DlHalApi::HalMemUnmap(reinterpret_cast<void*>(HYBM_DEVICE_META_ADDR));
             SHM_LOG_INFO("unmap meta info res: " << ret);
