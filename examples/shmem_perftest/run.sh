@@ -33,8 +33,9 @@ LOOP_COUNT="1000"
 # 默认UB size(KB)
 UB_SIZE="16"
 QP_NUM="2"
-# 默认SHMEM内存类型: hbm/dram，仅shmem模式使用
-MEMORY_TYPE="hbm"
+# MTE 默认使用 D2D，兼容旧版内存类型参数
+MEMORY_TYPE=""
+DIRECTION=""
 # 批量提交粒度（仅 BW 路径）：0=普通 NBI 全异步(默认)，1=每次后 quiet，>1=每批 defer/submit 后 quiet
 BATCH="0"
 # 默认运行模式: ascendc/mte/udma/simt/all (all表示全跑)
@@ -62,7 +63,7 @@ function usage() {
     echo "  --exponent-range <min> <max>    设置数据量的幂数范围"
     echo "  --loop-count <count>            设置循环次数"
     echo "  --ub-size <size>                设置UB size(KB), 默认16"
-    echo "  --memory-type <hbm|dram>        设置SHMEM内存类型, 默认hbm"
+    echo "  --direction <d2d|h2h|d2h|h2d>   设置 MTE 搬运方向，默认 d2d，仅用于 -m mte 或 all"
     echo "  --batch <N>                     BW 路径批量控制；具体 defer/submit/quiet 语义以各子示例 README 为准"
     echo "  -pes <size>                     设置PE大小"
     echo "  -ipport <ip:port>               设置IP端口"
@@ -180,6 +181,14 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             ;;
+        --direction)
+            if [[ ! "$2" =~ ^(d2d|h2h|d2h|h2d)$ ]]; then
+                echo "Error: --direction requires d2d, h2h, d2h or h2d" >&2
+                exit 1
+            fi
+            DIRECTION="$2"
+            shift 2
+            ;;
         --memory-type)
             if [ -n "$2" ]; then
                 MEMORY_TYPE="$2"
@@ -269,11 +278,23 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-VALID_MEMORY_TYPES="hbm dram"
-if [[ ! " $VALID_MEMORY_TYPES " =~ " $MEMORY_TYPE " ]]; then
-    echo "错误: SHMEM内存类型必须是 'hbm' 或 'dram'"
+if [[ -n "$DIRECTION" && "$MODE" != mte && "$MODE" != all ]]; then
+    echo "Error: --direction requires -m mte or -m all" >&2
     exit 1
 fi
+# 兼容旧命令，后续统一使用搬运方向。
+if [[ -n "$MEMORY_TYPE" ]]; then
+    if [[ -n "$DIRECTION" ]]; then
+        echo "Error: use either --direction or --memory-type" >&2
+        exit 1
+    fi
+    case "$MEMORY_TYPE" in
+        hbm) DIRECTION=d2d ;;
+        dram) DIRECTION=h2h ;;
+        *) echo "Error: --memory-type requires hbm or dram" >&2; exit 1 ;;
+    esac
+fi
+DIRECTION=${DIRECTION:-d2d}
 
 if [ -n "$BLOCK_LIST" ] && [[ "$MODE" == "udma" || "$MODE" == "all" ]]; then
     echo "WARN: --block-list takes effect for ascendc/mte/simt_rma_perftest; UDMA uses one block per QP via -b/--block-size."
@@ -292,7 +313,7 @@ fi
 echo "幂数范围: $MIN_EXPONENT-$MAX_EXPONENT"
 echo "循环次数: $LOOP_COUNT"
 echo "UB size(KB): $UB_SIZE"
-echo "SHMEM内存类型: $MEMORY_TYPE"
+echo "MTE 传输配置: --direction $DIRECTION"
 echo "运行模式: $MODE"
 echo "PE_SIZE: $PE_SIZE, GNPU_NUM: $GNPU_NUM"
 echo "FIRST_NPU: $FIRST_NPU, FIRST_PE: $FIRST_PE"
@@ -352,13 +373,17 @@ if [[ "$MODE" == "mte" || "$MODE" == "all" ]]; then
         echo "WARN: mte_perftest does not support -t $TEST_TYPE (supports: $MTE_VALID_TT). Skipping mte_perftest."
     else
         echo -e "\n========== Running mte_perftest =========="
+        MTE_ARGS=(-t "$TEST_TYPE" -d "$DATA_TYPE")
         if [ -n "$BLOCK_LIST" ]; then
-            echo "Command: bash ${SCRIPT_DIR}/mte_perftest/run.sh -t \"$TEST_TYPE\" -d \"$DATA_TYPE\" --block-list \"$BLOCK_LIST\" --exponent-range \"$MIN_EXPONENT\" \"$MAX_EXPONENT\" --loop-count \"$LOOP_COUNT\" -pes \"$PE_SIZE\" -ipport \"$IPPORT\" -gnpus \"$GNPU_NUM\" -fnpu \"$FIRST_NPU\" -fpe \"$FIRST_PE\" --ub-size \"$UB_SIZE\" --memory-type \"$MEMORY_TYPE\""
-            bash "${SCRIPT_DIR}/mte_perftest/run.sh" -t "$TEST_TYPE" -d "$DATA_TYPE" --block-list "$BLOCK_LIST" --exponent-range "$MIN_EXPONENT" "$MAX_EXPONENT" --loop-count "$LOOP_COUNT" -pes "$PE_SIZE" -ipport "$IPPORT" -gnpus "$GNPU_NUM" -fnpu "$FIRST_NPU" -fpe "$FIRST_PE" --ub-size "$UB_SIZE" --memory-type "$MEMORY_TYPE"
+            MTE_ARGS+=(--block-list "$BLOCK_LIST")
         else
-            echo "Command: bash ${SCRIPT_DIR}/mte_perftest/run.sh -t \"$TEST_TYPE\" -d \"$DATA_TYPE\" --block-range \"$MIN_BLOCK_SIZE\" \"$MAX_BLOCK_SIZE\" --exponent-range \"$MIN_EXPONENT\" \"$MAX_EXPONENT\" --loop-count \"$LOOP_COUNT\" -pes \"$PE_SIZE\" -ipport \"$IPPORT\" -gnpus \"$GNPU_NUM\" -fnpu \"$FIRST_NPU\" -fpe \"$FIRST_PE\" --ub-size \"$UB_SIZE\" --memory-type \"$MEMORY_TYPE\""
-            bash "${SCRIPT_DIR}/mte_perftest/run.sh" -t "$TEST_TYPE" -d "$DATA_TYPE" --block-range "$MIN_BLOCK_SIZE" "$MAX_BLOCK_SIZE" --exponent-range "$MIN_EXPONENT" "$MAX_EXPONENT" --loop-count "$LOOP_COUNT" -pes "$PE_SIZE" -ipport "$IPPORT" -gnpus "$GNPU_NUM" -fnpu "$FIRST_NPU" -fpe "$FIRST_PE" --ub-size "$UB_SIZE" --memory-type "$MEMORY_TYPE"
+            MTE_ARGS+=(--block-range "$MIN_BLOCK_SIZE" "$MAX_BLOCK_SIZE")
         fi
+        MTE_ARGS+=(--exponent-range "$MIN_EXPONENT" "$MAX_EXPONENT" --loop-count "$LOOP_COUNT"
+                   -pes "$PE_SIZE" -ipport "$IPPORT" -gnpus "$GNPU_NUM" -fnpu "$FIRST_NPU" -fpe "$FIRST_PE"
+                   --ub-size "$UB_SIZE" --direction "$DIRECTION")
+        echo "Command: bash ${SCRIPT_DIR}/mte_perftest/run.sh ${MTE_ARGS[*]}"
+        bash "${SCRIPT_DIR}/mte_perftest/run.sh" "${MTE_ARGS[@]}" || exit $?
     fi
 fi
 
@@ -377,8 +402,8 @@ if [[ "$MODE" == "udma" || "$MODE" == "all" ]]; then
     if [[ ! " $UDMA_VALID_TT " =~ " $TEST_TYPE " ]]; then
         echo "WARN: udma_perftest does not support -t $TEST_TYPE (supports: $UDMA_VALID_TT). Skipping udma_perftest."
     else
-        if [[ "$MEMORY_TYPE" != "hbm" ]]; then
-            echo "WARN: udma_perftest only operates on HBM symmetric memory; --memory-type=$MEMORY_TYPE is not forwarded to it."
+        if [[ "$DIRECTION" != d2d ]]; then
+            echo "WARN: udma_perftest only operates on HBM symmetric memory; --direction=$DIRECTION is not forwarded to it."
         fi
         UDMA_BLOCK_ARGS=()
         if [[ "$BLOCK_SIZE_PROVIDED" == "1" ]]; then

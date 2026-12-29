@@ -17,6 +17,24 @@
 #include "utils/prof/shmemi_prof.h"
 #include "perftest_common_types.h"
 
+// Untimed staging for the local HOST_SIDE slot. Never pass a device alias to aclrtMemcpy.
+extern "C" ACLSHMEM_GLOBAL_VECTOR void stage_local_host(GM_ADDR host, GM_ADDR hbm, uint32_t bytes, bool put)
+{
+    constexpr uint32_t ub_bytes = 4096;
+    auto* scratch = reinterpret_cast<__ubuf__ uint8_t*>(0);
+    if (put) {
+        aclshmemx_mte_put_nbi<uint8_t>(host, hbm, scratch, ub_bytes, bytes, aclshmem_my_pe(), 0);
+    } else {
+        aclshmemx_mte_get_nbi<uint8_t>(hbm, host, scratch, ub_bytes, bytes, aclshmem_my_pe(), 0);
+    }
+    aclshmemx_mte_quiet();
+}
+
+extern "C" void launch_local_stage(void* stream, uint8_t* host, uint8_t* hbm, uint32_t bytes, bool put)
+{
+    stage_local_host<<<1, nullptr, stream>>>(host, hbm, bytes, put);
+}
+
 template <typename T>
 __aicore__ inline void mte_perf_test_put_impl(
     uint64_t fftsAddr, GM_ADDR dst_gva, GM_ADDR src_gva, int elements, int32_t frame_id, perftest::mte_mode_t test_mode,

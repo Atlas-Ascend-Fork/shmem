@@ -8,9 +8,9 @@ mte_perftest是一个用于**测试shmem MTE（Memory Transfer Engine）性能**
 
 本示例主要用于测试以下MTE数据传输操作的性能：
 
-1. **单向Put**: 仅PE0执行put操作，将数据传输到远端PE
+1. **单向Put**: 由 `SHMEM_CYCLE_PROF_PE` 指定的 PE（默认 PE 0）将数据写入远端 PE
 2. **双向Put**: 两个PE同时执行put操作，互相传输数据
-3. **单向Get**: 仅PE0执行get操作，从远端PE读取数据
+3. **单向Get**: 由 `SHMEM_CYCLE_PROF_PE` 指定的 PE（默认 PE 0）从远端 PE 读取数据
 4. **双向Get**: 两个PE同时执行get操作，互相读取数据
 
 通过测试结果，用户可以了解MTE接口在不同场景下的性能表现。
@@ -53,8 +53,8 @@ bash scripts/build.sh -examples
 # Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples
 
-# 如需运行 --memory-type dram，需启用CANN模式编译
-# Atlas A3系列产品平台（Atlas A2系列产品不支持 DRAM 测试）
+# MTE 的 H2H、D2H 和 H2D 测试需启用 -cann 编译
+# Atlas A3系列产品平台（Atlas A2系列产品不支持 H2H 测试）
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
@@ -82,29 +82,48 @@ cd examples/shmem_perftest/mte_perftest/
 | `--block-range <min> <max>` | - | 设置核数范围 | 32-32 |
 | `--block-list <b1,b2,...>` | - | 设置核数列表 | - |
 | `--exponent <exponent>` | `-e <exponent>` | 设置数据量的幂数 (2^exponent) | - |
-| `--exponent-range <min> <max>` | - | 设置数据量的幂数范围 | 3-17 |
+| `--exponent-range <min> <max>` | - | 设置每个 block 数据量的指数范围 | 3-17 |
 | `--loop-count <count>` | - | 设置循环次数 | 1000 |
-| `--memory-type <hbm\|dram>` | - | 设置SHMEM内存类型，dram使用HOST_SIDE内存，支持 Atlas A3系列产品和 Ascend 950PR&950DT系列产品，不支持 Atlas A2系列产品 | hbm |
+| `--direction <d2d\|h2h\|d2h\|h2d>` | - | 指定搬运方向，独立于 PUT/GET | d2d |
 | `-pes <size>` | - | 设置PE数量，暂不支持修改 | 2 |
-| `-ipport <ip:port>` | - | 设置通信地址 | tcp://127.0.0.1:8764 |
+| `-ipport <ip:port>` | - | 设置通信地址 | tcp://127.0.0.1:8767 |
 | `-gnpus <num>` | - | 设置NPU数量，暂不支持修改 | 2 |
 | `-fnpu <id>` | - | 设置首个NPU ID，控制起始NPU | 0 |
 | `-fpe <id>` | - | 设置首个PE ID，暂不支持修改 | 0 |
 
-### DRAM内存测试约束
+### 搬运方向
 
-`--memory-type dram` 会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该测试涉及远端 Host 内存访问，支持 Atlas A3系列产品和 Ascend 950PR&950DT系列产品，**Atlas A2系列产品不支持**。Atlas A2系列产品请使用默认的 `--memory-type hbm`。
+`--direction` 选择搬运方向，`-t` 选择发起方式。以下以 PE 0 发起单向操作为例。
 
-DRAM测试还需启用CANN模式，编译时使用：
+| 方向 | put | get |
+|---|---|---|
+| d2d | PE 0 HBM → PE 1 HBM | PE 1 HBM → PE 0 HBM |
+| h2h | PE 0 Host DRAM → PE 1 Host DRAM | PE 1 Host DRAM → PE 0 Host DRAM |
+| d2h | PE 0 HBM → PE 1 Host DRAM | PE 1 HBM → PE 0 Host DRAM |
+| h2d | PE 0 Host DRAM → PE 1 HBM | PE 1 Host DRAM → PE 0 HBM |
+
+### H2H 测试约束
+
+`--direction h2h` 使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配内存，测试 Host DRAM 到 Host DRAM 的数据搬运。该测试支持 Atlas A3 和 Ascend 950PR&950DT 系列产品。Atlas A2 系列产品不支持该测试，请使用默认的 `--direction d2d`。
+
+**PCIe 环境下不支持 `--direction h2h`。** 如需在 PCIe 环境下测试 HBM 与 Host DRAM 之间的数据搬运，请使用 `--direction d2h` 或 `--direction h2d`。
+
+H2H 测试还需启用CANN模式，编译时使用：
 
 ```bash
-# Atlas A3系列产品平台（Atlas A2系列产品不支持 DRAM 测试）
+# Atlas A3系列产品平台（Atlas A2系列产品不支持 H2H 测试）
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
-DRAM测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可用内存约束可参考 [rma_d2h_demo](../../rma_d2h_demo/README.md) 的“约束限制”章节。mte_perftest默认配置1GB本地内存；当测试参数需要更大本地内存时，程序会按数据量自动上调，运行前需确保可用DRAM空间大于实际本地内存配置。
+H2H 测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可用内存约束可参考 [rma_d2h_demo](../../rma_d2h_demo/README.md) 的“约束限制”章节。mte_perftest默认配置1GB本地内存；当测试参数需要更大本地内存时，程序会按数据量自动上调，运行前需确保可用DRAM空间大于实际本地内存配置。
+
+### D2H / H2D 测试约束
+
+D2H 和 H2D 测试使用 HBM 和 Host DRAM，编译时需启用 `-cann`。
+
+示例 7 使用同一台机器上的两张卡。在 PCIe 环境下运行该示例时，请确保 `/dev/shm` 的可用空间不少于 4 GiB，并满足 [Host 内存部署要求](../../rma_d2h_demo/README.md#pcie-hostregister)。
 
 ### 使用示例
 
@@ -156,7 +175,19 @@ DRAM测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可�
 ./run.sh -t all
 ```
 
-#### 7. 图形化数据
+#### 7. 测试 D2H 和 H2D 搬运
+
+```bash
+# 使用 uint8 类型测试 D2H 方向的所有操作
+./run.sh -t all -d uint8 --direction d2h --block-list 1,8,16,32 --exponent-range 5 20 --loop-count 1000
+
+# 使用 uint8 类型测试 H2D 方向的所有操作
+./run.sh -t all -d uint8 --direction h2d --block-list 1,8,16,32 --exponent-range 5 20 --loop-count 1000
+```
+
+默认使用逻辑卡 0、1，可通过 `-fnpu` 指定起始卡号。每个 block 的数据量为 32 B 至 1 MiB。
+
+#### 8. 图形化数据
 
 ```bash
 # 使用perf_data_process.py -d 传入csv数据存储路径，图形化结果将存储在csv存储路径下picture文件夹下。
@@ -169,14 +200,20 @@ python ../../utils/perf_data_process.py -d output
 
 测试运行后，会在当前目录下生成`output`文件夹，其中包含测试结果的CSV文件，文件名格式为：
 
-```bash
-{test_type}_{data_type}_{prof_pe}.csv
+```text
+{direction}_{test_type}_{data_type}_{prof_pe}.csv
 ```
 
-例如：
+文件名依次包含搬运方向、操作、数据类型和统计 PE 的编号。未指定方向时，文件名也带有 `d2d_` 前缀。
 
-- `put_float_0.csv` - 单向PUT操作，float类型
-- `bi_get_int32_0.csv` - 双向GET操作，int32类型
+```text
+d2d_put_float_0.csv
+h2h_bi_get_int32_0.csv
+d2h_put_uint8_0.csv
+h2d_get_uint8_0.csv
+```
+
+示例 7 每个方向生成 `put`、`get`、`bi_put` 和 `bi_get` 四个文件，共八个。再次运行会覆盖同名文件。
 
 ### CSV文件内容
 
@@ -200,6 +237,10 @@ CSV文件包含以下字段：
 - **最大记录帧数**: `ACLSHMEM_CYCLE_PROF_FRAME_CNT`（1024帧）
 
 只有环境变量指定的PE会输出CSV文件，其他PE的数据不会被采集。
+
+单向测试由所选 PE 发起。运行 `bi_put` 或 `bi_get` 时，两个 PE 同时按指定方向搬运数据，CSV 仅记录所选 PE 的带宽。
+
+D2H 和 H2D 测试使用本地 MTE 初始化和回读 Host 缓冲区，逐 block 校验数据。准备、校验和 Host 侧同步均不计入 kernel 耗时。
 
 ## 注意事项
 

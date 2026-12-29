@@ -34,8 +34,9 @@ MAX_EXPONENT="17"
 LOOP_COUNT="1000"
 # 默认UB size(KB)
 UB_SIZE="16"
-# 默认SHMEM内存类型: hbm/dram
-MEMORY_TYPE="hbm"
+# 默认使用 D2D，兼容旧版内存类型参数
+MEMORY_TYPE=""
+DIRECTION=""
 # 默认RANK配置
 PE_SIZE="2"
 IPPORT="tcp://127.0.0.1:8767"
@@ -83,6 +84,14 @@ while [[ $# -gt 0 ]]; do
                 echo "Error: --ub-size requires a value."
                 exit 1
             fi
+            ;;
+        --direction)
+            if [[ ! "$2" =~ ^(d2d|h2h|d2h|h2d)$ ]]; then
+                echo "Error: --direction requires d2d, h2h, d2h or h2d" >&2
+                exit 1
+            fi
+            DIRECTION="$2"
+            shift 2
             ;;
         --memory-type)
             if [ -n "$2" ]; then
@@ -219,7 +228,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --exponent-range <min> <max>    设置数据量的幂数范围"
             echo "  --loop-count <count>            设置循环次数"
             echo "  --ub-size <size>                设置UB size(KB), 默认16"
-            echo "  --memory-type <hbm|dram>        设置SHMEM内存类型, 默认hbm"
+            echo "  --direction <d2d|h2h|d2h|h2d>   设置 MTE 搬运方向，默认 d2d"
             echo "  -pes <size>                     设置PE大小"
             echo "  -ipport <ip:port>               设置IP端口"
             echo "  -gnpus <num>                    设置NPU数量"
@@ -245,11 +254,19 @@ if [[ ! " $VALID_DATATYPES " =~ " $DATA_TYPE " ]]; then
     exit 1
 fi
 
-VALID_MEMORY_TYPES="hbm dram"
-if [[ ! " $VALID_MEMORY_TYPES " =~ " $MEMORY_TYPE " ]]; then
-    echo "错误: SHMEM内存类型必须是 'hbm' 或 'dram'"
-    exit 1
+# 兼容旧命令，后续统一使用搬运方向。
+if [[ -n "$MEMORY_TYPE" ]]; then
+    if [[ -n "$DIRECTION" ]]; then
+        echo "Error: use either --direction or --memory-type" >&2
+        exit 1
+    fi
+    case "$MEMORY_TYPE" in
+        hbm) DIRECTION=d2d ;;
+        dram) DIRECTION=h2h ;;
+        *) echo "Error: --memory-type requires hbm or dram" >&2; exit 1 ;;
+    esac
 fi
+DIRECTION=${DIRECTION:-d2d}
 
 echo "测试类型: $TEST_TYPE"
 echo "数据类型: $DATA_TYPE"
@@ -261,7 +278,7 @@ fi
 echo "幂数范围: $MIN_EXPONENT-$MAX_EXPONENT"
 echo "循环次数: $LOOP_COUNT"
 echo "UB size(KB): $UB_SIZE"
-echo "SHMEM内存类型: $MEMORY_TYPE"
+echo "传输配置: --direction $DIRECTION"
 echo "PE_SIZE: $PE_SIZE, GNPU_NUM: $GNPU_NUM"
 echo "FIRST_NPU: $FIRST_NPU, FIRST_PE: $FIRST_PE"
 
@@ -269,6 +286,17 @@ export SHMEM_CYCLE_PROF_PE=${SHMEM_CYCLE_PROF_PE:-0}
 
 ALL_TEST_TYPES=("put" "bi_put" "get" "bi_get")
 ALL_DATATYPES=("float" "int8" "int16" "int32" "int64" "uint8" "uint16" "uint32" "uint64" "char")
+
+pids=()
+stop_peers() {
+    if (( ${#pids[@]} )); then
+        kill -KILL "${pids[@]}" 2>/dev/null || true
+        wait 2>/dev/null || true
+    fi
+}
+trap stop_peers EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 run_test() {
     local test_type="$1"
@@ -280,9 +308,25 @@ run_test() {
         block_args=(--block-range "$MIN_BLOCK_SIZE" "$MAX_BLOCK_SIZE")
     fi
     for (( idx =0; idx < ${GNPU_NUM}; idx = idx + 1 )); do
-        ${EXEC_BIN} --pes "$PE_SIZE" --pe-id "$idx" --ipport "$IPPORT" --gnpus "$GNPU_NUM" --fpe "$FIRST_PE" --fnpu "$FIRST_NPU" -t "$test_type" -d "$data_type" "${block_args[@]}" --exponent-range "$MIN_EXPONENT" "$MAX_EXPONENT" --loop-count "$LOOP_COUNT" --ub-size "$UB_SIZE" --memory-type "$MEMORY_TYPE" &
+        ${EXEC_BIN} --pes "$PE_SIZE" --pe-id "$idx" --ipport "$IPPORT" --gnpus "$GNPU_NUM" --fpe "$FIRST_PE" --fnpu "$FIRST_NPU" -t "$test_type" -d "$data_type" "${block_args[@]}" --exponent-range "$MIN_EXPONENT" "$MAX_EXPONENT" --loop-count "$LOOP_COUNT" --ub-size "$UB_SIZE" --direction "$DIRECTION" &
+        pids+=("$!")
     done
-    wait
+    local rank status
+    while (( ${#pids[@]} )); do
+        for rank in "${!pids[@]}"; do
+            if kill -0 "${pids[rank]}" 2>/dev/null; then
+                continue
+            fi
+            wait "${pids[rank]}"
+            status=$?
+            unset 'pids[rank]'
+            if (( status != 0 )); then
+                echo "PE $rank failed with status $status" >&2
+                exit "$status"
+            fi
+        done
+        if (( ${#pids[@]} )); then sleep 0.1; fi
+    done
 }
 
 if [[ "$TEST_TYPE" == "all" && "$DATA_TYPE" == "all" ]]; then

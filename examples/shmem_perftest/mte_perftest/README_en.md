@@ -8,9 +8,9 @@
 
 This sample is mainly used to test the performance of the following MTE data transfer operations:
 
-1. **Unidirectional put**: Only PE0 performs the put operation and transfers data to the remote PE
+1. **Unidirectional put**: The PE selected by `SHMEM_CYCLE_PROF_PE` (PE 0 by default) writes data to the remote PE
 2. **Bidirectional put**: Both PEs perform the put operation at the same time and transfer data to each other
-3. **Unidirectional get**: Only PE0 performs the get operation and reads data from the remote PE
+3. **Unidirectional get**: The PE selected by `SHMEM_CYCLE_PROF_PE` (PE 0 by default) reads data from the remote PE
 4. **Bidirectional get**: Both PEs perform the get operation at the same time and read data from each other
 
 Based on the test results, you can understand the performance of MTE interfaces in different scenarios.
@@ -53,8 +53,8 @@ bash scripts/build.sh -examples
 # Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples
 
-# To run --memory-type dram, compile with CANN mode enabled
-# Atlas A3 products platform (Atlas A2 products does not support the DRAM test)
+# Build with -cann for MTE H2H, D2H and H2D tests
+# Atlas A3 products platform (Atlas A2 products do not support the H2H test)
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
@@ -82,29 +82,48 @@ cd examples/shmem_perftest/mte_perftest/
 | `--block-range <min> <max>` | - | Sets the core count range | 32-32 |
 | `--block-list <b1,b2,...>` | - | Sets a core count list | - |
 | `--exponent <exponent>` | `-e <exponent>` | Sets the exponent of the data volume (2^exponent) | - |
-| `--exponent-range <min> <max>` | - | Sets the exponent range of the data volume | 3-17 |
+| `--exponent-range <min> <max>` | - | Sets the exponent range for the data size per block | 3-17 |
 | `--loop-count <count>` | - | Sets the loop count | 1000 |
-| `--memory-type <hbm\|dram>` | - | Sets the SHMEM memory type. dram uses HOST_SIDE memory, supports Atlas A3 products and Ascend 950PR&950DT products, and does not support Atlas A2 products | hbm |
+| `--direction <d2d\|h2h\|d2h\|h2d>` | - | Selects the transfer direction independently of PUT/GET. | d2d |
 | `-pes <size>` | - | Sets the number of PEs, not yet modifiable | 2 |
-| `-ipport <ip:port>` | - | Sets the communication address | tcp://127.0.0.1:8764 |
+| `-ipport <ip:port>` | - | Sets the communication address | tcp://127.0.0.1:8767 |
 | `-gnpus <num>` | - | Sets the number of NPUs, not yet modifiable | 2 |
 | `-fnpu <id>` | - | Sets the first NPU ID, controlling the starting NPU | 0 |
 | `-fpe <id>` | - | Sets the first PE ID, not yet modifiable | 0 |
 
-### DRAM Memory Test Constraints
+### Transfer Directions
 
-`--memory-type dram` uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. The test involves remote host machine memory access, supports Atlas A3 products and Ascend 950PR&950DT products, and **does not support Atlas A2 products**. For Atlas A2 products, use the default `--memory-type hbm`.
+Use `--direction` to select the data flow and `-t` to select the operation. The table shows one-way transfers initiated by PE 0.
 
-The DRAM test also requires the CANN mode. At compile time, use:
+| Direction | put | get |
+|---|---|---|
+| d2d | PE 0 HBM → PE 1 HBM | PE 1 HBM → PE 0 HBM |
+| h2h | PE 0 Host DRAM → PE 1 Host DRAM | PE 1 Host DRAM → PE 0 Host DRAM |
+| d2h | PE 0 HBM → PE 1 Host DRAM | PE 1 HBM → PE 0 Host DRAM |
+| h2d | PE 0 Host DRAM → PE 1 HBM | PE 1 Host DRAM → PE 0 HBM |
+
+### H2H Test Constraints
+
+`--direction h2h` uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate memory and tests transfers from host DRAM to host DRAM. This test supports Atlas A3 and Ascend 950PR&950DT products. Atlas A2 products do not support this test. Use the default `--direction d2d` on Atlas A2 products.
+
+**PCIe environments do not support `--direction h2h`.** To test transfers between HBM and host DRAM over PCIe, use `--direction d2h` or `--direction h2d`.
+
+The H2H test also requires the CANN mode. At compile time, use:
 
 ```bash
-# Atlas A3 products platform (Atlas A2 products does not support the DRAM test)
+# Atlas A3 products platform (Atlas A2 products do not support the H2H test)
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
-The DRAM test requires the runtime environment to support host-side DRAM memory access. For the related hardware and available memory constraints, refer to the "Restrictions" section of [rma_d2h_demo](../../rma_d2h_demo/README_en.md). mte_perftest configures 1GB of local memory by default. When the test parameters require more local memory, the program increases the memory automatically based on the data volume. Before running, ensure that the available DRAM space is greater than the actual local memory configuration.
+The H2H test requires the runtime environment to support host-side DRAM memory access. For the related hardware and available memory constraints, refer to the "Restrictions" section of [rma_d2h_demo](../../rma_d2h_demo/README_en.md). mte_perftest configures 1GB of local memory by default. When the test parameters require more local memory, the program increases the memory automatically based on the data volume. Before running, ensure that the available DRAM space is greater than the actual local memory configuration.
+
+### D2H and H2D Test Constraints
+
+D2H and H2D tests use both HBM and host DRAM and require a build with `-cann`.
+
+Example 7 uses two NPUs on the same machine. When running this example over PCIe, ensure that `/dev/shm` has at least 4 GiB of free space and follow the [host memory deployment requirements](../../rma_d2h_demo/README_en.md#pcie-hostregister).
 
 ### Examples
 
@@ -156,7 +175,19 @@ The DRAM test requires the runtime environment to support host-side DRAM memory 
 ./run.sh -t all
 ```
 
-#### 7. Visualizing Data
+#### 7. Testing D2H and H2D Transfers
+
+```bash
+# Test all D2H operations with uint8 data
+./run.sh -t all -d uint8 --direction d2h --block-list 1,8,16,32 --exponent-range 5 20 --loop-count 1000
+
+# Test all H2D operations with uint8 data
+./run.sh -t all -d uint8 --direction h2d --block-list 1,8,16,32 --exponent-range 5 20 --loop-count 1000
+```
+
+The default logical NPU IDs are 0 and 1. Use `-fnpu` to specify the starting ID. Each block transfers 32 B to 1 MiB.
+
+#### 8. Visualizing Data
 
 ```bash
 # Use perf_data_process.py -d to pass in the path where the CSV data is stored. The visualized results are stored in the picture folder under the CSV storage path.
@@ -169,14 +200,20 @@ python ../../utils/perf_data_process.py -d output
 
 After the test runs, the `output` folder is generated in the current directory. It contains the CSV files of test results, and the file name format is:
 
-```bash
-{test_type}_{data_type}_{prof_pe}.csv
+```text
+{direction}_{test_type}_{data_type}_{prof_pe}.csv
 ```
 
-For example:
+Each filename identifies the transfer direction, operation, data type, and profiling PE. The default direction also uses the `d2d_` prefix.
 
-- `put_float_0.csv` - Unidirectional PUT operation with the float type
-- `bi_get_int32_0.csv` - Bidirectional GET operation with the int32 type
+```text
+d2d_put_float_0.csv
+h2h_bi_get_int32_0.csv
+d2h_put_uint8_0.csv
+h2d_get_uint8_0.csv
+```
+
+Example 7 writes four files per direction (`put`, `get`, `bi_put`, and `bi_get`), eight in total. Rerunning the example overwrites files with the same names.
 
 ### CSV File Content
 
@@ -200,6 +237,10 @@ This sample uses the `SHMEMI_PROF_START/END` macros to collect performance data:
 - **Maximum recorded frame count**: `ACLSHMEM_CYCLE_PROF_FRAME_CNT` (1024 frames)
 
 Only the PE specified by the environment variable outputs the CSV file, and the data of other PEs is not collected.
+
+The selected PE initiates one-way transfers. For `bi_put` and `bi_get`, both PEs transfer data concurrently in the specified direction. The CSV reports bandwidth for the selected PE only.
+
+D2H and H2D tests use local MTE transfers to initialize and read back host buffers. The sample verifies each block. Kernel timing excludes setup, verification, and host-side synchronization.
 
 ## Precautions
 

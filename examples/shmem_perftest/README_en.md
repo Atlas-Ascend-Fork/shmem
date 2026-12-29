@@ -45,7 +45,7 @@ bash scripts/build.sh -examples -enable_rdma
 # Ascend 950PR&950DT products platform (specify the RDMA backend: XSCALE or HNS_1825)
 bash scripts/build.sh -soc_type Ascend950 -examples -enable_rdma -rdma_backend HNS_1825
 
-# To run --memory-type dram, compile with CANN mode enabled
+# Build with -cann for MTE H2H, D2H and H2D tests
 # Atlas A2 products/Atlas A3 products platforms
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT products platform
@@ -80,7 +80,7 @@ The following table lists the parameters supported by the outer-layer `run.sh` a
 | `--exponent-range <min> <max>` | Sets the exponent range of the data volume | 3-20 |
 | `--loop-count <count>` | Sets the loop count | 1000 |
 | `--ub-size <size>` | Sets the UB size in KB; rdma_perftest requires at least 192B. For details, refer to the README of the sub-sample | 16 |
-| `--memory-type <hbm\|dram>` | Sets the SHMEM memory type used by mte_perftest (effective only for mte) | hbm |
+| `--direction <d2d\|h2h\|d2h\|h2d>` | Sets the MTE transfer direction for `-m mte` or `-m all` only. Other tests are unaffected. | d2d |
 | `--batch <N>` | Batch control of the BW path; in UDMA, N > 1 uses defer/submit aggregation and performs quiet after each batch; for the aggregation rules and restrictions of RDMA, refer to the README of the sub-sample | 0 |
 | `-pes <size>` | Sets the PE size | 2 |
 | `-ipport <ip:port>` | Sets the IP address and port | tcp://127.0.0.1:8760 |
@@ -130,18 +130,32 @@ Therefore, `-t all` or `-d all` does not expand and run the SIMT matrix, and the
 | The single transfer volume is limited by the UB capacity, with an exponent upper bound of 16 (20 for gm2gm) | The portion beyond the bound is shrunk to 16, and a WARN is printed to describe the shrunk range; if the min of `--exponent-range` is already greater than 16, the sub-sample is skipped |
 | The bit width is fixed at 32 bit, the UB size is determined by a compile-time constant, and its `run.sh` has no `-d` / `--ub-size` parameters | These two parameters are not forwarded to it; if the explicitly passed `-d` does not correspond to 32 bit (that is, other than `float`/`int32`/`uint32`), the sub-sample is skipped and a WARN is printed |
 
-### DRAM Memory Test Constraints
+### MTE Transfer Directions
 
-`--memory-type dram` applies only to mte_perftest and uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. This feature depends on the CANN mode. At compile time, you must use:
+D2D (default) transfers data between NPU HBM buffers. H2H transfers data between host DRAM buffers. D2H transfers data from HBM to host DRAM, and H2D reverses the direction. Build with `-cann` for the following examples and run them from `examples/shmem_perftest/`. See the [MTE test guide](mte_perftest/README_en.md) for device and memory requirements.
+Run one example at a time. The launcher clears the output directory before each run. Save any results you want to keep.
 
 ```bash
-# Atlas A2 products/Atlas A3 products platforms
+bash run.sh -m mte -t put -d float --direction d2d
+bash run.sh -m mte -t put -d float --direction h2h
+bash run.sh -m mte -t put -d float --direction d2h
+bash run.sh -m mte -t get -d float --direction h2d
+```
+
+### H2H Test Constraints
+
+**Atlas A2 products and PCIe environments do not support `--direction h2h`.** Use the default `--direction d2d` on Atlas A2 products.
+
+`--direction h2h` applies only to mte_perftest and uses `aclshmemx_malloc(..., HOST_SIDE)` to allocate DRAM memory on the host side. This feature depends on the CANN mode. At compile time, you must use:
+
+```bash
+# Atlas A3 products platform (Atlas A2 products do not support the H2H test)
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT products platform
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
-The DRAM test requires the runtime environment to support host-side DRAM memory access. For the related hardware and available memory constraints, refer to the "Restrictions" section of [rma_d2h_demo](../rma_d2h_demo/README_en.md). mte_perftest configures 1GB of local memory by default. When the test parameters require more local memory, the program increases the memory automatically based on the data volume. Before running, ensure that the available DRAM space is greater than the actual local memory configuration.
+The H2H test requires the runtime environment to support host-side DRAM memory access. For the related hardware and available memory constraints, refer to the "Restrictions" section of [rma_d2h_demo](../rma_d2h_demo/README_en.md). mte_perftest configures 1GB of local memory by default. When the test parameters require more local memory, the program increases the memory automatically based on the data volume. Before running, ensure that the available DRAM space is greater than the actual local memory configuration.
 
 ## Output
 
@@ -158,13 +172,13 @@ examples/shmem_perftest/output/
 │           ├── 0_put_float_bandwidth_max_heatmap.png
 │           └── 0_put_float_bandwidth_mean_heatmap.png
 ├── mte_perftest/         # mte_perftest test results
-│   ├── put_float_0.csv
+│   ├── d2d_put_float_0.csv
 │   └── picture/          # Performance charts (generated when --plot is used)
-│       └── put_float_0/
-│           ├── put_float_0_UBsize_compare.png
-│           ├── put_float_0_Core_compare.png
-│           ├── put_float_0_bandwidth_max_heatmap.png
-│           └── put_float_0_bandwidth_mean_heatmap.png
+│       └── d2d_put_float_0/
+│           ├── d2d_put_float_0_UBsize_compare.png
+│           ├── d2d_put_float_0_Core_compare.png
+│           ├── d2d_put_float_0_bandwidth_max_heatmap.png
+│           └── d2d_put_float_0_bandwidth_mean_heatmap.png
 ├── sdma_perftest/        # sdma_perftest test results
 │   └── sdma_get_float_0.csv
 ├── udma_perftest/        # udma_perftest test results

@@ -45,7 +45,7 @@ bash scripts/build.sh -examples -enable_rdma
 # Ascend 950PR&950DT系列产品平台（需指定RDMA后端：XSCALE 或 HNS_1825）
 bash scripts/build.sh -soc_type Ascend950 -examples -enable_rdma -rdma_backend HNS_1825
 
-# 如需运行 --memory-type dram，需启用CANN模式编译
+# MTE 的 H2H、D2H 和 H2D 测试需启用 -cann 编译
 # Atlas A2系列产品/Atlas A3系列产品平台
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT系列产品平台
@@ -80,7 +80,7 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 | `--exponent-range <min> <max>` | 设置数据量的幂数范围 | 3-20 |
 | `--loop-count <count>` | 设置循环次数 | 1000 |
 | `--ub-size <size>` | 设置UB size(KB)；rdma_perftest 至少需要 192B，具体以子示例 README 为准 | 16 |
-| `--memory-type <hbm\|dram>` | 设置mte_perftest使用的SHMEM内存类型（仅mte生效） | hbm |
+| `--direction <d2d\|h2h\|d2h\|h2d>` | 设置 MTE 搬运方向，仅用于 `-m mte` 或 `-m all`，不影响其他测试 | d2d |
 | `--batch <N>` | BW 路径批量控制；UDMA 中 N > 1 使用 defer/submit 聚合并在每批后 quiet；RDMA 的聚合规则和限制以子示例 README 为准 | 0 |
 | `-pes <size>` | 设置PE大小 | 2 |
 | `-ipport <ip:port>` | 设置IP端口 | tcp://127.0.0.1:8760 |
@@ -130,18 +130,32 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 | 单次传输量受 UB 容量限制，指数上界为 16（gm2gm 为 20） | 超出部分会收缩到16，并打印 WARN 说明收缩后的范围；若 `--exponent-range` 的 min 本身已大于 16，则跳过该子示例 |
 | 位宽固定 32 bit，UB 大小由编译期常量决定，其 `run.sh` 无 `-d` / `--ub-size` 参数 | 这两个参数不转发给它；若显式传入的 `-d` 不对应 32 bit（即非 `float`/`int32`/`uint32`），则跳过该子示例并打印 WARN |
 
-### DRAM内存测试约束
+### MTE 搬运方向
 
-`--memory-type dram` 仅作用于 mte_perftest，会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该功能依赖CANN模式，编译时必须使用：
+D2D（默认）在两端 NPU 的 HBM 之间搬运数据，H2H 在两端的 Host DRAM 之间搬运数据。D2H 从 HBM 搬运到 Host DRAM，H2D 反向搬运。使用 `-cann` 编译后，在 `examples/shmem_perftest/` 下执行以下命令。设备和内存要求见 [MTE 测试说明](mte_perftest/README.md)。
+以下命令可单独执行。启动脚本会在每次运行前清理输出目录，请先保存需要保留的结果。
 
 ```bash
-# Atlas A2系列产品/Atlas A3系列产品平台
+bash run.sh -m mte -t put -d float --direction d2d
+bash run.sh -m mte -t put -d float --direction h2h
+bash run.sh -m mte -t put -d float --direction d2h
+bash run.sh -m mte -t get -d float --direction h2d
+```
+
+### H2H 测试约束
+
+**Atlas A2 系列产品和 PCIe 环境不支持 `--direction h2h`。** Atlas A2 系列产品请使用默认的 `--direction d2d`。
+
+`--direction h2h` 仅作用于 mte_perftest，会使用 `aclshmemx_malloc(..., HOST_SIDE)` 分配Host侧DRAM内存。该功能依赖CANN模式，编译时必须使用：
+
+```bash
+# Atlas A3系列产品平台（Atlas A2系列产品不支持 H2H 测试）
 bash scripts/build.sh -examples -cann
 # Ascend 950PR&950DT系列产品平台
 bash scripts/build.sh -soc_type Ascend950 -examples -cann
 ```
 
-DRAM测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可用内存约束可参考 [rma_d2h_demo](../rma_d2h_demo/README.md) 的“约束限制”章节。mte_perftest默认配置1GB本地内存；当测试参数需要更大本地内存时，程序会按数据量自动上调，运行前需确保可用DRAM空间大于实际本地内存配置。
+H2H 测试需要运行环境支持Host侧DRAM内存访问，相关硬件和可用内存约束可参考 [rma_d2h_demo](../rma_d2h_demo/README.md) 的“约束限制”章节。mte_perftest默认配置1GB本地内存；当测试参数需要更大本地内存时，程序会按数据量自动上调，运行前需确保可用DRAM空间大于实际本地内存配置。
 
 ## 输出结果
 
@@ -158,13 +172,13 @@ examples/shmem_perftest/output/
 │           ├── 0_put_float_bandwidth_max_heatmap.png
 │           └── 0_put_float_bandwidth_mean_heatmap.png
 ├── mte_perftest/         # mte_perftest测试结果
-│   ├── put_float_0.csv
+│   ├── d2d_put_float_0.csv
 │   └── picture/          # （使用--plot时生成）性能图表
-│       └── put_float_0/
-│           ├── put_float_0_UBsize_compare.png
-│           ├── put_float_0_Core_compare.png
-│           ├── put_float_0_bandwidth_max_heatmap.png
-│           └── put_float_0_bandwidth_mean_heatmap.png
+│       └── d2d_put_float_0/
+│           ├── d2d_put_float_0_UBsize_compare.png
+│           ├── d2d_put_float_0_Core_compare.png
+│           ├── d2d_put_float_0_bandwidth_max_heatmap.png
+│           └── d2d_put_float_0_bandwidth_mean_heatmap.png
 ├── sdma_perftest/        # sdma_perftest测试结果
 │   └── sdma_get_float_0.csv
 ├── udma_perftest/        # udma_perftest测试结果
