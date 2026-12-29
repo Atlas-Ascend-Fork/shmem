@@ -92,8 +92,8 @@ Result DlHalApi::LoadLegacyLibrary()
     DL_LOAD_SYM(
         pVirtNormalHeapUpdateInfo, halVirtNormalHeapUpdateInfoFunc, halHandle, "devmm_virt_normal_heap_update_info");
     DL_LOAD_SYM(pVaToHeap, halVaToHeapFunc, halHandle, "devmm_va_to_heap");
-    if (HybmGetGvaVersion() == HYBM_GVA_V1 or HybmGetGvaVersion() == HYBM_GVA_V2) {
-        if (HybmGetGvaVersion() == HYBM_GVA_V1) {
+    if (aclshmemi_get_gva_version() == HYBM_GVA_V1 or aclshmemi_get_gva_version() == HYBM_GVA_V2) {
+        if (aclshmemi_get_gva_version() == HYBM_GVA_V1) {
             DL_LOAD_SYM(pVirtDestroyHeapV1, halVirtDestroyHeapV1Func, halHandle, "devmm_virt_destroy_heap");
         } else {
             DL_LOAD_SYM(
@@ -133,9 +133,9 @@ Result DlHalApi::LoadLibrary(AscendSocType socType)
         return ACLSHMEM_DL_FUNC_FAILED;
     }
 
-    const HybmGvaVersion gvaVersion = HybmGetGvaVersion();
+    const HybmGvaVersion gvaVersion = aclshmemi_get_gva_version();
     if (gvaVersion == HYBM_GVA_UNKNOWN) {
-        SHM_LOG_ERROR("Assert HybmGetGvaVersion() != HYBM_GVA_UNKNOWN");
+        SHM_LOG_ERROR("Assert aclshmemi_get_gva_version() != HYBM_GVA_UNKNOWN");
         dlclose(halHandle);
         halHandle = nullptr;
         return ACLSHMEM_NOT_INITED;

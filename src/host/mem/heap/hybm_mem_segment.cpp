@@ -55,7 +55,7 @@ MemSegmentPtr MemSegment::Create(const MemSegmentOptions& options, int entityId)
 #ifdef USE_ACLRT_MEM_FABRIC_HANDLE
             tmpSeg = std::make_shared<AclMemSegmentDevice>(options, entityId);
 #else
-            if (socType_ == AscendSocType::ASCEND_950 || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
+            if (socType_ == AscendSocType::ASCEND_950 || (aclshmemi_get_gva_version() == HYBM_GVA_V4)) {
                 tmpSeg = std::make_shared<HybmVmmBasedSegment>(options, entityId);
             } else {
                 tmpSeg = std::make_shared<MemSegmentDevice>(options, entityId);
@@ -71,7 +71,7 @@ MemSegmentPtr MemSegment::Create(const MemSegmentOptions& options, int entityId)
             break;
 #else
         case HYBM_MST_HBM:
-            if (socType_ == AscendSocType::ASCEND_950 || (HybmGetGvaVersion() == HYBM_GVA_V4)) {
+            if (socType_ == AscendSocType::ASCEND_950 || (aclshmemi_get_gva_version() == HYBM_GVA_V4)) {
                 tmpSeg = std::make_shared<HybmVmmBasedSegment>(options, entityId);
             } else {
                 tmpSeg = std::make_shared<MemSegmentDevice>(options, entityId);

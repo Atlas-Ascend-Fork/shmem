@@ -252,7 +252,7 @@ static void PrimaryHeapModuleMemStatsInc(struct DevVirtComHeap* heap, uint32_t m
     type.page_type = pageType;
     type.phy_memtype = phyMemtype;
     if (heap->heap_sub_type != SUB_RESERVE_TYPE) {
-        if (HybmGetGvaVersion() == HYBM_GVA_V3) {
+        if (aclshmemi_get_gva_version() == HYBM_GVA_V3) {
             DlHalApi::HalSvmModuleAllocedSizeInc((void*)&type, devid, moduleId, size);
         }
         heap->module_id = moduleId;
@@ -426,9 +426,9 @@ static uint64_t VirtAllocGvaMemInnerV2(DevVirtHeapMgmtV2* mgmt, uint64_t bytesiz
 
 static int32_t VirtDestroyHeap(void* mgmt, void* heap)
 {
-    if (HybmGetGvaVersion() == HYBM_GVA_V1) {
+    if (aclshmemi_get_gva_version() == HYBM_GVA_V1) {
         return DlHalApi::HalVirtDestroyHeapV1(mgmt, heap);
-    } else if (HybmGetGvaVersion() == HYBM_GVA_V2 or HybmGetGvaVersion() == HYBM_GVA_V3) {
+    } else if (aclshmemi_get_gva_version() == HYBM_GVA_V2 or aclshmemi_get_gva_version() == HYBM_GVA_V3) {
         return DlHalApi::HalVirtDestroyHeapV2(mgmt, heap, true);
     } else {
         return 0;
@@ -444,9 +444,9 @@ static uint64_t VirtAllocGvaMem(
     uint64_t retPtr;
     int32_t ret;
 
-    if (HybmGetGvaVersion() == HYBM_GVA_V1) {
+    if (aclshmemi_get_gva_version() == HYBM_GVA_V1) {
         retPtr = VirtAllocGvaMemInner((DevVirtHeapMgmt*)mgmt, allocSize, 0, allocPtr);
-    } else if (HybmGetGvaVersion() == HYBM_GVA_V2) {
+    } else if (aclshmemi_get_gva_version() == HYBM_GVA_V2) {
         retPtr = VirtAllocGvaMemInnerV2((DevVirtHeapMgmtV2*)mgmt, allocSize, 0, allocPtr);
     } else {
         retPtr = DlHalApi::HalVirtAllocMemFromBase(mgmt, allocSize, 0, allocPtr);

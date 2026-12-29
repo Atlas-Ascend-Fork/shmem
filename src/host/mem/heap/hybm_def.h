@@ -55,7 +55,7 @@ enum class hybm_mem_type : uint32_t {
     HYBM_MEM_TYPE_BUTT
 };
 
-constexpr bool HybmHasMemType(hybm_mem_type value, hybm_mem_type type) noexcept
+constexpr bool aclshmemi_has_mem_type(hybm_mem_type value, hybm_mem_type type) noexcept
 {
     return (static_cast<uint32_t>(value) & static_cast<uint32_t>(type)) != 0U;
 }

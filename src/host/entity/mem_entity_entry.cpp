@@ -167,7 +167,7 @@ int32_t hybm_retry_pending_meta(void)
     return metaCleanupPending ? CleanupPendingMetaLocked() : ACLSHMEM_SUCCESS;
 }
 
-int32_t HybmGetInitDeviceId() { return inited_device_id; }
+int32_t aclshmemi_get_init_device_id() { return inited_device_id; }
 
 uint64_t hybm_get_meta_base(void) { return dynamicMeta ? g_baseAddr : HYBM_DEVICE_META_ADDR; }
 
@@ -272,7 +272,7 @@ int32_t hybm_init_with_meta_mode(int32_t deviceId, uint64_t flags, bool dynamic)
         }
         // Legacy data-heap mappers still need the device/fd setup even though
         // metadata itself no longer uses the legacy GVA allocation path.
-        if (soc_type != AscendSocType::ASCEND_950 && HybmGetGvaVersion() != HYBM_GVA_V4) {
+        if (soc_type != AscendSocType::ASCEND_950 && aclshmemi_get_gva_version() != HYBM_GVA_V4) {
             drv::DevmmInitialize(initedLogicDeviceId, shm::DlHalApi::GetFd());
         }
         ret = aclrtMalloc(&globalMemoryBase, allocSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -306,7 +306,7 @@ int32_t hybm_init_with_meta_mode(int32_t deviceId, uint64_t flags, bool dynamic)
         }
         metaCleanupPending = false;
     } else {
-        const bool modern = (soc_type == AscendSocType::ASCEND_950) || (HybmGetGvaVersion() == HYBM_GVA_V4);
+        const bool modern = (soc_type == AscendSocType::ASCEND_950) || (aclshmemi_get_gva_version() == HYBM_GVA_V4);
         if (modern) {
             ret = init_meta_memory_for_modern(&globalMemoryBase, allocSize);
         } else {
