@@ -211,7 +211,7 @@ ACLSHMEM_DEVICE void combine_classic(
                 aclshmemx_mte_put_nbi(
                     data_base + slot * data_stride, expand_x + i * h, direct_tmp, UB_DMA_MAX_SIZE, h, target_src_rank,
                     DIRECT_EVENT_ID);
-                aclshmemx_mte_quiet();
+                AscendC::PipeBarrier<PIPE_ALL>();
                 // Publish READY through the signal API so sanitizer can pair this SET with the receiver WAIT.
                 aclshmemx_signal_op(
                     status_base + slot * COMBINE_SLOT_INT32, COMBINE_STATUS_READY, ACLSHMEM_SIGNAL_SET,
@@ -260,7 +260,7 @@ ACLSHMEM_DEVICE void combine_classic(
         (void)threshold_den;
     }
 
-    aclshmem_quiet();
+    AscendC::PipeBarrier<PIPE_ALL>();
     if (perf_mode != 0) {
         SHMEMI_PROF_END(comm_frame_id);
     }
