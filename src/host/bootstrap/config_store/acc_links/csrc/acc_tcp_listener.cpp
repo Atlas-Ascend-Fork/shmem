@@ -27,11 +27,12 @@ bool AccTcpListener::PrepareSockAddr(mf_sockaddr& addr) noexcept
         if (inet_pton(AF_INET, listenIp_.c_str(), &addr.ip.ipv4.sin_addr) != 1) {
             sockaddr_storage resolved{};
             if (shm::utils::ResolveAddress(listenIp_, AF_INET, resolved) != ACLSHMEM_SUCCESS) {
-                LOG_ERROR("Failed to resolve hostname " << listenIp_ << " to IPv4 address"
-                    << ", refusing to fallback to INADDR_ANY");
+                LOG_ERROR(
+                    "Failed to resolve hostname " << listenIp_ << " to IPv4 address"
+                                                  << ", refusing to fallback to INADDR_ANY");
                 return false;
             }
-            auto *sin = reinterpret_cast<const struct sockaddr_in *>(&resolved);
+            auto* sin = reinterpret_cast<const struct sockaddr_in*>(&resolved);
             addr.ip.ipv4.sin_addr = sin->sin_addr;
         }
     } else if (addr.type == IpV6) {
@@ -40,19 +41,19 @@ bool AccTcpListener::PrepareSockAddr(mf_sockaddr& addr) noexcept
         if (inet_pton(AF_INET6, listenIp_.c_str(), &addr.ip.ipv6.sin6_addr) != 1) {
             sockaddr_storage resolved{};
             if (shm::utils::ResolveAddress(listenIp_, AF_INET6, resolved) != ACLSHMEM_SUCCESS) {
-                LOG_ERROR("Failed to resolve hostname " << listenIp_ << " to IPv6 address"
-                    << ", refusing to fallback to in6addr_any");
+                LOG_ERROR(
+                    "Failed to resolve hostname " << listenIp_ << " to IPv6 address"
+                                                  << ", refusing to fallback to in6addr_any");
                 return false;
             }
-            auto *sin6 = reinterpret_cast<const struct sockaddr_in6 *>(&resolved);
+            auto* sin6 = reinterpret_cast<const struct sockaddr_in6*>(&resolved);
             addr.ip.ipv6.sin6_addr = sin6->sin6_addr;
         }
     }
     return true;
 }
 
-
-Result AccTcpListener::CreateSocketForStrat(mf_sockaddr &addr, int &tmpFD) noexcept
+Result AccTcpListener::CreateSocketForStrat(mf_sockaddr& addr, int& tmpFD) noexcept
 {
     if (AccCommonUtil::IsValidIPv4(listenIp_)) {
         tmpFD = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -78,21 +79,21 @@ Result AccTcpListener::CreateSocketForStrat(mf_sockaddr &addr, int &tmpFD) noexc
     if (tmpFD < 0) {
         char buffer[256];
         auto ret = strerror_r(errno, buffer, sizeof(buffer));
-        LOG_ERROR("Failed to create listen socket, error " << buffer <<
-            ", please check if running of fd limit:" << ret);
+        LOG_ERROR(
+            "Failed to create listen socket, error " << buffer << ", please check if running of fd limit:" << ret);
         return ACC_ERROR;
     }
     ipType_ = addr.type;
     return ACC_OK;
 }
 
-Result AccTcpListener::BindAndListenSocket(int tmpFD, mf_sockaddr &addr) noexcept
+Result AccTcpListener::BindAndListenSocket(int tmpFD, mf_sockaddr& addr) noexcept
 {
     int result_bind = -1;
     if (addr.type == IpV4) {
-        result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv4), sizeof(addr.ip.ipv4));
+        result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv4), sizeof(addr.ip.ipv4));
     } else if (addr.type == IpV6) {
-        result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv6), sizeof(addr.ip.ipv6));
+        result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv6), sizeof(addr.ip.ipv6));
     }
     if (result_bind < 0 || ::listen(tmpFD, 200L) < 0) {
         auto errorNum = errno;
@@ -120,8 +121,8 @@ Result AccTcpListener::Start() noexcept
     }
 
     /* create socket */
-    mf_sockaddr addr {};
-    auto tmpFD {-1};
+    mf_sockaddr addr{};
+    auto tmpFD{-1};
     if (CreateSocketForStrat(addr, tmpFD) != ACC_OK) {
         return ACC_ERROR;
     }
@@ -137,21 +138,21 @@ Result AccTcpListener::Start() noexcept
     if (listenFd_ > 0) {
         LOG_INFO("use already applied listen fd=" << listenFd_ << " close tmp_fd=" << tmpFD);
         SafeCloseFd(tmpFD);
-        tmpFD = listenFd_;  // use already applied fd
+        tmpFD = listenFd_; // use already applied fd
         result_bind = 0;
     } else {
         if (reusePort_) {
             int flags = 1;
-            if (::setsockopt(tmpFD, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<void *>(&flags), sizeof(flags)) < 0) {
+            if (::setsockopt(tmpFD, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<void*>(&flags), sizeof(flags)) < 0) {
                 SafeCloseFd(tmpFD);
                 LOG_ERROR("Failed to set reuse port of " << NameAndPort() << " as " << strerror(errno));
                 return ACC_ERROR;
             }
         }
         if (addr.type == IpV4) {
-            result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv4), sizeof(addr.ip.ipv4));
+            result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv4), sizeof(addr.ip.ipv4));
         } else if (addr.type == IpV6) {
-            result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv6), sizeof(addr.ip.ipv6));
+            result_bind = ::bind(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv6), sizeof(addr.ip.ipv6));
         }
         LOG_INFO("bind ip port success" << tmpFD);
     }
@@ -163,7 +164,9 @@ Result AccTcpListener::Start() noexcept
             listenFd_ = -1;
             return ACC_LINK_ADDRESS_IN_USE;
         }
-        LOG_ERROR("Failed to bind or listen on " << NameAndPort() << " as errno " << strerror(errorNum) << ", please check fd:" << listenFd_);
+        LOG_ERROR(
+            "Failed to bind or listen on " << NameAndPort() << " as errno " << strerror(errorNum)
+                                           << ", please check fd:" << listenFd_);
         listenFd_ = -1;
         return ACC_ERROR;
     }
@@ -190,9 +193,7 @@ Result AccTcpListener::StartAcceptThread() noexcept
     threadStarted_.store(false);
 
     try {
-        acceptThread_ = std::thread([this]() {
-            this->RunInThread();
-        });
+        acceptThread_ = std::thread([this]() { this->RunInThread(); });
     } catch (const std::system_error& e) {
         LOG_ERROR("Failed to create accept thread: " << e.what());
         return ACC_ERROR;
@@ -216,6 +217,11 @@ void AccTcpListener::Stop(bool afterFork) noexcept
     }
 
     needStop_ = true;
+    if (!afterFork && listenFd_ > 0) {
+        // Wake the accept thread at once instead of waiting for its poll timeout, so that the
+        // port is really closed when this call returns.
+        (void)::shutdown(listenFd_, SHUT_RDWR);
+    }
     if (acceptThread_.joinable()) {
         if (afterFork) {
             acceptThread_.detach();
@@ -240,24 +246,24 @@ void AccTcpListener::RunInThread() noexcept
             pollEventFd.revents = 0;
 
             int rc = poll(&pollEventFd, 1, 500L);
-            if (rc < 0 && errno != EINTR) {
-                LOG_ERROR("Get poll event failed  , errno " << strerror(errno));
-                break;
-            } else if (needStop_) {
+            if (needStop_) {
                 LOG_WARN("Acc listener accept thread get stop signal, will exit...");
+                break;
+            } else if (rc < 0 && errno != EINTR) {
+                LOG_ERROR("Get poll event failed  , errno " << strerror(errno));
                 break;
             } else if (rc == 0) {
                 continue;
             }
 
-            mf_sockaddr addressIn {};
-            auto fd {-1};
+            mf_sockaddr addressIn{};
+            auto fd{-1};
             if (ipType_ == IpV6) {
                 socklen_t len = sizeof(sockaddr_in6);
-                fd = ::accept(listenFd_, reinterpret_cast<struct sockaddr *>(&addressIn.ip.ipv6), &len);
+                fd = ::accept(listenFd_, reinterpret_cast<struct sockaddr*>(&addressIn.ip.ipv6), &len);
             } else if (ipType_ == IpV4) {
                 socklen_t len = sizeof(sockaddr_in);
-                fd = ::accept(listenFd_, reinterpret_cast<struct sockaddr *>(&addressIn.ip.ipv4), &len);
+                fd = ::accept(listenFd_, reinterpret_cast<struct sockaddr*>(&addressIn.ip.ipv4), &len);
             }
             if (fd < 0) {
                 LOG_WARN("Failed to accept on new socket with " << strerror(errno) << ", ignore and continue");
@@ -271,9 +277,9 @@ void AccTcpListener::RunInThread() noexcept
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
             ProcessNewConnection(fd, addressIn);
-        } catch (std::exception &ex) {
-            LOG_WARN("Got exception in AccTcpListener::RunInThread, exception " << ex.what() <<
-                ", ignore and continue");
+        } catch (std::exception& ex) {
+            LOG_WARN(
+                "Got exception in AccTcpListener::RunInThread, exception " << ex.what() << ", ignore and continue");
         } catch (...) {
             LOG_WARN("Got unknown error in AccTcpListener::RunInThread, ignore and continue");
         }
@@ -282,7 +288,7 @@ void AccTcpListener::RunInThread() noexcept
     LOG_INFO("Working thread for AccTcpStore listener at " << NameAndPort() << " exiting");
 }
 
-void AccTcpListener::FormatIPAddressAndPort(mf_sockaddr addressIn, std::string &ipPort) noexcept
+void AccTcpListener::FormatIPAddressAndPort(mf_sockaddr addressIn, std::string& ipPort) noexcept
 {
     if (ipType_ == IpV6) {
         char ipStr[INET6_ADDRSTRLEN];
@@ -299,7 +305,7 @@ void AccTcpListener::FormatIPAddressAndPort(mf_sockaddr addressIn, std::string &
 
 void AccTcpListener::ProcessNewConnection(int fd, mf_sockaddr addressIn) noexcept
 {
-    std::string ipPort {};
+    std::string ipPort{};
     FormatIPAddressAndPort(addressIn, ipPort);
 
     /* receive header */
@@ -311,13 +317,13 @@ void AccTcpListener::ProcessNewConnection(int fd, mf_sockaddr addressIn) noexcep
         return;
     }
 
-    SSL *ssl = nullptr;
+    SSL* ssl = nullptr;
     if (enableTls_) {
         auto ret = AccTcpSslHelper::NewSslLink(true, fd, sslCtx_, ssl);
         if (ret != ACC_OK) {
             LOG_ERROR("Failed to new connection ssl link");
             SafeCloseFd(fd);
-            return ;
+            return;
         }
     }
 
@@ -344,10 +350,10 @@ void AccTcpListener::ProcessNewConnection(int fd, mf_sockaddr addressIn) noexcep
 
     AccConnResp resp;
     resp.result = 0;
-    auto sent = newLink->BlockSend(reinterpret_cast<void *>(&resp), sizeof(resp));
+    auto sent = newLink->BlockSend(reinterpret_cast<void*>(&resp), sizeof(resp));
     if (sent != ACC_OK) {
         LOG_WARN("Failed to connect response to " << ipPort);
     }
 }
-}
-}
+} // namespace acc
+} // namespace shm

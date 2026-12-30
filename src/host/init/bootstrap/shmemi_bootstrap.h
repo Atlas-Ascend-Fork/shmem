@@ -18,12 +18,18 @@ extern "C" {
 int32_t aclshmemi_bootstrap_plugin_pre_init(aclshmemi_bootstrap_handle_t* handle);
 
 int32_t aclshmemi_bootstrap_pre_init(int flags, aclshmemi_bootstrap_handle_t* handle);
+void aclshmemi_bootstrap_pre_init_free(aclshmemi_bootstrap_handle_t* handle);
 
 int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr);
 
 int aclshmemi_bootstrap_finalize();
 void aclshmemi_bootstrap_abort();
 int aclshmemi_bootstrap_plugin_abort(aclshmemi_bootstrap_handle_t* handle);
+
+// Ask the bootstrap plugin to stop accepting new connections while keeping the existing ones.
+// Plugins without a listener simply return ACLSHMEM_SUCCESS.
+int aclshmemi_bootstrap_stop_listening();
+int aclshmemi_bootstrap_plugin_stop_listening(aclshmemi_bootstrap_handle_t* handle);
 
 int aclshmemi_bootstrap_plugin_init(void* mpi_comm, aclshmemi_bootstrap_handle_t* handle);
 

@@ -164,6 +164,22 @@ static int config_store_bootstrap_finalize(aclshmemi_bootstrap_handle_t* handle)
     return ACLSHMEM_SUCCESS;
 }
 
+int aclshmemi_bootstrap_plugin_stop_listening(aclshmemi_bootstrap_handle_t* handle)
+{
+    std::lock_guard<std::mutex> lock(g_store_mutex);
+    if (!handle) {
+        return ACLSHMEM_SUCCESS;
+    }
+    auto state = static_cast<ConfigStoreState*>(handle->bootstrap_state);
+    if (!state || state->store_ == nullptr) {
+        return ACLSHMEM_SUCCESS;
+    }
+    // Only the server rank owns a listener; existing links keep working so the peers can still
+    // synchronize on the store before it is destroyed.
+    state->store_->StopListening();
+    return ACLSHMEM_SUCCESS;
+}
+
 static int config_store_bootstrap_allgather(const void* in, void* out, int len, aclshmemi_bootstrap_handle_t* handle)
 {
     if (!in || !out || !handle) {

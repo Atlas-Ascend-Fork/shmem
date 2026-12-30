@@ -200,6 +200,13 @@ Result TcpConfigStore::Startup(const AcclinkTlsOption& tlsOption, int reconnectR
     return SM_OK;
 }
 
+void TcpConfigStore::StopListening() noexcept
+{
+    if (accServer_ != nullptr) {
+        accServer_->StopListening();
+    }
+}
+
 void TcpConfigStore::Shutdown(bool afterFork) noexcept
 {
     accClientLink_ = nullptr;

@@ -8,7 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-
 #ifndef STORE_TCP_CONFIG_SERVER_H
 #define STORE_TCP_CONFIG_SERVER_H
 
@@ -30,38 +29,19 @@ namespace shm {
 namespace store {
 class StoreWaitContext {
 public:
-    StoreWaitContext(int64_t tmMs, std::string key, const shm::acc::AccTcpRequestContext &reqCtx) noexcept
-        : id_{idGen_.fetch_add(1UL)},
-          timeoutMs_{tmMs},
-          key_{std::move(key)},
-          reqCtx_{reqCtx}
-    {
-    }
+    StoreWaitContext(int64_t tmMs, std::string key, const shm::acc::AccTcpRequestContext& reqCtx) noexcept
+        : id_{idGen_.fetch_add(1UL)}, timeoutMs_{tmMs}, key_{std::move(key)}, reqCtx_{reqCtx}
+    {}
 
-    uint64_t Id() const noexcept
-    {
-        return id_;
-    }
+    uint64_t Id() const noexcept { return id_; }
 
-    int64_t TimeoutMs() const noexcept
-    {
-        return timeoutMs_;
-    }
+    int64_t TimeoutMs() const noexcept { return timeoutMs_; }
 
-    const std::string &Key() const noexcept
-    {
-        return key_;
-    }
+    const std::string& Key() const noexcept { return key_; }
 
-    const shm::acc::AccTcpRequestContext &ReqCtx() const noexcept
-    {
-        return reqCtx_;
-    }
+    const shm::acc::AccTcpRequestContext& ReqCtx() const noexcept { return reqCtx_; }
 
-    shm::acc::AccTcpRequestContext &ReqCtx() noexcept
-    {
-        return reqCtx_;
-    }
+    shm::acc::AccTcpRequestContext& ReqCtx() noexcept { return reqCtx_; }
 
 private:
     const uint64_t id_;
@@ -73,38 +53,49 @@ private:
 
 class AccStoreServer : public SmReferable {
 public:
-    AccStoreServer(std::string ip, uint16_t port, int32_t sockFd = -1, uint16_t magic = SMEM_DEFAULT_CONN_MAGIC) noexcept;
+    AccStoreServer(
+        std::string ip, uint16_t port, int32_t sockFd = -1, uint16_t magic = SMEM_DEFAULT_CONN_MAGIC) noexcept;
     ~AccStoreServer() override = default;
 
-    Result Startup(const AcclinkTlsOption &tlsOption) noexcept;
+    Result Startup(const AcclinkTlsOption& tlsOption) noexcept;
     void Shutdown(bool afterFork = false) noexcept;
 
+    // Close the listening socket and stop the accept thread; established links keep working.
+    void StopListening() noexcept
+    {
+        std::lock_guard<std::mutex> guard(mutex_);
+        if (accTcpServer_ == nullptr) {
+            return;
+        }
+        accTcpServer_->StopListening();
+    }
+
 private:
-    Result ReceiveMessageHandler(const shm::acc::AccTcpRequestContext &context) noexcept;
-    Result LinkConnectedHandler(const shm::acc::AccConnReq &req, const shm::acc::AccTcpLinkComplexPtr &link) noexcept;
-    Result LinkBrokenHandler(const shm::acc::AccTcpLinkComplexPtr &link) noexcept;
+    Result ReceiveMessageHandler(const shm::acc::AccTcpRequestContext& context) noexcept;
+    Result LinkConnectedHandler(const shm::acc::AccConnReq& req, const shm::acc::AccTcpLinkComplexPtr& link) noexcept;
+    Result LinkBrokenHandler(const shm::acc::AccTcpLinkComplexPtr& link) noexcept;
 
     /* business handler */
-    Result SetHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
-    Result GetHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
-    Result AddHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
-    Result RemoveHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
-    Result AppendHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
-    Result CasHandler(const shm::acc::AccTcpRequestContext &context, SmemMessage &request) noexcept;
+    Result SetHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
+    Result GetHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
+    Result AddHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
+    Result RemoveHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
+    Result AppendHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
+    Result CasHandler(const shm::acc::AccTcpRequestContext& context, SmemMessage& request) noexcept;
 
-    std::list<shm::acc::AccTcpRequestContext> GetOutWaitersInLock(const std::unordered_set<uint64_t> &ids) noexcept;
-    void WakeupWaiters(const std::list<shm::acc::AccTcpRequestContext> &waiters,
-                       const std::vector<uint8_t> &value) noexcept;
-    void ReplyWithMessage(const shm::acc::AccTcpRequestContext &ctx, int16_t code, const std::string &message) noexcept;
-    void ReplyWithMessage(const shm::acc::AccTcpRequestContext &ctx, int16_t code,
-                          const std::vector<uint8_t> &message) noexcept;
+    std::list<shm::acc::AccTcpRequestContext> GetOutWaitersInLock(const std::unordered_set<uint64_t>& ids) noexcept;
+    void WakeupWaiters(
+        const std::list<shm::acc::AccTcpRequestContext>& waiters, const std::vector<uint8_t>& value) noexcept;
+    void ReplyWithMessage(const shm::acc::AccTcpRequestContext& ctx, int16_t code, const std::string& message) noexcept;
+    void ReplyWithMessage(
+        const shm::acc::AccTcpRequestContext& ctx, int16_t code, const std::vector<uint8_t>& message) noexcept;
     void TimerThreadTask() noexcept;
-    Result AccServerStart(shm::acc::AccTcpServerPtr &accTcpServer, const AcclinkTlsOption &tlsOption) noexcept;
+    Result AccServerStart(shm::acc::AccTcpServerPtr& accTcpServer, const AcclinkTlsOption& tlsOption) noexcept;
 
 private:
     static constexpr uint32_t MAX_KEY_LEN_SERVER = 2048U;
 
-    using MessageHandle = int32_t (AccStoreServer::*)(const shm::acc::AccTcpRequestContext &, SmemMessage &);
+    using MessageHandle = int32_t (AccStoreServer::*)(const shm::acc::AccTcpRequestContext&, SmemMessage&);
     const std::unordered_map<MessageType, MessageHandle> requestHandlers_;
 
     std::mutex storeMutex_;
@@ -124,7 +115,7 @@ private:
     std::mutex mutex_;
 };
 using AccStoreServerPtr = SmRef<AccStoreServer>;
-}  // namespace store
-}  // namespace shm
+} // namespace store
+} // namespace shm
 
-#endif  // STORE_TCP_CONFIG_SERVER_H
+#endif // STORE_TCP_CONFIG_SERVER_H

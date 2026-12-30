@@ -20,8 +20,11 @@ extern aclshmem_device_host_state_t g_state;
 extern aclshmem_host_state_t g_state_host;
 
 // bootstrap plugin_hdl
+using aclshmemi_bootstrap_hook_t = int (*)(aclshmemi_bootstrap_handle_t*);
 extern void* plugin_hdl;
 extern aclshmemi_bootstrap_handle_t g_boot_handle;
+extern aclshmemi_bootstrap_hook_t g_boot_abort_hook;
+extern aclshmemi_bootstrap_hook_t g_boot_stop_listening_hook;
 extern std::shared_ptr<memory_manager> aclshmemi_memory_manager;
 extern std::shared_ptr<memory_manager> aclshmemi_host_memory_manager;
 

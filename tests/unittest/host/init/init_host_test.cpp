@@ -2295,6 +2295,48 @@ TEST(TestInitAPI, TestRuntimeConfigRejectsSingleRankInvalidUdmaBitmapCollectivel
 }
 #endif
 
+namespace {
+int g_custom_stop_listening_calls = 0;
+void* g_custom_stop_listening_state = nullptr;
+
+int CustomStopListeningHook(aclshmemi_bootstrap_handle_t* handle)
+{
+    ++g_custom_stop_listening_calls;
+    g_custom_stop_listening_state = handle != nullptr ? handle->bootstrap_state : nullptr;
+    return ACLSHMEM_SUCCESS;
+}
+} // namespace
+
+TEST(TestInitAPI, GetUniqueIdPreservesActiveBootstrapStopHook)
+{
+    const aclshmemi_bootstrap_handle_t saved_handle = g_boot_handle;
+    void* const saved_plugin_hdl = plugin_hdl;
+    const aclshmemi_bootstrap_hook_t saved_stop_hook = g_boot_stop_listening_hook;
+
+    int sentinel_state = 42;
+    g_custom_stop_listening_calls = 0;
+    g_custom_stop_listening_state = nullptr;
+    g_boot_handle = aclshmemi_bootstrap_handle_t{};
+    g_boot_handle.is_bootstraped = true;
+    g_boot_handle.bootstrap_state = &sentinel_state;
+    g_boot_stop_listening_hook = CustomStopListeningHook;
+    plugin_hdl = nullptr;
+
+    aclshmemx_uniqueid_t uid{};
+    const int32_t uid_ret = aclshmemx_get_uniqueid(&uid);
+    EXPECT_EQ(uid_ret, ACLSHMEM_SUCCESS);
+    EXPECT_EQ(plugin_hdl, nullptr);
+    EXPECT_EQ(g_boot_handle.pre_init_ops, nullptr);
+    EXPECT_EQ(g_boot_handle.bootstrap_state, &sentinel_state);
+    EXPECT_EQ(aclshmemi_bootstrap_stop_listening(), ACLSHMEM_SUCCESS);
+    EXPECT_EQ(g_custom_stop_listening_calls, 1);
+    EXPECT_EQ(g_custom_stop_listening_state, &sentinel_state);
+
+    g_boot_handle = saved_handle;
+    plugin_hdl = saved_plugin_hdl;
+    g_boot_stop_listening_hook = saved_stop_hook;
+}
+
 static_assert(ACLSHMEMX_RESUME_KEEP_LINK == 0U && ACLSHMEMX_RESUME_RECONNECT == 1U, "Resume ABI");
 
 TEST(TestInitAPI, ReconnectBeforeInit) { EXPECT_EQ(aclshmemx_resume(ACLSHMEMX_RESUME_RECONNECT), ACLSHMEM_NOT_INITED); }

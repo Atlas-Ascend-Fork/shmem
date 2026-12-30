@@ -26,8 +26,7 @@ namespace acc {
 template <class T>
 class AtmoicRollback {
 public:
-    AtmoicRollback(std::atomic<T> &value, T failedValue) : value_(value), failedValue_(failedValue)
-    {}
+    AtmoicRollback(std::atomic<T>& value, T failedValue) : value_(value), failedValue_(failedValue) {}
 
     ~AtmoicRollback()
     {
@@ -36,18 +35,15 @@ public:
         }
     }
 
-    void SetSuccess(bool val)
-    {
-        success_ = val;
-    }
+    void SetSuccess(bool val) { success_ = val; }
 
 private:
     bool success_ = true;
-    std::atomic<T> &value_;
+    std::atomic<T>& value_;
     T failedValue_;
 };
 
-Result AccTcpServerDefault::Start(const AccTcpServerOptions &opt, const AccTlsOption &tlsOption)
+Result AccTcpServerDefault::Start(const AccTcpServerOptions& opt, const AccTlsOption& tlsOption)
 {
     bool expected = false;
     if (!started_.compare_exchange_strong(expected, true)) {
@@ -95,11 +91,11 @@ Result AccTcpServerDefault::Start(const AccTcpServerOptions &opt, const AccTlsOp
     return ACC_OK;
 }
 
-Result AccTcpServerDefault::LoadDynamicLib(const std::string &dynLibPath)
+Result AccTcpServerDefault::LoadDynamicLib(const std::string& dynLibPath)
 {
     std::string libPath = dynLibPath;
-    if (shm::utils::FileUtil::IsSymlink(libPath) || !shm::utils::FileUtil::Realpath(libPath)
-        || !shm::utils::FileUtil::IsDir(libPath)) {
+    if (shm::utils::FileUtil::IsSymlink(libPath) || !shm::utils::FileUtil::Realpath(libPath) ||
+        !shm::utils::FileUtil::IsDir(libPath)) {
         LOG_ERROR("dynLibPath check failed");
         return ACC_ERROR;
     }
@@ -126,6 +122,14 @@ void AccTcpServerDefault::Stop()
     StopAndCleanDelayCleanup();
 
     StopAndCleanSSLHelper();
+}
+
+void AccTcpServerDefault::StopListening()
+{
+    if (!started_.load()) {
+        return;
+    }
+    StopAndCleanListener();
 }
 
 void AccTcpServerDefault::StopAfterFork()
@@ -205,7 +209,7 @@ Result AccTcpServerDefault::ValidateOptions() const
 Result AccTcpServerDefault::ValidateHandler() const
 {
     int16_t handlerCount = 0;
-    for (auto &item : newRequestHandle_) {
+    for (auto& item : newRequestHandle_) {
         if (item != nullptr) {
             handlerCount++;
         }
@@ -216,7 +220,7 @@ Result AccTcpServerDefault::ValidateHandler() const
         return ACC_INVALID_PARAM;
     }
 
-    for (auto &item : requestSentHandle_) {
+    for (auto& item : requestSentHandle_) {
         if (item != nullptr) {
             handlerCount++;
         }
@@ -250,15 +254,15 @@ Result AccTcpServerDefault::StartWorkers()
         ASSERT_RETURN(tmpWorker.Get() != nullptr, ACC_NEW_OBJECT_FAIL);
         tmpWorker->RegisterNewRequestHandler(
             std::bind(&AccTcpServerDefault::HandleNewRequest, this, std::placeholders::_1));
-        tmpWorker->RegisterRequestSentHandler(std::bind(&AccTcpServerDefault::HandleRequestSent, this,
-                                                        std::placeholders::_1, std::placeholders::_2,
-                                                        std::placeholders::_3));
+        tmpWorker->RegisterRequestSentHandler(std::bind(
+            &AccTcpServerDefault::HandleRequestSent, this, std::placeholders::_1, std::placeholders::_2,
+            std::placeholders::_3));
         tmpWorker->RegisterLinkBrokenHandler(
             std::bind(&AccTcpServerDefault::HandleLinkBroken, this, std::placeholders::_1));
         workers_.push_back(tmpWorker);
     }
 
-    for (auto &item : workers_) {
+    for (auto& item : workers_) {
         auto result = item->Start();
         if (result != ACC_OK) {
             StopAndCleanWorkers();
@@ -272,18 +276,18 @@ Result AccTcpServerDefault::StartWorkers()
 void AccTcpServerDefault::StopAndCleanWorkers(bool afterFork)
 {
     if (afterFork) {
-        for (auto &item : connectedLinks_) {
+        for (auto& item : connectedLinks_) {
             item.second->DecreaseRef();
         }
     } else {
         std::lock_guard<std::mutex> guard(mutex_);
         // HandleNewConnection时引用计数+1,未linkdown,计数不会自动-1,这里手动-1
-        for (auto &item: connectedLinks_) {
+        for (auto& item : connectedLinks_) {
             item.second->DecreaseRef();
         }
     }
 
-    for (auto &item : workers_) {
+    for (auto& item : workers_) {
         item->Stop();
     }
     workers_.clear();
@@ -297,9 +301,8 @@ Result AccTcpServerDefault::StartListener()
         return ACC_OK;
     }
 
-    AccTcpListenerPtr tmpListener = new (std::nothrow)
-        AccTcpListener(options_.listenIp, options_.listenPort, options_.reusePort, options_.sockFd,
-                       tlsOption_.enableTls, sslCtx_);
+    AccTcpListenerPtr tmpListener = new (std::nothrow) AccTcpListener(
+        options_.listenIp, options_.listenPort, options_.reusePort, options_.sockFd, tlsOption_.enableTls, sslCtx_);
     ASSERT_RETURN(tmpListener.Get() != nullptr, ACC_NEW_OBJECT_FAIL);
 
     tmpListener->RegisterNewConnectionHandler(
@@ -363,20 +366,22 @@ void AccTcpServerDefault::StopAndCleanDelayCleanup(bool afterFork)
     delayCleanup_ = nullptr;
 }
 
-Result AccTcpServerDefault::HandleNewConnection(const AccConnReq &req, const AccTcpLinkComplexDefaultPtr &newLink)
+Result AccTcpServerDefault::HandleNewConnection(const AccConnReq& req, const AccTcpLinkComplexDefaultPtr& newLink)
 {
     ASSERT_RETURN(newLink.Get() != nullptr, ACC_INVALID_PARAM);
     if (req.magic != options_.magic) {
-        LOG_ERROR("New link connected but magic mismatched (expected=" << options_.magic
-            << " received=" << req.magic << " rank=" << req.rankId
-            << " from=" << newLink->ShortName() << "), refuse the link");
+        LOG_ERROR(
+            "New link connected but magic mismatched (expected="
+            << options_.magic << " received=" << req.magic << " rank=" << req.rankId << " from=" << newLink->ShortName()
+            << "), refuse the link");
         return ACC_ERROR;
     }
 
     if (req.version != options_.version) {
-        LOG_ERROR("New link connected but version mismatched (expected=" << options_.version
-            << " received=" << req.version << " rank=" << req.rankId
-            << " from=" << newLink->ShortName() << "), refuse the link");
+        LOG_ERROR(
+            "New link connected but version mismatched (expected=" << options_.version << " received=" << req.version
+                                                                   << " rank=" << req.rankId << " from="
+                                                                   << newLink->ShortName() << "), refuse the link");
         return ACC_ERROR;
     }
 
@@ -386,7 +391,7 @@ Result AccTcpServerDefault::HandleNewConnection(const AccConnReq &req, const Acc
         return ACC_ERROR;
     }
 
-    auto &worker = workers_[workIndex];
+    auto& worker = workers_[workIndex];
     auto result = newLink->Initialize(options_.linkSendQueueSize, workIndex, worker.Get());
     if (UNLIKELY(result != ACC_OK)) {
         LOG_ERROR("Failed to initialize the link from " << newLink->ShortName() << ", result " << result);
@@ -415,6 +420,7 @@ Result AccTcpServerDefault::HandleNewConnection(const AccConnReq &req, const Acc
         /* added to worker */
         result = worker->AddLink(newLink, EPOLLIN | EPOLLOUT | EPOLLET);
         if (UNLIKELY(result != ACC_OK)) {
+            LOG_ERROR("Failed to add the link from " << newLink->ShortName() << " to worker, result " << result);
             return result;
         }
 
@@ -447,7 +453,7 @@ Result AccTcpServerDefault::WorkerSelect()
 
 bool AccTcpServerDefault::WorkerLinkLimitCheck(uint32_t workerIdx)
 {
-    std::unique_lock<std::mutex> lockGuard{ linkCntMutex };
+    std::unique_lock<std::mutex> lockGuard{linkCntMutex};
 
     auto it = workerLinkCnt_.find(workerIdx);
     if (it == workerLinkCnt_.end()) {
@@ -463,7 +469,7 @@ bool AccTcpServerDefault::WorkerLinkLimitCheck(uint32_t workerIdx)
 
 void AccTcpServerDefault::WorkerLinkCntUpdate(uint32_t workerIdx)
 {
-    std::unique_lock<std::mutex> lockGuard{ linkCntMutex };
+    std::unique_lock<std::mutex> lockGuard{linkCntMutex};
     auto pos = workerLinkCnt_.find(workerIdx);
     if (pos == workerLinkCnt_.end()) {
         return;
@@ -474,7 +480,7 @@ void AccTcpServerDefault::WorkerLinkCntUpdate(uint32_t workerIdx)
     return;
 }
 
-static Result CreateSocket(const std::string &peerIp, IpType &type, int &sockfd)
+static Result CreateSocket(const std::string& peerIp, IpType& type, int& sockfd)
 
 {
     if (AccCommonUtil::IsValidIPv4(peerIp)) {
@@ -504,9 +510,8 @@ static Result CreateSocket(const std::string &peerIp, IpType &type, int &sockfd)
     return ACC_OK;
 }
 
-
-bool AccTcpServerDefault::ConstructSocketAddress(IpType ipType, mf_sockaddr &addr,
-                                                 const std::string &peerIp, uint16_t port)
+bool AccTcpServerDefault::ConstructSocketAddress(
+    IpType ipType, mf_sockaddr& addr, const std::string& peerIp, uint16_t port)
 {
     if (ipType == IpV4) {
         addr.ip.ipv4.sin_family = AF_INET;
@@ -514,11 +519,12 @@ bool AccTcpServerDefault::ConstructSocketAddress(IpType ipType, mf_sockaddr &add
         if (inet_pton(AF_INET, peerIp.c_str(), &addr.ip.ipv4.sin_addr) != 1) {
             sockaddr_storage resolved{};
             if (shm::utils::ResolveAddress(peerIp, AF_INET, resolved) != ACLSHMEM_SUCCESS) {
-                LOG_ERROR("Failed to resolve hostname " << peerIp << " to IPv4 address"
-                    << ", refusing to fallback to INADDR_ANY");
+                LOG_ERROR(
+                    "Failed to resolve hostname " << peerIp << " to IPv4 address"
+                                                  << ", refusing to fallback to INADDR_ANY");
                 return false;
             }
-            auto *sin = reinterpret_cast<const struct sockaddr_in *>(&resolved);
+            auto* sin = reinterpret_cast<const struct sockaddr_in*>(&resolved);
             addr.ip.ipv4.sin_addr = sin->sin_addr;
         }
     } else {
@@ -527,24 +533,26 @@ bool AccTcpServerDefault::ConstructSocketAddress(IpType ipType, mf_sockaddr &add
         if (inet_pton(AF_INET6, peerIp.c_str(), &addr.ip.ipv6.sin6_addr) != 1) {
             sockaddr_storage resolved{};
             if (shm::utils::ResolveAddress(peerIp, AF_INET6, resolved) != ACLSHMEM_SUCCESS) {
-                LOG_ERROR("Failed to resolve hostname " << peerIp << " to IPv6 address"
-                    << ", refusing to fallback to in6addr_any");
+                LOG_ERROR(
+                    "Failed to resolve hostname " << peerIp << " to IPv6 address"
+                                                  << ", refusing to fallback to in6addr_any");
                 return false;
             }
-            auto *sin6 = reinterpret_cast<const struct sockaddr_in6 *>(&resolved);
+            auto* sin6 = reinterpret_cast<const struct sockaddr_in6*>(&resolved);
             addr.ip.ipv6.sin6_addr = sin6->sin6_addr;
         }
     }
     return true;
 }
 
-Result AccTcpServerDefault::ConnectToPeerServer(const std::string &peerIp, uint16_t port, const AccConnReq &req,
-                                                uint32_t maxRetryTimes, AccTcpLinkComplexPtr &newLink)
+Result AccTcpServerDefault::ConnectToPeerServer(
+    const std::string& peerIp, uint16_t port, const AccConnReq& req, uint32_t maxRetryTimes,
+    AccTcpLinkComplexPtr& newLink)
 {
     IpType ipType = IPNONE;
     // Resolve ipType once: 127.0.0.1 → IpV4, etc.
     {
-        auto tmpFD {-1};
+        auto tmpFD{-1};
         if (CreateSocket(peerIp, ipType, tmpFD) != ACC_OK) {
             return ACC_ERROR;
         }
@@ -552,7 +560,7 @@ Result AccTcpServerDefault::ConnectToPeerServer(const std::string &peerIp, uint1
     }
     std::string ipAndPort = peerIp + ":" + std::to_string(port);
 
-    mf_sockaddr addr {};
+    mf_sockaddr addr{};
     if (!ConstructSocketAddress(ipType, addr, peerIp, port)) {
         return ACC_ERROR;
     }
@@ -563,17 +571,17 @@ Result AccTcpServerDefault::ConnectToPeerServer(const std::string &peerIp, uint1
     LOG_INFO("ConnectToPeerServer: trying " << ipAndPort << " rank=" << req.rankId << " magic=" << req.magic);
 
     while (timesRetried < maxRetryTimes) {
-        auto tmpFD {-1};
+        auto tmpFD{-1};
         if (CreateSocket(peerIp, ipType, tmpFD) != ACC_OK) {
             return ACC_ERROR;
         }
         int flags = 1;
-        setsockopt(tmpFD, SOL_TCP, TCP_NODELAY, reinterpret_cast<void *>(&flags), sizeof(flags));
+        setsockopt(tmpFD, SOL_TCP, TCP_NODELAY, reinterpret_cast<void*>(&flags), sizeof(flags));
 
-        if ((ipType == IpV4 && ::connect(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv4),
-            sizeof(addr.ip.ipv4)) == 0)
-            || (ipType == IpV6 && ::connect(tmpFD, reinterpret_cast<struct sockaddr *>(&addr.ip.ipv6),
-            sizeof(addr.ip.ipv6)) == 0)) {
+        if ((ipType == IpV4 &&
+             ::connect(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv4), sizeof(addr.ip.ipv4)) == 0) ||
+            (ipType == IpV6 &&
+             ::connect(tmpFD, reinterpret_cast<struct sockaddr*>(&addr.ip.ipv6), sizeof(addr.ip.ipv6)) == 0)) {
             struct timeval timeout = {ACC_LINK_RECV_TIMEOUT, 0};
             setsockopt(tmpFD, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
             auto result = Handshake(tmpFD, req, ipAndPort, newLink);
@@ -660,7 +668,7 @@ Result AccTcpServerDefault::GenerateSslCtx()
     return ACC_OK;
 }
 
-Result AccTcpServerDefault::CreateSSLLink(SSL* &ssl, int &tmpFD)
+Result AccTcpServerDefault::CreateSSLLink(SSL*& ssl, int& tmpFD)
 {
     if (tlsOption_.enableTls) {
         auto result = AccTcpSslHelper::NewSslLink(false, tmpFD, sslCtx_, ssl);
@@ -673,7 +681,7 @@ Result AccTcpServerDefault::CreateSSLLink(SSL* &ssl, int &tmpFD)
     return ACC_OK;
 }
 
-void AccTcpServerDefault::ValidateSSLLink(SSL* &ssl, int &tmpFD)
+void AccTcpServerDefault::ValidateSSLLink(SSL*& ssl, int& tmpFD)
 {
     if (ssl != nullptr) {
         if (AccCommonUtil::SslShutdownHelper(ssl) != ACC_OK) {
@@ -685,7 +693,7 @@ void AccTcpServerDefault::ValidateSSLLink(SSL* &ssl, int &tmpFD)
     SafeCloseFd(tmpFD);
 }
 
-Result AccTcpServerDefault::LinkReceive(AccRef<AccTcpLinkComplexDefault> &tmpLink, const std::string &ipAndPort)
+Result AccTcpServerDefault::LinkReceive(AccRef<AccTcpLinkComplexDefault>& tmpLink, const std::string& ipAndPort)
 {
     AccConnResp connResp{};
     auto result = tmpLink->BlockRecv(&connResp, sizeof(AccConnResp));
@@ -696,18 +704,18 @@ Result AccTcpServerDefault::LinkReceive(AccRef<AccTcpLinkComplexDefault> &tmpLin
     return ACC_OK;
 }
 
-Result AccTcpServerDefault::Handshake(int &tmpFD, const AccConnReq &connReq, const std::string &ipAndPort,
-                                      AccTcpLinkComplexPtr &newLink)
+Result AccTcpServerDefault::Handshake(
+    int& tmpFD, const AccConnReq& connReq, const std::string& ipAndPort, AccTcpLinkComplexPtr& newLink)
 {
     /* send connection request */
-    auto result = ::send(tmpFD, reinterpret_cast<const void *>(&connReq), sizeof(connReq), 0);
+    auto result = ::send(tmpFD, reinterpret_cast<const void*>(&connReq), sizeof(connReq), 0);
     if (result != sizeof(connReq)) {
         LOG_ERROR("Failed to send connecting handshake to " << ipAndPort << ", errno " << errno);
         SafeCloseFd(tmpFD);
         return ACC_ERROR;
     }
 
-    SSL *ssl = nullptr;
+    SSL* ssl = nullptr;
     if (CreateSSLLink(ssl, tmpFD) != ACC_OK) {
         return ACC_NEW_OBJECT_FAIL;
     }
@@ -730,7 +738,7 @@ Result AccTcpServerDefault::Handshake(int &tmpFD, const AccConnReq &connReq, con
         return ACC_ERROR;
     }
 
-    auto &worker = workers_[workIndex];
+    auto& worker = workers_[workIndex];
     result = tmpLink->Initialize(options_.linkSendQueueSize, workIndex, worker.Get());
     if (UNLIKELY(result != ACC_OK)) {
         LOG_ERROR("Failed to initialize the link from " << tmpLink->ShortName() << ", result " << result);
@@ -750,6 +758,7 @@ Result AccTcpServerDefault::Handshake(int &tmpFD, const AccConnReq &connReq, con
         /* added to worker */
         result = worker->AddLink(tmpLink, EPOLLIN | EPOLLOUT | EPOLLET);
         if (UNLIKELY(result != ACC_OK)) {
+            LOG_ERROR("Failed to add the link from " << tmpLink->ShortName() << " to worker, result " << result);
             return result;
         }
 
@@ -758,9 +767,10 @@ Result AccTcpServerDefault::Handshake(int &tmpFD, const AccConnReq &connReq, con
     }
 
     newLink = tmpLink.Get();
-    LOG_INFO("Connect to " << ipAndPort << " successfully, rank=" << connReq.rankId
-        << " magic=" << connReq.magic << " ssl=" << (tlsOption_.enableTls ? "enable" : "disable"));
+    LOG_INFO(
+        "Connect to " << ipAndPort << " successfully, rank=" << connReq.rankId << " magic=" << connReq.magic
+                      << " ssl=" << (tlsOption_.enableTls ? "enable" : "disable"));
     return ACC_OK;
 }
-}  // namespace acc
-}  // namespace shm
+} // namespace acc
+} // namespace shm

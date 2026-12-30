@@ -8,14 +8,13 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-
 #ifndef SMEM_SMEM_CONFIG_STORE_H
 #define SMEM_SMEM_CONFIG_STORE_H
 
 #include <cstdint>
 #include <vector>
 #include <string>
-//#undef inline
+// #undef inline
 #include <functional>
 
 #include "acc_def.h"
@@ -24,16 +23,16 @@
 
 struct AcclinkTlsOption {
     bool enableTls = true;
-    std::string tlsTopPath = "";                  /* root path of certifications */
-    std::string tlsCert;                          /* certification of server */
-    std::string tlsCrlPath;                       /* optional, crl file path */
-    std::string tlsCaPath;                        /* ca file path */
-    std::set<std::string> tlsCaFile;              /* paths of ca */
-    std::set<std::string> tlsCrlFile;             /* path of crl file */
-    std::string tlsPk;                            /* content of private key */
-    std::string tlsPkPwd;                         /* content of private key加密文件->可选传入 */
-    shm::acc::AccDecryptHandler decryptHandler_;  /* private key decryptor */
-    std::string packagePath;                      /* lib库路径 */
+    std::string tlsTopPath = "";                 /* root path of certifications */
+    std::string tlsCert;                         /* certification of server */
+    std::string tlsCrlPath;                      /* optional, crl file path */
+    std::string tlsCaPath;                       /* ca file path */
+    std::set<std::string> tlsCaFile;             /* paths of ca */
+    std::set<std::string> tlsCrlFile;            /* path of crl file */
+    std::string tlsPk;                           /* content of private key */
+    std::string tlsPkPwd;                        /* content of private key加密文件->可选传入 */
+    shm::acc::AccDecryptHandler decryptHandler_; /* private key decryptor */
+    std::string packagePath;                     /* lib库路径 */
 };
 
 namespace shm {
@@ -59,7 +58,7 @@ public:
      * @param value        [in] value to be set
      * @return 0 if successfully done
      */
-    int32_t Set(const std::string &key, const std::string &value) noexcept;
+    int32_t Set(const std::string& key, const std::string& value) noexcept;
 
     /**
      * @brief Get string value with key
@@ -69,7 +68,7 @@ public:
      * @param timeoutMs    [in] timeout
      * @return 0 if successfully done
      */
-    int32_t Get(const std::string &key, std::string &value, int64_t timeoutMs = -1) noexcept;
+    int32_t Get(const std::string& key, std::string& value, int64_t timeoutMs = -1) noexcept;
 
     /**
      * @brief Get vector value with key
@@ -79,7 +78,7 @@ public:
      * @param timeoutMs    [in] timeout
      * @return 0 if successfully done
      */
-    int32_t Get(const std::string &key, std::vector<uint8_t> &value, int64_t timeoutMs = -1) noexcept;
+    int32_t Get(const std::string& key, std::vector<uint8_t>& value, int64_t timeoutMs = -1) noexcept;
 
     /**
      * @brief Set vector value
@@ -88,7 +87,7 @@ public:
      * @param value        [in] value to be set
      * @return 0 if successfully done
      */
-    virtual int32_t Set(const std::string &key, const std::vector<uint8_t> &value) noexcept = 0;
+    virtual int32_t Set(const std::string& key, const std::vector<uint8_t>& value) noexcept = 0;
 
     /**
      * @brief Add integer value
@@ -98,7 +97,7 @@ public:
      * @param value        [out] value after increased
      * @return 0 if successfully done
      */
-    virtual int32_t Add(const std::string &key, int64_t increment, int64_t &value) noexcept = 0;
+    virtual int32_t Add(const std::string& key, int64_t increment, int64_t& value) noexcept = 0;
 
     /**
      * @brief Remove a key
@@ -106,7 +105,7 @@ public:
      * @param key          [in] key to be removed
      * @return 0 if successfully done
      */
-    int32_t Remove(const std::string &key) noexcept;
+    int32_t Remove(const std::string& key) noexcept;
 
     /**
      * @brief Remove a key
@@ -115,7 +114,7 @@ public:
      * @param printKeyNotExist  [in] whether to print non exist key
      * @return 0 if successfully done
      */
-    virtual int32_t Remove(const std::string &key, bool printKeyNotExist) noexcept = 0;
+    virtual int32_t Remove(const std::string& key, bool printKeyNotExist) noexcept = 0;
 
     /**
      * @brief Append string to a key with string value
@@ -125,7 +124,7 @@ public:
      * @param newSize      [out] new size of value after appended
      * @return 0 if successfully done
      */
-    int32_t Append(const std::string &key, const std::string &value, uint64_t &newSize) noexcept;
+    int32_t Append(const std::string& key, const std::string& value, uint64_t& newSize) noexcept;
 
     /**
      * @brief Append char/int8 vector to a key with char/int8 value
@@ -135,7 +134,7 @@ public:
      * @param newSize      [out] new size of value after appended
      * @return 0 if successfully done
      */
-    virtual int32_t Append(const std::string &key, const std::vector<uint8_t> &value, uint64_t &newSize) noexcept = 0;
+    virtual int32_t Append(const std::string& key, const std::vector<uint8_t>& value, uint64_t& newSize) noexcept = 0;
 
     /**
      * @brief Perform an atomic compare and swap for string type. That is, if the current value for <i>key</i> equals
@@ -148,8 +147,8 @@ public:
      *         Returning 0 does not indicate successful CAS. To determine whether the CAS is successful, compare
      *         <i>exists</i> and <i>expect</i>.
      */
-    int32_t Cas(const std::string &key, const std::string &expect, const std::string &value,
-               std::string &exists) noexcept;
+    int32_t Cas(
+        const std::string& key, const std::string& expect, const std::string& value, std::string& exists) noexcept;
 
     /**
      * @brief Perform an atomic compare and swap for uint8 vector. That is, if the current value for <i>key</i> equals
@@ -162,8 +161,9 @@ public:
      *         Returning 0 does not indicate successful CAS. To determine whether the CAS is successful, compare
      *         <i>exists</i> and <i>expect</i>.
      */
-    virtual int32_t Cas(const std::string &key, const std::vector<uint8_t> &expect, const std::vector<uint8_t> &value,
-                       std::vector<uint8_t> &exists) noexcept = 0;
+    virtual int32_t Cas(
+        const std::string& key, const std::vector<uint8_t>& expect, const std::vector<uint8_t>& value,
+        std::vector<uint8_t>& exists) noexcept = 0;
 
     /**
      * @brief Watch the specified non-existent key. When the key is created, the specified notify function is invoked.
@@ -172,9 +172,9 @@ public:
      * @param wid          [out] Unique ID of the watch event.
      * @return 0 if successfully done
      */
-    int32_t Watch(const std::string &key,
-                 const std::function<void(int int32_t, const std::string &, const std::string &)> &notify,
-                 uint32_t &wid) noexcept;
+    int32_t Watch(
+        const std::string& key, const std::function<void(int int32_t, const std::string&, const std::string&)>& notify,
+        uint32_t& wid) noexcept;
 
     /**
      * @brief Watch the specified non-existent key. When the key is created, the specified notify function is invoked.
@@ -184,9 +184,9 @@ public:
      * @return 0 if successfully done
      */
     virtual int32_t Watch(
-        const std::string &key,
-        const std::function<void(int int32_t, const std::string &, const std::vector<uint8_t> &)> &notify,
-        uint32_t &wid) noexcept = 0;
+        const std::string& key,
+        const std::function<void(int int32_t, const std::string&, const std::vector<uint8_t>&)>& notify,
+        uint32_t& wid) noexcept = 0;
 
     /**
      * @brief Cancel an existed watcher.
@@ -201,26 +201,32 @@ public:
      * @param errCode      [in] error cde
      * @return error string
      */
-    static const char *ErrStr(int16_t errCode);
+    static const char* ErrStr(int16_t errCode);
 
-    virtual std::string GetCompleteKey(const std::string &key) noexcept = 0;
+    virtual std::string GetCompleteKey(const std::string& key) noexcept = 0;
 
     virtual std::string GetCommonPrefix() noexcept = 0;
 
     virtual SmRef<ConfigStore> GetCoreStore() noexcept = 0;
 
+    /**
+     * @brief Stop accepting new connections while keeping the established ones. The default is a
+     *        no-op; a store owning a listener overrides it.
+     */
+    virtual void StopListening() noexcept {}
+
 protected:
-    virtual int32_t GetReal(const std::string &key, std::vector<uint8_t> &value, int64_t timeoutMs) noexcept = 0;
+    virtual int32_t GetReal(const std::string& key, std::vector<uint8_t>& value, int64_t timeoutMs) noexcept = 0;
     static constexpr uint32_t MAX_KEY_LEN_CLIENT = 1024U;
 };
 using StorePtr = SmRef<ConfigStore>;
 
-inline int32_t ConfigStore::Set(const std::string &key, const std::string &value) noexcept
+inline int32_t ConfigStore::Set(const std::string& key, const std::string& value) noexcept
 {
     return Set(key, std::vector<uint8_t>(value.begin(), value.end()));
 }
 
-inline int32_t ConfigStore::Get(const std::string &key, std::string &value, int64_t timeoutMs) noexcept
+inline int32_t ConfigStore::Get(const std::string& key, std::string& value, int64_t timeoutMs) noexcept
 {
     std::vector<uint8_t> u8val;
     auto ret = GetReal(key, u8val, timeoutMs);
@@ -232,24 +238,21 @@ inline int32_t ConfigStore::Get(const std::string &key, std::string &value, int6
     return 0;
 }
 
-inline int32_t ConfigStore::Get(const std::string &key, std::vector<uint8_t> &value, int64_t timeoutMs) noexcept
+inline int32_t ConfigStore::Get(const std::string& key, std::vector<uint8_t>& value, int64_t timeoutMs) noexcept
 {
     return GetReal(key, value, timeoutMs);
 }
 
-inline int32_t ConfigStore::Remove(const std::string &key) noexcept
-{
-    return Remove(key, false);
-}
+inline int32_t ConfigStore::Remove(const std::string& key) noexcept { return Remove(key, false); }
 
-inline int32_t ConfigStore::Append(const std::string &key, const std::string &value, uint64_t &newSize) noexcept
+inline int32_t ConfigStore::Append(const std::string& key, const std::string& value, uint64_t& newSize) noexcept
 {
     std::vector<uint8_t> u8val(value.begin(), value.end());
     return Append(key, u8val, newSize);
 }
 
-inline int32_t ConfigStore::Cas(const std::string &key, const std::string &expect, const std::string &value,
-                               std::string &exists) noexcept
+inline int32_t ConfigStore::Cas(
+    const std::string& key, const std::string& expect, const std::string& value, std::string& exists) noexcept
 {
     std::vector<uint8_t> u8expect{expect.begin(), expect.end()};
     std::vector<uint8_t> u8value{value.begin(), value.end()};
@@ -264,18 +267,18 @@ inline int32_t ConfigStore::Cas(const std::string &key, const std::string &expec
 }
 
 inline int32_t ConfigStore::Watch(
-    const std::string &key, const std::function<void(int int32_t, const std::string &, const std::string &)> &notify,
-    uint32_t &wid) noexcept
+    const std::string& key, const std::function<void(int int32_t, const std::string&, const std::string&)>& notify,
+    uint32_t& wid) noexcept
 {
     return Watch(
         key,
-        [notify](int res, const std::string &k, const std::vector<uint8_t> &v) {
+        [notify](int res, const std::string& k, const std::vector<uint8_t>& v) {
             notify(res, k, std::string{v.begin(), v.end()});
         },
         wid);
 }
 
-inline const char *ConfigStore::ErrStr(int16_t errCode)
+inline const char* ConfigStore::ErrStr(int16_t errCode)
 {
     switch (errCode) {
         case SUCCESS:
@@ -297,7 +300,7 @@ inline const char *ConfigStore::ErrStr(int16_t errCode)
     }
 }
 
-inline shm::acc::AccTlsOption ConvertTlsOption(const AcclinkTlsOption &opt)
+inline shm::acc::AccTlsOption ConvertTlsOption(const AcclinkTlsOption& opt)
 {
     shm::acc::AccTlsOption tlsOption;
     tlsOption.enableTls = opt.enableTls;
@@ -312,7 +315,7 @@ inline shm::acc::AccTlsOption ConvertTlsOption(const AcclinkTlsOption &opt)
     return tlsOption;
 }
 
-}  // namespace store
-}  // namespace shm
+} // namespace store
+} // namespace shm
 
-#endif  // SMEM_SMEM_CONFIG_STORE_H
+#endif // SMEM_SMEM_CONFIG_STORE_H

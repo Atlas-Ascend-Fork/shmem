@@ -103,6 +103,8 @@ aclshmem_host_state_t g_state_host = {nullptr, DEFAULT_TEVENT, DEFAULT_BLOCK_NUM
 // bootstrap plugin_hdl
 void* plugin_hdl = nullptr;
 aclshmemi_bootstrap_handle_t g_boot_handle;
+aclshmemi_bootstrap_hook_t g_boot_abort_hook = nullptr;
+aclshmemi_bootstrap_hook_t g_boot_stop_listening_hook = nullptr;
 std::shared_ptr<memory_manager> aclshmemi_memory_manager = nullptr;
 std::shared_ptr<memory_manager> aclshmemi_host_memory_manager = nullptr;
 
@@ -139,6 +141,8 @@ struct aclshmem_context {
 
     void* bootstrap_plugin_hdl = nullptr;
     aclshmemi_bootstrap_handle_t boot_handle{};
+    aclshmemi_bootstrap_hook_t bootstrap_abort_hook = nullptr;
+    aclshmemi_bootstrap_hook_t bootstrap_stop_listening_hook = nullptr;
 
     std::shared_ptr<memory_manager> dev_mem_manager = nullptr;
     std::shared_ptr<memory_manager> host_mem_manager = nullptr;
@@ -1406,6 +1410,8 @@ int aclshmemx_instance_ctx_set_impl(uint64_t instance_id)
         current_context->host_state = g_state_host;
         current_context->bootstrap_plugin_hdl = plugin_hdl;
         current_context->boot_handle = g_boot_handle;
+        current_context->bootstrap_abort_hook = g_boot_abort_hook;
+        current_context->bootstrap_stop_listening_hook = g_boot_stop_listening_hook;
         current_context->dev_mem_manager = aclshmemi_memory_manager;
         current_context->host_mem_manager = aclshmemi_host_memory_manager;
         aclshmemi_exception_report_save_context(current_context->exception_report_context);
@@ -1416,6 +1422,8 @@ int aclshmemx_instance_ctx_set_impl(uint64_t instance_id)
         g_state_host = new_context->host_state;
         plugin_hdl = new_context->bootstrap_plugin_hdl;
         g_boot_handle = new_context->boot_handle;
+        g_boot_abort_hook = new_context->bootstrap_abort_hook;
+        g_boot_stop_listening_hook = new_context->bootstrap_stop_listening_hook;
         aclshmemi_memory_manager = new_context->dev_mem_manager;
         aclshmemi_host_memory_manager = new_context->host_mem_manager;
         aclshmemi_exception_report_restore_context(new_context->exception_report_context);
@@ -1913,6 +1921,12 @@ static int32_t aclshmemi_finalize_impl(uint64_t instance_id, bool collective = t
         // Synchronize all ranks before destroying the store, so that no rank
         // can start the next init while another rank's store is still alive.
         recordCleanupStatus(aclshmemi_control_barrier_all(), "finalize control barrier");
+
+        // The barrier only proves that every rank reached finalize; the store owner may still accept
+        // connections while it tears down. Close the listener first and confirm it through the
+        // remaining links, so that the next init of a faster rank can never join this round's store.
+        recordCleanupStatus(aclshmemi_bootstrap_stop_listening(), "finalize stop listening");
+        recordCleanupStatus(aclshmemi_control_barrier_all(), "finalize listening barrier");
     }
     recordCleanupStatus(aclshmemi_bootstrap_finalize(), "finalize bootstrap");
 
@@ -1989,20 +2003,24 @@ int32_t aclshmemx_get_uniqueid(aclshmemx_uniqueid_t* uid)
 {
     int status = aclshmemx_set_log_level(aclshmem_log::ERROR_LEVEL);
 
+    aclshmemi_bootstrap_handle_t pre_init_handle{};
     ACLSHMEM_CHECK_RET(
-        aclshmemi_bootstrap_pre_init(ACLSHMEMX_INIT_WITH_UNIQUEID, &g_boot_handle),
+        aclshmemi_bootstrap_pre_init(ACLSHMEMX_INIT_WITH_UNIQUEID, &pre_init_handle),
         "Get uniqueid failed during the bootstrap preloading step.");
 
     aclshmemx_uniqueid_t default_uid{};
     default_uid.version = ACLSHMEM_UNIQUEID_VERSION;
     *uid = default_uid;
-    if (g_boot_handle.pre_init_ops) {
-        ACLSHMEM_CHECK_RET(
-            g_boot_handle.pre_init_ops->get_unique_id((void*)uid), "Get uniqueid failed during the get uniqueid step.");
+    if (pre_init_handle.pre_init_ops) {
+        status = pre_init_handle.pre_init_ops->get_unique_id((void*)uid);
+        if (status != ACLSHMEM_SUCCESS) {
+            SHM_LOG_ERROR("Get uniqueid failed during the get uniqueid step.");
+        }
     } else {
         SHM_LOG_ERROR("Pre_init_ops is empty, unique_id cannot be obtained.");
         status = ACLSHMEM_INVALID_PARAM;
     }
+    aclshmemi_bootstrap_pre_init_free(&pre_init_handle);
     return status;
 }
 

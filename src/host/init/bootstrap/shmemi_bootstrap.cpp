@@ -27,6 +27,7 @@
 #define BOOTSTRAP_PLUGIN_PREINIT_FUNC "aclshmemi_bootstrap_plugin_pre_init"
 
 const char* plugin_name = nullptr;
+static void* pre_init_plugin_hdl = nullptr;
 
 static bool get_current_so_dir(char* dir_buf, size_t buf_len)
 {
@@ -117,41 +118,56 @@ void aclshmemi_bootstrap_loader()
 
 void aclshmemi_bootstrap_free() { safe_dlclose(&plugin_hdl); }
 
+void aclshmemi_bootstrap_pre_init_free(aclshmemi_bootstrap_handle_t* handle)
+{
+    if (handle != nullptr && handle->pre_init_ops != nullptr) {
+        std::free(handle->pre_init_ops);
+        handle->pre_init_ops = nullptr;
+    }
+    safe_dlclose(&pre_init_plugin_hdl);
+}
+
 int32_t aclshmemi_bootstrap_pre_init(int flags, aclshmemi_bootstrap_handle_t* handle)
 {
+    if (handle == nullptr) {
+        SHM_LOG_ERROR("Bootstrap pre_init got null handle.");
+        return ACLSHMEM_INVALID_PARAM;
+    }
     int32_t status = ACLSHMEM_SUCCESS;
+    const char* pre_init_plugin_name = nullptr;
     if (flags & ACLSHMEMX_INIT_WITH_MPI) {
         SHM_LOG_ERROR("Unsupported Type for bootstrap preinit.");
         return ACLSHMEM_INVALID_PARAM;
     } else if (flags & ACLSHMEMX_INIT_WITH_UNIQUEID) {
-        plugin_name = BOOTSTRAP_MODULE_CONFIG_STORE;
+        pre_init_plugin_name = BOOTSTRAP_MODULE_CONFIG_STORE;
     } else if (flags & ACLSHMEMX_INIT_WITH_DEFAULT) {
-        plugin_name = BOOTSTRAP_MODULE_CONFIG_STORE;
+        pre_init_plugin_name = BOOTSTRAP_MODULE_CONFIG_STORE;
     } else {
         SHM_LOG_ERROR("Unknown Type for bootstrap");
-        status = ACLSHMEM_INVALID_PARAM;
+        return ACLSHMEM_INVALID_PARAM;
     }
-    aclshmemi_bootstrap_loader();
-    if (!plugin_hdl) {
+    safe_dlclose(&pre_init_plugin_hdl);
+    pre_init_plugin_hdl = safe_dlopen(pre_init_plugin_name);
+    if (!pre_init_plugin_hdl) {
         SHM_LOG_ERROR(
-            "Bootstrap unable to load " << plugin_name
+            "Bootstrap unable to load " << pre_init_plugin_name
                                         << ", please ensure the SO file is in the same directory as aclshmem.so.");
-        aclshmemi_bootstrap_free();
+        aclshmemi_bootstrap_pre_init_free(handle);
         return ACLSHMEM_INVALID_VALUE;
     }
     int (*plugin_pre_init)(aclshmemi_bootstrap_handle_t*);
     dlerror();
-    *((void**)&plugin_pre_init) = dlsym(plugin_hdl, BOOTSTRAP_PLUGIN_PREINIT_FUNC);
+    *((void**)&plugin_pre_init) = dlsym(pre_init_plugin_hdl, BOOTSTRAP_PLUGIN_PREINIT_FUNC);
     const char* dlsym_err = dlerror();
     if (!plugin_pre_init || dlsym_err) {
         SHM_LOG_ERROR("Bootstrap plugin pre_init func dlsym failed: " << (dlsym_err ? dlsym_err : "unknown error"));
-        aclshmemi_bootstrap_free();
+        aclshmemi_bootstrap_pre_init_free(handle);
         return ACLSHMEM_INNER_ERROR;
     }
-    status = plugin_pre_init(&g_boot_handle);
+    status = plugin_pre_init(handle);
     if (status != 0) {
-        SHM_LOG_ERROR("Bootstrap plugin init failed for " << plugin_name);
-        aclshmemi_bootstrap_free();
+        SHM_LOG_ERROR("Bootstrap plugin init failed for " << pre_init_plugin_name);
+        aclshmemi_bootstrap_pre_init_free(handle);
         return ACLSHMEM_INNER_ERROR;
     }
     return status;
@@ -347,6 +363,8 @@ int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr)
         aclshmemi_bootstrap_free();
         return ACLSHMEM_INNER_ERROR;
     }
+    g_boot_abort_hook = nullptr;
+    g_boot_stop_listening_hook = nullptr;
     SHM_LOG_INFO(
         "Calling plugin_init for " << plugin_name << ", use_attr_ipport=" << g_boot_handle.use_attr_ipport
                                    << ", mype=" << g_boot_handle.mype << ", npes=" << g_boot_handle.npes);
@@ -356,6 +374,18 @@ int32_t aclshmemi_bootstrap_init(int flags, aclshmemx_init_attr_t* attr)
         SHM_LOG_ERROR("Bootstrap plugin init failed for " << plugin_name);
         aclshmemi_bootstrap_free();
         return status == ACLSHMEM_NOT_SUPPORTED ? status : ACLSHMEM_INNER_ERROR;
+    }
+    dlerror();
+    aclshmemi_bootstrap_hook_t abort_attempt = nullptr;
+    *reinterpret_cast<void**>(&abort_attempt) = dlsym(plugin_hdl, "aclshmemi_bootstrap_plugin_abort");
+    if (dlerror() == nullptr) {
+        g_boot_abort_hook = abort_attempt;
+    }
+    dlerror();
+    aclshmemi_bootstrap_hook_t stop_attempt = nullptr;
+    *reinterpret_cast<void**>(&stop_attempt) = dlsym(plugin_hdl, "aclshmemi_bootstrap_plugin_stop_listening");
+    if (dlerror() == nullptr) {
+        g_boot_stop_listening_hook = stop_attempt;
     }
     g_boot_handle.is_bootstraped = true;
     return status;
@@ -368,24 +398,31 @@ int aclshmemi_bootstrap_finalize()
     }
     const int status = g_boot_handle.finalize(&g_boot_handle);
     g_boot_handle.is_bootstraped = false;
+    g_boot_abort_hook = nullptr;
+    g_boot_stop_listening_hook = nullptr;
     safe_dlclose(&plugin_hdl);
     return status;
 }
 void aclshmemi_bootstrap_abort()
-
 {
     if (!g_boot_handle.is_bootstraped) {
         return;
     }
-    dlerror();
-    int (*abort_attempt)(aclshmemi_bootstrap_handle_t*) = nullptr;
-    *reinterpret_cast<void**>(&abort_attempt) = dlsym(plugin_hdl, "aclshmemi_bootstrap_plugin_abort");
-    const char* error = dlerror();
-    const int status = abort_attempt != nullptr && error == nullptr ? abort_attempt(&g_boot_handle) :
-                                                                      g_boot_handle.finalize(&g_boot_handle);
+    const int status =
+        g_boot_abort_hook != nullptr ? g_boot_abort_hook(&g_boot_handle) : g_boot_handle.finalize(&g_boot_handle);
     if (status != ACLSHMEM_SUCCESS) {
         SHM_LOG_ERROR("Bootstrap rollback failed, status=" << status);
     }
     g_boot_handle.is_bootstraped = false;
+    g_boot_abort_hook = nullptr;
+    g_boot_stop_listening_hook = nullptr;
     safe_dlclose(&plugin_hdl);
+}
+
+int aclshmemi_bootstrap_stop_listening()
+{
+    if (!g_boot_handle.is_bootstraped || g_boot_stop_listening_hook == nullptr) {
+        return ACLSHMEM_SUCCESS;
+    }
+    return g_boot_stop_listening_hook(&g_boot_handle);
 }

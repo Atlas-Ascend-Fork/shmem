@@ -62,6 +62,11 @@ public:
 
     StorePtr GetCoreStore() noexcept override { return this; }
 
+    // Stop accepting new connections while keeping the established ones. Only a store owning a
+    // listener needs to override this; it is used before a store is destroyed so that no peer can
+    // join a store of a finished init/finalize round.
+    void StopListening() noexcept override;
+
 protected:
     Result GetReal(const std::string& key, std::vector<uint8_t>& value, int64_t timeoutMs) noexcept override;
 

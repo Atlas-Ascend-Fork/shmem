@@ -23,26 +23,29 @@ public:
     AccTcpServerDefault() = default;
     ~AccTcpServerDefault() override;
 
-    Result Start(const AccTcpServerOptions &opt, const AccTlsOption &tlsOption) override;
+    Result Start(const AccTcpServerOptions& opt, const AccTlsOption& tlsOption) override;
 
-    Result LoadDynamicLib(const std::string &dynLibPath) override;
+    Result LoadDynamicLib(const std::string& dynLibPath) override;
 
     void Stop() override;
 
     void StopAfterFork() override;
 
-    Result ConnectToPeerServer(const std::string &peerIp, uint16_t port, const AccConnReq &req,
-                               uint32_t maxRetryTimes, AccTcpLinkComplexPtr &newLink) override;
+    void StopListening() override;
 
-    void RegisterNewRequestHandler(int16_t msgType, const AccNewReqHandler &h) override;
+    Result ConnectToPeerServer(
+        const std::string& peerIp, uint16_t port, const AccConnReq& req, uint32_t maxRetryTimes,
+        AccTcpLinkComplexPtr& newLink) override;
 
-    void RegisterRequestSentHandler(int16_t msgType, const AccReqSentHandler &h) override;
+    void RegisterNewRequestHandler(int16_t msgType, const AccNewReqHandler& h) override;
 
-    void RegisterLinkBrokenHandler(const AccLinkBrokenHandler &h) override;
+    void RegisterRequestSentHandler(int16_t msgType, const AccReqSentHandler& h) override;
 
-    void RegisterNewLinkHandler(const AccNewLinkHandler &h) override;
+    void RegisterLinkBrokenHandler(const AccLinkBrokenHandler& h) override;
 
-    void RegisterDecryptHandler(const AccDecryptHandler &h) override;
+    void RegisterNewLinkHandler(const AccNewLinkHandler& h) override;
+
+    void RegisterDecryptHandler(const AccDecryptHandler& h) override;
 
 private:
     Result ValidateOptions() const;
@@ -57,23 +60,23 @@ private:
     void StopAndCleanSSLHelper(bool afterFork = false);
 
     Result GenerateSslCtx();
-    Result CreateSSLLink(SSL* &ssl, int &tmpFD);
-    void ValidateSSLLink(SSL* &ssl, int &tmpFD);
-    Result LinkReceive(AccRef<AccTcpLinkComplexDefault>& tmpLink, const std::string &ipAndPort);
+    Result CreateSSLLink(SSL*& ssl, int& tmpFD);
+    void ValidateSSLLink(SSL*& ssl, int& tmpFD);
+    Result LinkReceive(AccRef<AccTcpLinkComplexDefault>& tmpLink, const std::string& ipAndPort);
 
-    Result Handshake(int &fd, const AccConnReq &connReq, const std::string &ipAndPort, AccTcpLinkComplexPtr &newLink);
+    Result Handshake(int& fd, const AccConnReq& connReq, const std::string& ipAndPort, AccTcpLinkComplexPtr& newLink);
 
     /* listener callback */
-    Result HandleNewConnection(const AccConnReq &req, const AccTcpLinkComplexDefaultPtr &newLink);
+    Result HandleNewConnection(const AccConnReq& req, const AccTcpLinkComplexDefaultPtr& newLink);
     bool WorkerLinkLimitCheck(uint32_t workerIdx);
     void WorkerLinkCntUpdate(uint32_t workerIdx);
     Result WorkerSelect();
 
     /* worker callbacks */
-    Result HandleNewRequest(const AccTcpRequestContext &context);
-    Result HandleRequestSent(AccMsgSentResult msgResult, const AccMsgHeader &header, const AccDataBufferPtr &cbCtx);
-    Result HandleLinkBroken(const AccTcpLinkComplexDefaultPtr &link);
-    bool ConstructSocketAddress(IpType ipType, mf_sockaddr &addr, const std::string &peerIp, uint16_t port);
+    Result HandleNewRequest(const AccTcpRequestContext& context);
+    Result HandleRequestSent(AccMsgSentResult msgResult, const AccMsgHeader& header, const AccDataBufferPtr& cbCtx);
+    Result HandleLinkBroken(const AccTcpLinkComplexDefaultPtr& link);
+    bool ConstructSocketAddress(IpType ipType, mf_sockaddr& addr, const std::string& peerIp, uint16_t port);
 
 private:
     AccNewReqHandler newRequestHandle_[UNO_48]{};
@@ -99,7 +102,7 @@ private:
 };
 using AccTcpServerDefaultPtr = AccRef<AccTcpServerDefault>;
 
-inline void AccTcpServerDefault::RegisterNewRequestHandler(int16_t msgType, const AccNewReqHandler &h)
+inline void AccTcpServerDefault::RegisterNewRequestHandler(int16_t msgType, const AccNewReqHandler& h)
 {
     ASSERT_RET_VOID(msgType >= MIN_MSG_TYPE && msgType < MAX_MSG_TYPE);
     ASSERT_RET_VOID(h != nullptr);
@@ -107,7 +110,7 @@ inline void AccTcpServerDefault::RegisterNewRequestHandler(int16_t msgType, cons
     newRequestHandle_[msgType] = h;
 }
 
-inline void AccTcpServerDefault::RegisterRequestSentHandler(int16_t msgType, const AccReqSentHandler &h)
+inline void AccTcpServerDefault::RegisterRequestSentHandler(int16_t msgType, const AccReqSentHandler& h)
 {
     ASSERT_RET_VOID(msgType >= MIN_MSG_TYPE && msgType < MAX_MSG_TYPE);
     ASSERT_RET_VOID(h != nullptr);
@@ -115,32 +118,32 @@ inline void AccTcpServerDefault::RegisterRequestSentHandler(int16_t msgType, con
     requestSentHandle_[msgType] = h;
 }
 
-inline void AccTcpServerDefault::RegisterLinkBrokenHandler(const AccLinkBrokenHandler &h)
+inline void AccTcpServerDefault::RegisterLinkBrokenHandler(const AccLinkBrokenHandler& h)
 {
     ASSERT_RET_VOID(h != nullptr);
     ASSERT_RET_VOID(linkBrokenHandle_ == nullptr);
     linkBrokenHandle_ = h;
 }
 
-inline void AccTcpServerDefault::RegisterNewLinkHandler(const AccNewLinkHandler &h)
+inline void AccTcpServerDefault::RegisterNewLinkHandler(const AccNewLinkHandler& h)
 {
     ASSERT_RET_VOID(h != nullptr);
     ASSERT_RET_VOID(newLinkHandle_ == nullptr);
     newLinkHandle_ = h;
 }
 
-inline void AccTcpServerDefault::RegisterDecryptHandler(const AccDecryptHandler &h)
+inline void AccTcpServerDefault::RegisterDecryptHandler(const AccDecryptHandler& h)
 {
     ASSERT_RET_VOID(h != nullptr);
     ASSERT_RET_VOID(decryptHandler_ == nullptr);
     decryptHandler_ = h;
 }
 
-inline Result AccTcpServerDefault::HandleNewRequest(const AccTcpRequestContext &context)
+inline Result AccTcpServerDefault::HandleNewRequest(const AccTcpRequestContext& context)
 {
     auto msgType = context.MsgType();
     ASSERT_RETURN(msgType >= MIN_MSG_TYPE && msgType < MAX_MSG_TYPE, ACC_LINK_MSG_INVALID);
-    auto &handler = newRequestHandle_[msgType];
+    auto& handler = newRequestHandle_[msgType];
     if (UNLIKELY(handler == nullptr)) {
         LOG_ERROR("NewRequestHandler is not register for msg type " << msgType << ", msg dropped");
         return ACC_LINK_MSG_INVALID;
@@ -149,12 +152,12 @@ inline Result AccTcpServerDefault::HandleNewRequest(const AccTcpRequestContext &
     return handler(context);
 }
 
-inline Result AccTcpServerDefault::HandleRequestSent(AccMsgSentResult msgResult, const AccMsgHeader &header,
-                                                     const AccDataBufferPtr &cbCtx)
+inline Result AccTcpServerDefault::HandleRequestSent(
+    AccMsgSentResult msgResult, const AccMsgHeader& header, const AccDataBufferPtr& cbCtx)
 {
     auto msgType = header.type;
     ASSERT_RETURN(msgType >= MIN_MSG_TYPE && msgType < MAX_MSG_TYPE, ACC_LINK_MSG_INVALID);
-    auto &handler = requestSentHandle_[msgType];
+    auto& handler = requestSentHandle_[msgType];
     if (handler == nullptr) {
         LOG_TRACE("RequestSentHandler is not register for msg type " << msgType << ", msg dropped");
         return ACC_LINK_MSG_INVALID;
@@ -163,7 +166,7 @@ inline Result AccTcpServerDefault::HandleRequestSent(AccMsgSentResult msgResult,
     return handler(msgResult, header, cbCtx);
 }
 
-inline Result AccTcpServerDefault::HandleLinkBroken(const AccTcpLinkComplexDefaultPtr &link)
+inline Result AccTcpServerDefault::HandleLinkBroken(const AccTcpLinkComplexDefaultPtr& link)
 {
     ASSERT_RETURN(link.Get() != nullptr, ACC_INVALID_PARAM);
 
@@ -209,7 +212,7 @@ inline Result AccTcpServerDefault::HandleLinkBroken(const AccTcpLinkComplexDefau
 
     return ACC_OK;
 }
-}  // namespace acc
-}  // namespace shm
+} // namespace acc
+} // namespace shm
 
-#endif  // ACC_LINKS_ACC_TCP_SERVER_DEFAULT_H
+#endif // ACC_LINKS_ACC_TCP_SERVER_DEFAULT_H

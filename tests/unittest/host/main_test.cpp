@@ -284,7 +284,10 @@ const std::string& get_multi_instance_port_range()
     // are unlikely to select the same instance ports.
     static const std::string port_range = []() {
         constexpr uint32_t first_port = 20000;
-        constexpr uint32_t last_port = 65535;
+        // Keep instance ports out of the Linux ephemeral port range (32768-60999 by default). A rank
+        // that retries connect() before the server listens can otherwise be given its own target
+        // port as source port, connect to itself and leave the port busy for the server's bind().
+        constexpr uint32_t last_port = 32767;
         constexpr uint32_t max_instance_id = 1023;
         constexpr uint32_t start_port_count = last_port - first_port - max_instance_id + 1;
         const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
