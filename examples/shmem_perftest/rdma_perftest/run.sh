@@ -189,30 +189,48 @@ validate_ipport() {
     fi
 }
 
-is_xscale_runtime() {
+detect_rdma_nic_type() {
+    # 1. 优先按显式环境变量 IBV_EXTEND_DRIVERS 确定唯一后端
     if [[ "${IBV_EXTEND_DRIVERS:-}" =~ [Xx][Ss][Cc][Aa][Ll][Ee] ]] || \
         [[ "${IBV_EXTEND_DRIVERS:-}" =~ libxscale_nda\.so ]]; then
+        echo "XSCALE"
+        return 0
+    fi
+    if [[ "${IBV_EXTEND_DRIVERS:-}" =~ [Hh][Nn][Ss].*1825 ]] || \
+        [[ "${IBV_EXTEND_DRIVERS:-}" =~ libhrn5-rdma ]]; then
+        echo "HNS_1825"
         return 0
     fi
 
-    if command -v ibv_devinfo &>/dev/null && ibv_devinfo 2>/dev/null | grep -qi "xscale"; then
-        return 0
+    # 2. 未设置环境变量时，再按 ibv_devinfo 输出兜底确定唯一后端
+    if command -v ibv_devinfo &>/dev/null; then
+        local ibv_output
+        ibv_output=$(ibv_devinfo 2>/dev/null || true)
+        if echo "$ibv_output" | grep -Eqi "xscale|libxscale_nda\.so"; then
+            echo "XSCALE"
+            return 0
+        fi
+        if echo "$ibv_output" | grep -Eqi "hns.*1825|hrn|libhrn5-rdma"; then
+            echo "HNS_1825"
+            return 0
+        fi
     fi
 
-    return 1
+    echo "IN_DIE/default"
+}
+
+RDMA_NIC_TYPE=$(detect_rdma_nic_type)
+if [[ "$RDMA_NIC_TYPE" == "XSCALE" ]]; then
+    AGGREGATE_THRESHOLD=$((64 * 1024))
+    AGGREGATE_THRESHOLD_EXPONENT="16"
+fi
+
+is_xscale_runtime() {
+    [[ "$RDMA_NIC_TYPE" == "XSCALE" ]]
 }
 
 is_hns_1825_runtime() {
-    if [[ "${IBV_EXTEND_DRIVERS:-}" =~ [Hh][Nn][Ss].*1825 ]] || \
-        [[ "${IBV_EXTEND_DRIVERS:-}" =~ libhrn5-rdma ]]; then
-        return 0
-    fi
-
-    if command -v ibv_devinfo &>/dev/null && ibv_devinfo 2>/dev/null | grep -Eqi "hns.*1825"; then
-        return 0
-    fi
-
-    return 1
+    [[ "$RDMA_NIC_TYPE" == "HNS_1825" ]]
 }
 
 is_roce_multi_qp_runtime() {
@@ -325,16 +343,6 @@ if [[ "$UB_SIZE" -lt "192" ]]; then
 elif [[ "$UB_SIZE" -gt "131136" ]]; then
     echo "警告: --ub-size $UB_SIZE 过大，已修正为 131136"
     UB_SIZE="131136"
-fi
-
-if is_xscale_runtime; then
-    RDMA_NIC_TYPE="XSCALE"
-    AGGREGATE_THRESHOLD=$((64 * 1024))
-    AGGREGATE_THRESHOLD_EXPONENT="16"
-elif is_hns_1825_runtime; then
-    RDMA_NIC_TYPE="HNS_1825"
-else
-    RDMA_NIC_TYPE="IN_DIE/default"
 fi
 
 if uses_aggregate; then

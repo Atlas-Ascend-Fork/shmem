@@ -261,11 +261,9 @@ Result SdmaTransportManager::LaunchSdmaAicpuKernel(uint64_t streams_addr, uint64
 
 Result SdmaTransportManager::CloseDevice()
 {
-    constexpr int32_t stream_timeout_ms = 1000;
     for (auto& stream : streams_) {
         if (stream.stream_) {
             auto handle = reinterpret_cast<void*>(stream.stream_);
-            ACLSHMEM_CHECK_RET(aclrtSynchronizeStreamWithTimeout(handle, stream_timeout_ms));
             ACLSHMEM_CHECK_RET(aclrtDestroyStream(handle));
             stream.stream_ = 0;
         }
