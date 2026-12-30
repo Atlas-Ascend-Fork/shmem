@@ -1,4 +1,4 @@
-# One Path + Multi Path 单核分片搬运样例
+# One Path 与 Multi Path 单核分片搬运样例
 
 ## 样例介绍
 

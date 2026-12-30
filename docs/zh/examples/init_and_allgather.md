@@ -17,13 +17,13 @@ SHMEM当前提供了三种flag用于初始化：
 
 在根目录调用`scripts/build.sh`控制后端。
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -113,15 +113,15 @@ export PATH=/usr/local/mpich/bin:$PATH
 export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 ```
 
-在根目录调用`scripts/build.sh`
+在根目录调用`scripts/build.sh`。
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -192,13 +192,13 @@ export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 
 在根目录调用`scripts/build.sh`控制后端。
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -261,7 +261,7 @@ int run_main() {
 
 该样例工程位于`examples/allgather`文件夹下。
 
-在该样例中，实现了一个通信量较小(单PE通信量小于2MB)情况下，有着更低时延的AllGather纯通信算子。 各PE首先将存在本端input地址下的数据push到本PE的对称内存上；确认远端PE的任务完成后，从远端PE的对称内存拉取对应PE的数据，从而整体完成AllGather的操作。这个样例展示了多种shmem API的用法，包括aclshmemx_mte_put_nbi、aclshmemx_signal_op以及aclshmemx_mte_get_nbi等，用于p2p的通信以及同步任务。
+在该样例中，实现了一个通信量较小(单PE通信量小于2MB)情况下，有着更低时延的AllGather纯通信算子。各PE首先将存在本端input地址下的数据push到本PE的对称内存上；确认远端PE的任务完成后，从远端PE的对称内存拉取对应PE的数据，从而整体完成AllGather的操作。这个样例展示了多种shmem API的用法，包括aclshmemx_mte_put_nbi、aclshmemx_signal_op以及aclshmemx_mte_get_nbi等，用于p2p的通信以及同步任务。
 
 ## 核函数实现
 

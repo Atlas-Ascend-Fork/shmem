@@ -1,6 +1,7 @@
 # RDMA aggregate 接口示例
 
 ## 示例简介
+
 本示例验证 RDMA aggregate NBI 的 8 个 Device API 重载，并额外验证一个 5 操作的 Put 指针 batch：
 
 | 方向 | 参数形式 | action 形式 |

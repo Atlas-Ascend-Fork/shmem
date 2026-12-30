@@ -1,3 +1,5 @@
+# 样例介绍
+
 ## 概述
 
 本样例基于 SHMEM 工程，介绍 device kernel 侧通过 SDMA 批量数据传输接口在普通 Device 内存和 Host 侧 SHMEM 对称内存之间搬运数据的使用。

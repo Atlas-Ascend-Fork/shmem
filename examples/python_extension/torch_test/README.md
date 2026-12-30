@@ -15,15 +15,15 @@ Torch 扩展与对应 C++ 算子共用同一套 kernel 实现，**运行约束�
 
 与 [allgather C++ 样例](../../allgather/README.md) 一致，关键限制如下：
 
-- **PEs**：仅支持 `[2, 4, 8]`；
-- **dtype（算子支持）**：`torch.int32`、`torch.float16`、`torch.bfloat16`；样例脚本固定使用 `float16`，不提供数据类型切换选项
+- **PEs**：仅支持 `[2, 4, 8]`。
+- **dtype（算子支持）**：`torch.int32`、`torch.float16`、`torch.bfloat16`；样例脚本固定使用 `float16`，不提供数据类型切换选项。
 
 ### kv_shuffle.py 运行约束
 
 与 [kv_shuffle C++ 样例](../../kv_shuffle/README.md) 一致，关键限制如下：
 
-- **PEs**：由 `--pes` 指定，不超过可用 device 数量即可，无其它额外限制；样例默认 8 卡
-- **dtype（算子支持）**：KV cache 为 `torch.int8`；`global_shuffle_tensor`、`src_block_tensor`、`dst_block_tensor` 为 `torch.int64`；样例脚本固定上述类型，不提供数据类型切换选项
+- **PEs**：由 `--pes` 指定，不超过可用 device 数量即可，无其它额外限制；样例默认 8 卡。
+- **dtype（算子支持）**：KV cache 为 `torch.int8`；`global_shuffle_tensor`、`src_block_tensor`、`dst_block_tensor` 为 `torch.int64`；样例脚本固定上述类型，不提供数据类型切换选项。
 
 ## 编译运行
 
@@ -76,4 +76,4 @@ python xxx.py --pes 2 # --pes可以指定卡数，拉起两卡用例
    mssanitizer -- python xxx.py --pes 2
    ```
 
-   注意：加完编译选项后，不能直接用 python xx.py 拉起，必须使用 mssanitizer -- python xx.py 方式运行！
+   注意：加完编译选项后，不能直接用 python xxx.py 拉起，必须使用 mssanitizer -- python xxx.py 方式运行！

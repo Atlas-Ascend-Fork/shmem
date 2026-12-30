@@ -48,7 +48,7 @@
 
 > **提示**：修改上述常量后，需重新回到根目录执行编译（见下文），新配置才会生效。
 > 数据位宽固定为 32 bit：`main.cpp` 中的 `static_assert` 会拦住其他取值，且 `transfer_vf_put` / `transfer_vf_get` 里直接调用的是 `simt::aclshmemx_int32_{put,get}_nbi_block`，仅改 `T` 并不会切换到其他位宽的接口。
-> 单次传输大小受 UB 容量限制：按默认配置上限为 $2^{16}$ 字节，因此 `-e`/`--exponent-range` 的取值被限制在 $[3, 16]$，超出会报错退出。需要测试更大数据量时，请同时增大 `main.cpp` 中的 `UB_BUFFER_SIZE` 与 `argparser.h` 中的 `BYTES_IN_EXP_UPPER` 后重新编译。
+> 单次传输大小受 UB 容量限制：按默认配置上限为 $2^{16}$ 字节，因此 `-e`/`--exponent` 与 `--exponent-range` 的取值被限制在 $[3, 16]$，超出会报错退出。需要测试更大数据量时，请同时增大 `main.cpp` 中的 `UB_BUFFER_SIZE` 与 `argparser.h` 中的 `BYTES_IN_EXP_UPPER` 后重新编译。
 > 本样例仅支持 SIMT 模式，不提供 SIMD 模式对照。
 
 ## 支持的设备
@@ -104,7 +104,7 @@
 
 > 本测试为固定的两卡（Active PE0 / Passive PE1）模型，启动进程数与程序内 PE 数均固定为 2。`-pes` 和 `-gnpus` 保留为与 shmem_perftest 参数兼容，但传入非 2 的值会报错。
 > 核数须落在 $[1, 64]$：上界为每个 PE 的 profiling 缓冲区所含的 Core 槽位数（`ACLSHMEM_CYCLE_PROF_MAX_BLOCK`），超出会报错退出。
-> 测试会从 `--exponent-range` 的 min 到 max 逐个指数遍历单次传输数据量（即 $2^{min}, 2^{min+1}, \dots, 2^{max}$ 字节），并在 `--block-list`（或 `--block-range`）指定的核数集合上逐个核数遍历，每个（核数, 数据量）组合各产出一行统计结果。
+> 测试会从 `--exponent-range` 的 min 到 max 逐个指数遍历单次传输数据量（即 $2^{min}, 2^{min+1}, \dots, 2^{max}$ 字节），并在 `--block-list`（或 `--block-range`）指定的核数集合上逐个核数遍历，每个（核数、数据量）组合各产出一行统计结果。
 
 例如，测试 `4` 个 Core 在传输 $2^8$ 到 $2^{12}$ 字节数据时的性能表现：
 

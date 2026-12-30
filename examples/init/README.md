@@ -15,14 +15,14 @@ export LD_LIBRARY_PATH=/usr/local/mpich/lib:$LD_LIBRARY_PATH
 
 在 `shmem/` 根目录下执行编译脚本：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh
 source install/set_env.sh
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950
@@ -37,7 +37,7 @@ source install/set_env.sh
 cd examples/init
 ```
 
-用例接收两个参数，第一个参数指定流程，第二个参数指定pe数量（不能超过卡数）。不指定时默认`mode = default`,`pesize = 2`。
+用例接收两个参数，第一个参数指定流程，第二个参数指定pe数量（不能超过卡数）。不指定时默认`mode = default`、`pesize = 2`。
 执行 default 流程，2 pe
 
 ```bash
@@ -90,7 +90,7 @@ bash run.sh -mode uid_default -pesize 2
 
 ### 3. 跨机运行
 
-> **注**：`-ipport` 只传 `host:port`（脚本会自动拼接 `tcp://` 前缀）
+> **注**：`-ipport` 只传 `host:port`（脚本会自动拼接 `tcp://` 前缀）。
 >
 > - IPv4 地址：`192.168.1.100:8666`
 > - **主机名**：`my-server:8666`（主机名通过系统 DNS 解析为实际 IP 地址）

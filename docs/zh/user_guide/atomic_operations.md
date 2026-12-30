@@ -215,7 +215,7 @@ aclshmem_<type>_atomic_<op>(dst, val, pe)
 | MTE | int32, uint32, uint64, int64, float | 950 |
 | RDMA | int32, uint32, int64, uint64 | 950 |
 
-### 6.5 位运算系列 (`atomic_and/or/xor` 及 fetch 变体)
+### 6.5 位运算系列（`atomic_and/or/xor` 及 fetch 变体）
 
 | 传输通路 | 支持类型 | 硬件平台 |
 |---|---|---|
@@ -278,7 +278,7 @@ void *symmetric_target = aclshmem_malloc(sizeof(uint64_t));
 不能用 `aclrtMalloc` 分配的普通本地 GM 地址替代标准 AMO 的 target；该限制来自远端地址换算，而不是
 MTE 或 RDMA 引擎对 GM 地址的固有限制。
 
-### 8.1 异步接口 + RDMA（`aclshmem_int32_atomic_add`）
+### 8.1 异步接口与 RDMA（`aclshmem_int32_atomic_add`）
 
 ```c
 // 异步 atomic add，RDMA 通路
@@ -301,7 +301,7 @@ int32_t old_val = aclshmem_int32_atomic_fetch_add(dst, 42, pe);
 // old_val 是可靠的旧值，无需额外 quiet
 ```
 
-### 8.3 MTE 路径 + UB 复用（`aclshmem_int32_atomic_add`，UB+MTE3 路径）
+### 8.3 MTE 路径与 UB 复用（`aclshmem_int32_atomic_add`，UB+MTE3 路径）
 
 ```c
 aclshmemx_set_mte_config(0, 256, sync_id);
@@ -324,7 +324,7 @@ WaitFlag<HardEvent::MTE3_S>(sync_id);
 // 现在可以安全读 GM 结果和复用 UB
 ```
 
-### 8.4 同步接口 + MTE 路径（`aclshmem_int32_atomic_swap`）
+### 8.4 同步接口与 MTE 路径（`aclshmem_int32_atomic_swap`）
 
 ```c
 // atomic_swap 标准接口 MTE 路径已加 PipeBarrier，返回即完成
@@ -336,13 +336,13 @@ SetFlag<HardEvent::MTE2_S>(sync_id);
 WaitFlag<HardEvent::MTE2_S>(sync_id);
 ```
 
-### 8.5 异步接口 + RDMA（`aclshmem_int32_atomic_and`，RDMA 通路）
+### 8.5 异步接口与 RDMA（`aclshmem_int32_atomic_and`，RDMA 通路）
 
 ```c
 // atomic_and 不带返回值，标准接口透传 roce_atomic_and（异步）
 aclshmem_int32_atomic_and(dst, mask, pe);
 
-// 读取结果前必须 quiet
+// 读取结果前必须 quiet（ub_buf 为本地 UB 缓冲区指针，可用空间需大于 128 字节，由调用方准备）
 aclshmemx_roce_quiet(pe, ub_buf, sync_id);
 
 // 现在可以安全读取
@@ -355,7 +355,7 @@ int32_t val = *dst;
 // atomic_set 底层为异步（无论 MTE 还是 RDMA）
 aclshmem_uint32_atomic_set(dst, 99, pe);
 
-// RDMA 通路需 quiet
+// RDMA 通路需 quiet（ub_buf 为本地 UB 缓冲区指针，可用空间需大于 128 字节，由调用方准备）
 aclshmemx_roce_quiet(pe, ub_buf, sync_id);
 
 // 或 MTE 通路需按数据依赖插入 SetFlag/WaitFlag

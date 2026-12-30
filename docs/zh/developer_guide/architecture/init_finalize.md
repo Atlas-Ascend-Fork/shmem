@@ -50,7 +50,7 @@ rank 0: 广播 uid                              // 库不负责广播
 **Default 模式**（已知 rank 0 地址）：
 
 ```bash
-各 rank: attr.ip_port = "tcp://rank0_host:port"，并填 my_pe / n_pes / local_mem_size
+各 rank: attr.ip_port = "tcp://rank0_host:port", 并填 my_pe / n_pes / local_mem_size
 各 rank: aclshmemx_init_attr(ACLSHMEMX_INIT_WITH_DEFAULT, &attr)
 各 rank: aclshmem_finalize()
 ```
@@ -270,7 +270,7 @@ rank 0 `CreateStore(..., isServer=true)` 监听。各 PE client 的 `shm_init_ti
 
 #### 3.3.3 Bootstrap 加载
 
-- `aclshmemi_bootstrap_init`：`dlopen` → `plugin_init` → `is_bootstraped = true`
+- `aclshmemi_bootstrap_init`：`dlopen` → `plugin_init` → `is_bootstrapped = true`
 - 模式分支见 §3.2
 
 #### 3.3.4 State 初始化

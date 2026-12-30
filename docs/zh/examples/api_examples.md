@@ -113,7 +113,7 @@ int configure_logging()
 
 shmem的多卡之间业务面TCP通信，提供的能力实现，为了保证通信安全，该特性默认开启，使用时传入初始化TLS信息，TLS信息格式参考SECURITY.md样例，其中私钥是密文，私钥口令以密文形式存储，需通过注册的解密回调函数进行解密，调用者实现具体的解密逻辑。
 
-```c
+```cpp
 int my_key_password_decrypt_handler(const char *cipherText, size_t cipherTextLen, char *plainText, size_t &plainTextLen)
 {
     // cipherText: input encrypted key password
@@ -132,7 +132,7 @@ int ret = aclshmemx_set_config_store_tls_key(pk, pk_len, password, pw_len, my_ke
 
 如需关闭加密特性，则调用如下接口。关闭后，则无需调用aclshmemx_set_config_store_tls_key接口。
 
-```c
+```cpp
 int ret = aclshmemx_set_conf_store_tls(false, nullptr, 0);
 ```
 

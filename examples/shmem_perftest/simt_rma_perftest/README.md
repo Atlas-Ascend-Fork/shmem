@@ -94,7 +94,7 @@
 | `--ub-size` | 每个 Core 使用的 Unified Buffer 大小，单位 KB。**仅在 SIMD 模式下生效；默认的 SIMT 模式不使用该参数。** | 16 |
 
 > 本测试为固定的两卡（Active PE0 / Passive PE1）模型，启动进程数与程序内 PE 数均固定为 2。`-pes` 和 `-gnpus` 保留为与 shmem_perftest 参数兼容，但传入非 2 的值会报错。
-> 测试会从 `--exponent-range` 的 min 到 max 逐个指数遍历单次传输数据量（即 $2^{min}, 2^{min+1}, \dots, 2^{max}$ 字节），并在 `--block-range`（或 `--block-list`）指定的核数集合上逐个核数遍历，每个（核数, 数据量）组合各产出一行统计结果。
+> 测试会从 `--exponent-range` 的 min 到 max 逐个指数遍历单次传输数据量（即 $2^{min}, 2^{min+1}, \dots, 2^{max}$ 字节），并在 `--block-range`（或 `--block-list`）指定的核数集合上逐个核数遍历，每个（核数、数据量）组合各产出一行统计结果。
 
 例如，测试 `4` 个 Core 在传输 $2^8$ 到 $2^{12}$ 字节数据时的性能表现：
 

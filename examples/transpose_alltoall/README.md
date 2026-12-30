@@ -10,7 +10,7 @@ AllToAll**。
 每个 Rank 输入 BNSD 布局的张量，形状 `[B, N, S, D]`，数据类型支持
 `float16_t` / `float32_t` / `int32_t`（默认 `float16_t`），执行：
 
-1. 本地转置 BNSD → BSND（交换 N、S 轴），得到 `[B, S, N, D]`；
+1. 本地转置 BNSD → BSND（交换 N、S 轴），得到 `[B, S, N, D]`。
 2. 沿 B 轴做 AllToAll。
 
 每个 Rank 的输出形状为 `[B, S, N, D]`（BSND），内容为全部 Rank 对应 B 分片转置后的
@@ -62,7 +62,7 @@ bash scripts/run.sh --skip-check "0,1"   # 等价写法：-nc / --no-check
 启动前由 host 侧校验（`main.cpp` 的 `CheckTiling`）：
 
 - 批维度 `B` 必须能被 Rank 数量 `rankSize` 整除。
-- 输入侧读取步长约束：`S × D × sizeof(dtype)` 不能超过 `UINT32_MAX`（约 4 GB）。
+- 输入侧读取步长约束：`S × D × sizeof(dtype)` 不能超过 `UINT32_MAX`（约 4GB）。
   device 侧输入 `DataCopyExtParams` 的 GM 侧 stride 以 32 位字节数持有，`S` 与 `D`
   的乘积过大会窄化截断、导致跨 `S` 步长错误，host 侧 `CheckTiling` 会拒绝此类形状。
 - 通信调度块数约束：总块数 `totalBlocks = ceil(chunkSize / commSizeM) × rankSize`

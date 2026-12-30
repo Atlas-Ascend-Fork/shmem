@@ -1,4 +1,4 @@
-# Root Info Generate 工具 - 用户指南
+# Root Info Generate 工具：用户指南
 
 ## 概述
 

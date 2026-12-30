@@ -1,8 +1,8 @@
 # 在样例工程使用Ascend C算子调测API
 
-AscendC算子调测API是AscendC提供的调试能力，可进行kernel内部的打印、Tensor内容的查看(Dump)。
+AscendC算子调测API是AscendC提供的调试能力，可进行kernel内部的打印、Tensor内容的查看（Dump）。
 
-关于kernel调测api的详细介绍，可参考[DumpTensor](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/ascendcopapi/atlasascendc_api_07_0192.html)和[printf](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/ascendcopapi/atlasascendc_api_07_0193.html).
+关于kernel调测api的详细介绍，可参考[DumpTensor](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/ascendcopapi/atlasascendc_api_07_0192.html)和[printf](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/850/API/ascendcopapi/atlasascendc_api_07_0193.html)。
 
 ## 插入调试代码
 
@@ -32,21 +32,21 @@ AscendC算子调测API是AscendC提供的调试能力，可进行kernel内部的
 
 ## 编译运行
 
-1. 打开工具的编译开关`-enable_ascendc_dump`， 使能AscendC算子调测API编译算子样例。
+1. 打开工具的编译开关`-enable_ascendc_dump`，使能AscendC算子调测API编译算子样例。
 
-   - Atlas A2系列产品/Atlas A3系列产品平台:
+   - Atlas A2系列产品/Atlas A3系列产品平台：
 
    ```sh
    bash scripts/build.sh -enable_ascendc_dump -examples
    ```
 
-   - Ascend 950PR&950DT系列产品平台:
+   - Ascend 950PR&950DT系列产品平台：
 
    ```sh
    bash scripts/build.sh -soc_type Ascend950 -enable_ascendc_dump -examples
    ```
 
-2. 在examples/sdma目录执行demo:
+2. 在examples/sdma目录执行demo：
 
    ```sh
    bash run.sh -pes 2 -type int

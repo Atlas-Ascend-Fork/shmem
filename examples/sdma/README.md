@@ -27,7 +27,7 @@ SDMA put/get 接口 Atlas A2系列产品/Atlas A3系列产品平台可用；Asce
     bash scripts/build.sh -examples
     ```
 
-3. 在`shmem/examples/sdma`目录执行demo:
+3. 在`shmem/examples/sdma`目录执行demo：
 
     ```bash
     bash run.sh -pes ${PES} -type ${TYPES}
@@ -35,7 +35,7 @@ SDMA put/get 接口 Atlas A2系列产品/Atlas A3系列产品平台可用；Asce
 
     **参数说明**：
       - PES：指定用于运行的设备（NPU）数量，仅支持 2、4、8 卡，限定单台机器内。
-      - TYPES：指定传输数据类型，当前支持：int，uint8，int64，fp32。
+      - TYPES：指定传输数据类型，当前支持：int、uint8、int64、fp32。
 
 ## SDMA接口使用说明
 
@@ -109,7 +109,7 @@ ACLSHMEM_DEVICE void aclshmemx_sdma_qp_get_nbi(__gm__ T *dst, __gm__ T *src, __u
 
 等待指定 SDMA QP 上先前提交的操作完成。两个重载都要求传入与 put/get 提交相同的 `qp_idx`。
 
-```cpp
+```c++
 template <typename T>
 ACLSHMEM_DEVICE void aclshmemx_sdma_qp_quiet(
     AscendC::LocalTensor<T>& buf, uint32_t qp_idx, uint32_t sync_id);

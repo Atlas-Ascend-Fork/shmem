@@ -12,7 +12,7 @@ shmem_perftest是用于测试AscendC::DataCopy、shmem MTE/UDMA/RDMA引擎以及
 - **simt_rma_ub2gm_perftest**：测试SIMT RMA ub2gm接口性能（仅 Ascend 950PR&950DT系列产品，需开启SIMT支持编译）
 - **simt_udma_perftest**：测试SIMT UDMA QP-specific接口性能（仅 Ascend 950PR&950DT系列产品，需开启SIMT支持编译）
 
-该示例可以帮助用户对比多种数据传输方式的性能表现。**该脚本测试结果仅做参考，性能以实际场景为准**
+该示例可以帮助用户对比多种数据传输方式的性能表现。**该脚本测试结果仅做参考，性能以实际场景为准**。
 
 ## Python依赖
 
@@ -87,7 +87,7 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 | `-gnpus <num>` | 设置NPU数量 | 2 |
 | `-fnpu <id>` | 设置首个NPU ID | 0 |
 | `-fpe <id>` | 设置首个PE ID | 0 |
-| `-m\|--mode <ascendc\|mte\|sdma\|udma\|simt\|all>` | 设置运行模式 (sdma=只跑SDMA put/get), 其他模式含义见下文 | all |
+| `-m\|--mode <ascendc\|mte\|sdma\|udma\|simt\|all>` | 设置运行模式 (sdma=只跑SDMA put/get)，其他模式含义见下文 | all |
 | `-a\|--analyse <none\|plot\|md>` | 设置分析模式 (none=不生成, plot=只生成图, md=同时生成图和md) | none |
 | `-h\|--help` | 打印参数说明并退出 | - |
 
@@ -105,16 +105,14 @@ bash run.sh -m all -t put -d float -fpe 0 -a md
 ### 运行模式
 
 - **all（默认）**：按测试类型运行支持该类型的ascendc、mte、sdma、udma和simt性能用例；不支持该测试类型的引擎会跳过。
-- **ascendc**：只运行ascendc_perftest（不支持 Ascend 950PR&950DT系列产品，该系列产品上运行会报错）
-- **mte**：只运行mte_perftest
-- **sdma**：只运行sdma_perftest
-- **udma**：只运行udma_perftest
-- **simt**：运行两个SIMT RMA子示例——simt_rma_perftest（gm2gm）与simt_rma_ub2gm_perftest（ub2gm）。该模式下二者缺少可执行文件会直接报错退出（`all` 模式下则打印WARN跳过）
+- **ascendc**：只运行ascendc_perftest（不支持 Ascend 950PR&950DT系列产品，该系列产品上运行会报错）。
+- **mte**：只运行mte_perftest。
+- **sdma**：只运行sdma_perftest。
+- **udma**：只运行udma_perftest。
+- **simt**：运行两个SIMT RMA子示例——simt_rma_perftest（gm2gm）与simt_rma_ub2gm_perftest（ub2gm）。该模式下二者缺少可执行文件会直接报错退出（`all` 模式下则打印WARN跳过）。
 
 > 注：`rdma_atomic_perftest` 使用独立参数和运行脚本，不参与顶层 `run.sh` 的模式展开，详见 [rdma_atomic_perftest/README.md](./rdma_atomic_perftest/README.md)。
-
 > 注：`rdma_perftest` 不包含在上述运行模式中，需单独进入 `rdma_perftest/` 目录运行，且编译时需启用 `-enable_rdma` 参数，详见 [rdma_perftest/README.md](./rdma_perftest/README.md)。
-
 > 注：`simt_udma_perftest` 具有独立的 `--scope`（warp/block）执行域维度，默认 `all` 会依次展开 8 种执行域 × 操作组合，参数模型与顶层 `run.sh` 的 `-t`/`-d`/`-b` 展开方式不同，不参与顶层模式展开，需单独进入 `simt_udma_perftest/` 目录运行，详见 [simt_udma_perftest/README.md](./simt_udma_perftest/README.md)。
 
 ### SIMT RMA测试约束

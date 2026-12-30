@@ -1,5 +1,6 @@
 
 # <div align="center">SHMEM</div>
+
 <div align="center">
 简体中文 | <a href="./README_en.md">English</a>
 </div>
@@ -220,7 +221,7 @@ A：需在 `aclshmemx_init_attr` 前调用 `aclshmemx_set_conf_store_tls`，初�
 
 **Q5：googletest、nlohmann/json 这些依赖执行 `build.sh` 时提示 git 失败？**
 
-A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend 950PR&950DT系列产品平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/zh/quick_start.md#47-第三方源码依赖).
+A：确认 git 配置是否可以访问 GitCode。`googletest v1.14.x` 用于 UT 构建，`nlohmann/json v3.11.3` 用于 Ascend 950PR&950DT系列产品平台构建，默认由 `scripts/build.sh` 自动拉取；离线环境可提前准备到 `3rdparty/googletest` 和 `3rdparty/json`。详情见 [第三方源码依赖](docs/zh/quick_start.md#47-第三方源码依赖)。
 
 **Q6：CANN 包安装失败怎么办？**
 
@@ -244,7 +245,7 @@ A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关
 
 ### 贡献者列表
 
-- [华南理工大学 陆璐教授团队](https://www2.scut.edu.cn/cs/2017/0629/c22284a328108/page.htm)
+- [华南理工大学陆璐教授团队](https://www2.scut.edu.cn/cs/2017/0629/c22284a328108/page.htm)
 
 ### 参与贡献指南
 
@@ -252,7 +253,7 @@ A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关
 
 **1. 提 Issue**
 
-- 提交 bug：明确环境（硬件/软件版本）、复现步骤、错误日志；
+- 提交 bug：明确环境（硬件/软件版本）、复现步骤、错误日志。
 - 提功能需求：说明场景、预期效果、适配的硬件/软件版本。
 
 **2. 提 PR**
@@ -263,10 +264,10 @@ A：在 Ascend 950PR&950DT系列产品上，HNS_1825 优先使用驱动亲和关
 
 **3. 代码审核**
 
-- PR 需通过 CI 自动测试（编译、单元测试、代码规范检查）；
+- PR 需通过 CI 自动测试（编译、单元测试、代码规范检查）。
 - 至少 1 名维护者审核通过后，方可合并。
 
-详细步骤可参考[贡献指南](CONTRIBUTING.md)
+详细步骤可参考[贡献指南](CONTRIBUTING.md)。
 
 ## 七、安全声明
 
@@ -281,7 +282,7 @@ Copyright (c) 2025 Huawei Technologies Co., Ltd.
 
 ## 九、注意事项
 
-1. 本项目仅适配昇腾平台，不支持其他硬件架构（如 x86 通用服务器、NVIDIA GPU）；
-2. 示例代码仅供学习参考，生产环境使用前需完成充分的功能和性能测试；
-3. CANN 版本升级可能导致接口兼容问题，建议锁定文档指定的 CANN 版本；
+1. 本项目仅适配昇腾平台，不支持其他硬件架构（如 x86 通用服务器、NVIDIA GPU）。
+2. 示例代码仅供学习参考，生产环境使用前需完成充分的功能和性能测试。
+3. CANN 版本升级可能导致接口兼容问题，建议锁定文档指定的 CANN 版本。
 4. 关闭 TLS 加密后，需确保通信网络为可信内网，避免数据泄露风险。

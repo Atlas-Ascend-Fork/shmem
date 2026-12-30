@@ -67,7 +67,7 @@ Default 分支（`shmemi_bootstrap.cpp` L280–304）：
 
 ## 三、IP 与端口解析
 
-### 3.1 路径 A：`use_attr_ipport == true`（Default + 合法 ip_port）
+### 3.1 路径 A：`use_attr_ipport == true`（Default 与合法 ip_port）
 
 | 字段 | 来源 | 用途 |
 |------|------|------|
@@ -160,7 +160,7 @@ else
 listenIp   = 从 URL 解析的 option.ip
 listenPort = 从 URL 解析的 option.port
 enableListener = true
-sockFd     = handle->sockFd（预绑定 fd，或 -1）
+sockFd     = handle->sockFd(预绑定 fd, 或 -1)
 ```
 
 `AccTcpListener::Start`（`acc_tcp_listener.cpp:110`）：
@@ -242,8 +242,8 @@ AccTcpListener accept 新 TCP fd
 1. `AccTcpListener::ProcessNewConnection`（`acc_tcp_listener.cpp:300`）`recv(AccConnReq)`，长度须等于 `sizeof(AccConnReq)`，否则关闭 fd。
 2. （可选）TLS：`AccTcpSslHelper::NewSslLink`。
 3. 调用 `HandleNewConnection`（`acc_tcp_server_default.cpp:361`）：
-   - **magic / version 校验**（L364-372）：不匹配则拒绝；
-   - `Initialize` link，调用 `newLinkHandle_`（Config Store 上注册为 `AccStoreServer::LinkConnectedHandler`，L170-174，仅打日志）；
+   - **magic / version 校验**（L364-372）：不匹配则拒绝。
+   - `Initialize` link，调用 `newLinkHandle_`（Config Store 上注册为 `AccStoreServer::LinkConnectedHandler`，L170-174，仅打日志）。
    - `EnableNoBlocking`，`worker->AddLink` 加入 epoll。
 4. `ProcessNewConnection` 发送 `AccConnResp{result=0}`（L345-347）。
 
@@ -473,8 +473,8 @@ Finalize barrier **只**保证：已进入 finalize 的全体 PE 在拆 Bootstra
 
 若运行期 malloc/free 未对称参与，各 PE 会停在 **不同轮次** 的 control barrier 上（例如部分 PE 等在 malloc 触发的 `{sn}_BA`，其余 PE 已推进到更后的序号）。此时若有 PE 先进入 finalize，会在 **finalize 那一轮** barrier 上等待全员到齐；尚未进入 finalize 或仍卡在更早 malloc barrier 的 PE **不会加入同一轮**，表现为：
 
-- 已进入 finalize 的 PE：**堵在 `aclshmemi_bootstrap_finalize` 前的 control barrier**；
-- 仍在 malloc/free 路径上的 PE：**堵在该次分配/释放对应的 control barrier**；
+- 已进入 finalize 的 PE：**堵在 `aclshmemi_bootstrap_finalize` 前的 control barrier**。
+- 仍在 malloc/free 路径上的 PE：**堵在该次分配/释放对应的 control barrier**。
 
 两边 **barrier 轮次错配**，互相等不到，finalize 侧直至 `control_operation_timeout` 失败，**不会**执行 `aclshmemi_bootstrap_finalize`。对称 finalize 本身也是同一机制：任一 PE 未进入 finalize，其余 PE 同样无法在同一轮 barrier 到齐。
 

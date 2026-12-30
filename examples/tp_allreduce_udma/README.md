@@ -14,7 +14,6 @@ golden 数据校验逻辑：
 Local Reduce 按 tile 切分给所有启动的 AIV Core 计算。Tailcut 模式将每四个连续 PE 视为一个
 box，当前 TP 对之外的两个 PE 作为 relay PE，默认流量权重为 `2:1:1`。
 
-
 ## 相关文档
 
 完整的算子说明、Tailcut 绕路设计和性能测试方法，请参见
@@ -97,7 +96,6 @@ golden 数据和输出固定放在示例目录下的 `golden/`、`output/`。每
 
 每个 PE 输出 `[INFO] pe=..., device_id=...` 表示 Kernel 执行完成；最后输出
 `tp_allreduce_udma golden check passed` 才表示所有 PE 的结果均通过 golden 数据校验。
-
 
 ## 约束
 

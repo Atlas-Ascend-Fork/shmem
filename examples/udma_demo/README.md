@@ -7,35 +7,43 @@
 - 初始化时会加载并检查所需 HCOMM 符号。编译前需执行 `source /usr/local/Ascend/ascend-toolkit/set_env.sh`（自定义安装路径时使用对应的 `set_env.sh`），并使用 `-soc_type Ascend950` 编译；若 HCOMM 运行时库或符号不完整，初始化会失败。
 - 样例会在初始化后启用 `aclshmemx_enable_exception_report(nullptr, ACLSHMEMX_EXCEPTION_REPORT_DEBUG)`，并在 kernel 同步后调用 `aclshmemx_report_exception()`，用于展示 UDMA 异常上报接口的调用示例。
 
-使用方式:
+使用方式：
 
 0.运行前确认环境已使能UDMA：
+
 - 单机：执行`npu-smi info -t topo`查看NPU卡间拓扑，卡间连接类型为`UB`即表示支持UDMA：
 ![npu-smi info -t topo 输出示例](../../docs/figures/examples/udma_demo/udma_demo_env.png)
 - 跨机：server和pod机型支持跨机UDMA通信，运行前需先确认节点间UB链路连通，可使用`hccn_tool`在节点间发起UB ping验证（也可使用CANN自带的hccl_test工具在节点间运行集合通信用例验证连通性，详见[HCCL 性能测试工具](https://www.hiascend.com/document/redirect/CANNCommunityToolHcclTest)）；定制机型需结合具体硬件配置判断是否支持。
   `hccn_tool`随Ascend HDK驱动包安装，位于`<驱动安装路径>/driver/tools/`目录（默认驱动安装路径为`/usr/local/Ascend`）。
   1. 分别在两个节点上执行以下命令，查询本节点NPU的EID（输出中的字段`ipourma`的`IP Address`为可取的`eid`）：
+
   ```bash
   hccn_tool -g -dev_info -i <devid>
   ```
+
   2. 在任一节点上以对端EID为目的发起UB ping（`src_eid`为本端EID，`dst_eid`为对端EID）：
+
   ```bash
   hccn_tool -t -ub_ping -i <devid> -src_eid <src_eid> -dst_eid <dst_eid> [-pkt <size>] [-cnt <size>] [-interval <size>]
   ```
+
   其中`pkt`为ping的数据包大小（单位：字节），`cnt`为发包数量，`interval`为发送间隔。
   报文全部收到应答即节点间UB链路连通。
 
-1.在shmem/目录编译:
+1.在shmem/目录编译：
+
 ```bash
 bash scripts/build.sh -examples -soc_type Ascend950
 ```
 
-2.在shmem/目录运行:
+2.在shmem/目录运行：
+
 ```bash
 bash examples/udma_demo/run.sh 0 # allgather测试
 bash examples/udma_demo/run.sh 1 # put signal 测试
 bash examples/udma_demo/run.sh 0 -shared_jetty 1 # allgather测试，启用shared jetty
 ```
+
 默认按单机8卡启动，脚本依次拉起`PE 0`到`PE 7`，并等待所有进程退出。
 
 `run.sh`会自动设置`PROJECT_ROOT`、`LD_LIBRARY_PATH`，并根据`ipport`参数设置`SHMEM_UID_SESSION_ID`，无需手动导出这些环境变量。
@@ -89,6 +97,7 @@ mssanitizer -- bash examples/udma_demo/run.sh 1
 ```
 
 4.底层二进制命令行参数说明
+
 ```bash
 ./udma_demo <n_pes> <pe_id> <ipport> <g_npus> <f_pe> <f_npu> [test_type] [shared_jetty]
 ```

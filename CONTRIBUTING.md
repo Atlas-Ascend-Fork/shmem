@@ -1,6 +1,6 @@
 # 贡献指南
 
-本项目欢迎广大开发者体验并参与贡献，在参与社区贡献之前。请参见[cann-community](https://gitcode.com/cann/community)了解行为准则，进行CLA协议签署，了解源码仓的贡献流程。除本指南所列贡献场景外，您还可以通过社区的[基础贡献](https://gitcode.com/cann/community#基础贡献)（参与社区会议、邮件讨论、提交Issue/PR等）或[进阶贡献](https://gitcode.com/cann/community#进阶贡献)（新建SIG/成为核心贡献者、组织会议、新建仓库及CI配置等）深度参与CANN社区建设。
+本项目欢迎广大开发者体验并参与贡献，在参与社区贡献之前，请参见[cann-community](https://gitcode.com/cann/community)了解行为准则，进行CLA协议签署，了解源码仓的贡献流程。除本指南所列贡献场景外，您还可以通过社区的[基础贡献](https://gitcode.com/cann/community#基础贡献)（参与社区会议、邮件讨论、提交Issue/PR等）或[进阶贡献](https://gitcode.com/cann/community#进阶贡献)（新建SIG/成为核心贡献者、组织会议、新建仓库及CI配置等）深度参与CANN社区建设。
 
 开发者准备本地代码与提交PR时需要重点关注如下几点：
 
@@ -124,7 +124,7 @@
 
   - 找到愿意处理的Issue
 
-    如果您愿意处理其中的一个 Issue，可以将它分配给自己。只需要在评论框内输入“/assign”或 “/assign @yourself”，机器人就会将问题分配给您，您的名字将显示在负责人列表里。
+     如果您愿意处理其中的一个 Issue，可以将它分配给自己。只需要在评论框内输入“/assign”或“/assign @yourself”，机器人就会将问题分配给您，您的名字将显示在负责人列表里。
 
   ### 贡献编码
 
@@ -174,7 +174,7 @@
 
   3. 代码下载与贡献流程
   ![代码贡献流程](docs/figures/zh/contributing_flow.png)
-     (1) 进行代码开发前，请先将SHMEM仓库fork到个人仓，然后将个人仓下载到本地。并在本地分支进行代码修改。
+     (1) 进行代码开发前，请先将SHMEM仓库fork到个人仓，然后将个人仓下载到本地，并在本地分支进行代码修改。
      (2) 代码验证满足贡献要求后，提交Pull-Request，将代码贡献到SHMEM，在[Pull-Request列表](https://gitcode.com/cann/shmem/pulls)，可以找到提交的Pull-Request。
      (3) 在提交的Pull-Request的评论区，评论`compile`触发编译。
      (4) 请注意查看门禁测试结果，若未通过，请根据问题提示进行本地代码修改；若通过，此PR会被分配给committer检视，请关注committer的检视意见。

@@ -55,13 +55,13 @@ BS、PEs、expertPerPe 可配置
 
 在仓库根目录执行：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh -examples
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -examples

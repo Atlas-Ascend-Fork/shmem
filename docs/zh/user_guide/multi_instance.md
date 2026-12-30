@@ -11,7 +11,7 @@ SHMEM 多实例能力允许**在单个进程内创建多个独立 SHMEM 实例**
 - **弹性扩缩**：不同实例创建/释放互不影响。
 - **动态实例管理**：运行时按 `instance_id` 创建/释放实例。
 
-通信链路支持 MTE 与 UDMA
+通信链路支持 MTE 与 UDMA。
 
 ## 核心概念
 
@@ -70,7 +70,7 @@ Host 通过**全局变量 swap 机制**完成实例切换：先回写当前实�
 | 实例 ID 槽位 | HBM-only 为 0～255；需要 Host DRAM 伴生实体时为 0～254，仍受端口范围和资源约束 |
 | PE 上限 | `ACLSHMEM_MAX_PES = 16384` |
 | 本地内存上限 | `ACLSHMEM_MAX_LOCAL_SIZE = 40GB` |
-| 实例共享内存上限 | 目前为128GB， 超过128GB时底层虚拟地址冲突 |
+| 实例共享内存上限 | 目前为128GB，超过128GB时底层虚拟地址冲突 |
 | 非 0 实例 Team 行为 | 初始化时仅保留 WORLD 槽位；Host 侧 team split/translate/get_config 等管理接口返回 `ACLSHMEM_NOT_SUPPORTED`；SIMT 支持 WORLD 查询和 WORLD 内 PE 映射 |
 | default 多实例端口分配 | 依赖环境变量 `SHMEM_INSTANCE_PORT_RANGE=start:end` (start、end由用户自行指定，每个实例用到的实际端口为 `start_port + instance_id`) |
 | 通信引擎支持 | SIMD 调用支持 MTE、UDMA；SIMT 调用仅支持 MTE |
@@ -82,7 +82,7 @@ Host 通过**全局变量 swap 机制**完成实例切换：先回写当前实�
 
 ### 算子侧使用要求
 
-- SIMD 调用方式（含 UDMA）：编译时添加 `MULTI_INSTANCE`，每个参与通信的核 在操作前调用 `aclshmemx_instance_ctx_set(id)`，ID 必须对应已成功初始化且存活的实例。所有构建均在计算上下文地址前检查 ID 范围，越界立即 trap；错误日志仅在 Debug 输出。范围内的 ID 是否已初始化且存活仍由调用者保证，上下文一致性检查仅作 Debug 诊断。切换实例前完成旧实例的未完成操作，UDMA batch 的提交和完成等待须使用同一实例。
+- SIMD 调用方式（含 UDMA）：编译时添加 `MULTI_INSTANCE`，每个参与通信的核在操作前调用 `aclshmemx_instance_ctx_set(id)`，ID 必须对应已成功初始化且存活的实例。所有构建均在计算上下文地址前检查 ID 范围，越界立即 trap；错误日志仅在 Debug 输出。范围内的 ID 是否已初始化且存活仍由调用者保证，上下文一致性检查仅作 Debug 诊断。切换实例前完成旧实例的未完成操作，UDMA batch 的提交和完成等待须使用同一实例。
 - UDMA 发送 kernel 返回前须完成本地 staging，并通过公开提交接口提交待发送的 batch；库负责内部队列状态发布。发送与 quiet 须在同一 stream 上有序执行，或显式建立跨 stream 的 event 依赖，不能在其他 stream 上同时提交或 quiet 同一队列。
 - 显式使用非零 QP 时，用 `aclshmemx_udma_qp_quiet(peer, qp)` 完成等待。
 - 通信完成前保持对应实例、stream 和内存有效。
@@ -227,8 +227,8 @@ simt::aclshmemx_int32_put_nbi_block(dst, src, count, peer);
 ## 相关代码与文档
 
 - 初始化/终止流程（含多实例 ctx 创建、端口分配与 finalize）：[init_finalize.md](../developer_guide/architecture/init_finalize.md)
-- Host   多实例切换：[src/host/init/shmem_init.cpp](../../../src/host/init/shmem_init.cpp)
+- Host 多实例切换：[src/host/init/shmem_init.cpp](../../../src/host/init/shmem_init.cpp)
 - Device 多实例切换：[src/device/shmemi_device_common_impl.h](../../../src/device/shmemi_device_common_impl.h)
-- Team   多实例限制逻辑：[src/host/team/shmem_team.cpp](../../../src/host/team/shmem_team.cpp)
+- Team 多实例限制逻辑：[src/host/team/shmem_team.cpp](../../../src/host/team/shmem_team.cpp)
 - MTE 示例：[examples/multi_instance](../../../examples/multi_instance/README.md)
 - UDMA 多实例用例：[multi_instance_routing_host_test.cpp](../../../tests/unittest/host/multi_instance/multi_instance_routing_host_test.cpp)

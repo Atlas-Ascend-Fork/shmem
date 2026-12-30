@@ -2,7 +2,7 @@
 
 ## 示例概述
 
-mte_perftest是一个用于**测试shmem MTE（Memory Transfer Engine）性能**的参数化测试示例，支持多种测试类型、多种数据类型和灵活的参数配置。该示例通过[SHMEMI_PROF_START/END](../../../src/device/utils/prof/shmemi_prof.h)宏采集性能数据，测试不同核数和数据量下的MTE传输带宽，帮助用户评估MTE数据传输性能。**该脚本测试结果仅做参考，性能以实际场景为准**
+mte_perftest是一个用于**测试shmem MTE（Memory Transfer Engine）性能**的参数化测试示例，支持多种测试类型、多种数据类型和灵活的参数配置。该示例通过[SHMEMI_PROF_START/END](../../../src/device/utils/prof/shmemi_prof.h)宏采集性能数据，测试不同核数和数据量下的MTE传输带宽，帮助用户评估MTE数据传输性能。**该脚本测试结果仅做参考，性能以实际场景为准。**
 
 ## 测试目的
 
@@ -272,10 +272,10 @@ D2H 和 H2D 测试使用本地 MTE 初始化和回读 Host 缓冲区，逐 block
    错误: aclrtMalloc failed
    ```
 
-   解决方案：减小数据量范围或核数，确保设备有足够内存
+   解决方案：减小数据量范围或核数，确保设备有足够内存。
 
 2. **CSV文件无数据**
-   解决方案：检查`SHMEM_CYCLE_PROF_PE`环境变量是否正确设置，确保指定的PE有执行测试
+   解决方案：检查`SHMEM_CYCLE_PROF_PE`环境变量是否正确设置，确保指定的PE有执行测试。
 
 3. **frame_id超过最大值**
 
@@ -294,5 +294,5 @@ D2H 和 H2D 测试使用本地 MTE 初始化和回读 Host 缓冲区，逐 block
    例如：`--block-range 1 64 --exponent-range 10 30` 的测试帧数为：
 
    ```bash
-   (64 - 1 + 1) × (30 - 10 + 1) = 64 × 21 = 1344 > 1024（超出限制）
+   (64 - 1 + 1) × (30 - 10 + 1) = 64 × 21 = 1344 > 1024(超出限制)
    ```

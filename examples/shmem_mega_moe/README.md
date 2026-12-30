@@ -197,7 +197,7 @@ BF16 形式交给 Combine 流程，不对 Combine 结果再做额外量化。
 | `inputReadyFlags` | 路由输入分波次就绪标志 |
 | `activationReadyFlags` | SwiGLU 激活分块就绪标志 |
 
-`memory_layout.h` 还为量化 Combine 模式预留了 `matmulOutput` 和 `rowGroupReadyFlags` 布局；
+`memory_layout.h` 还为量化 Combine 模式预留了 `matmulOutput` 和 `rowGroupReadyFlags` 布局。
 当前命令行样例固定走 BF16 非量化 Combine 路径，因此不会使用这两个可选区域。
 
 ## 目录结构
@@ -264,6 +264,7 @@ cmake -S . -B build -DSHMEM_MEGA_MOE_BYPASS_DCACHE_MODE=NEW  # 新接口
 为每个 Rank 启动一个进程，并将 Rank 0、1 映射到设备 0、1：
 
 在 SHMEM 仓库根目录执行：
+
 ```bash
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
 source install/set_env.sh
@@ -348,7 +349,7 @@ token_count * rank_size * min(experts_per_token, local_expert_count)
 
 每轮运行结束后执行两类校验：
 
-1. **专家 Token 计数校验**：检查每个局部专家实际接收的 Token 数与 Host 路由结果一致；
+1. **专家 Token 计数校验**：检查每个局部专家实际接收的 Token 数与 Host 路由结果一致。
 2. **逐元素数值校验**：CPU 按两次投影、SwiGLU 和路由权重计算解析 Golden，逐个比较 BF16
    输出元素。
 

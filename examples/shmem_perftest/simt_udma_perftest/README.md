@@ -1,3 +1,5 @@
+# 样例介绍
+
 ## 示例概述
 
 本样例用于测试 SIMT UDMA QP-specific 接口的带宽性能，平行于同目录下的 `udma_perftest`（针对 SIMD/AICore 低阶 UDMA 接口）。样例通过 [SHMEMI_PROF_START/END](../../../src/device/utils/prof/shmemi_prof.h) 宏采集性能数据，覆盖 `simt::aclshmemx_udma_qp_put_nbi_{warp|block}` / `simt::aclshmemx_udma_qp_get_nbi_{warp|block}` 在 warp/block 两种执行域下的带宽表现。**该脚本测试结果仅做参考，性能以实际场景为准**。
@@ -77,7 +79,7 @@ transfer VF 内部循环 `loop_count` 次，每次各 QP 发起一次 put/get（
 
 - **`bw`（默认）**：`prof_start → loop(put/get_nbi) → quiet → SyncAll → prof_end`，窗口包含 quiet 排空，反映端到端吞吐：
 
-  ```
+  ```text
   prof_start → asc_vf_call(transfer_vf: loop_count × put/get_nbi)
              → asc_vf_call(quiet_vf: per-QP quiet)
              → SyncAll → prof_end
@@ -85,7 +87,7 @@ transfer VF 内部循环 `loop_count` 次，每次各 QP 发起一次 put/get（
 
 - **`lat`**：窗口只覆盖提交循环本身，quiet 移到窗口外；随后再执行一次同形空循环（volatile sink 防止循环被编译器优化消除，无接口调用）作为基线窗口，两者相减得到单次调用的净时延：
 
-  ```
+  ```text
   prof_start → asc_vf_call(transfer_vf: loop_count × put/get_nbi) → prof_end
              → asc_vf_call(quiet_vf)                 # 窗口外排空
   prof_start → asc_vf_call(baseline_vf: 同形空循环) → prof_end
@@ -193,7 +195,7 @@ bash run.sh --metric lat --exponent-range 10 14
 
 CSV 文件按每种执行域/操作组合各输出一份，文件名格式为（相对 `simt_udma_perftest/` 目录）：
 
-```
+```text
 output/simt_udma_<metric>_<op>_<scope>_qp<qp_count>_<min_exp>-<max_exp>_l<loop_count>.csv
 ```
 

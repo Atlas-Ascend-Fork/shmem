@@ -1031,8 +1031,8 @@ SHMEM通信路径对内存布局、对称性、cache line、page、UB workspace�
 
 Device内存二次分配应遵守：
 
-- 子段大小按32字节向上对齐后额外保留32字节，即类似`ALIGN_UP(len, 32) + 32`模式。
-- 子段起始地址满足64字节对齐。
+- 子段大小按32B向上对齐后额外保留32B，即类似`ALIGN_UP(len, 32) + 32`模式。
+- 子段起始地址满足64B对齐。
 - 大块内存切分逻辑必须集中封装，不得在业务代码中手写不同版本的`ALIGN_UP`。
 - 不得假设普通`malloc/new`返回的Host地址可直接满足Device DMA、RMA或异步拷贝路径要求。
 
@@ -1048,7 +1048,7 @@ Device内存二次分配应遵守：
 
 Ascend C LocalTensor、UB workspace和数据搬运相关代码应明确以下要求：
 
-- LocalTensor/UB相关缓冲区默认按32字节粒度设计和检查。
+- LocalTensor/UB相关缓冲区默认按32B粒度设计和检查。
 - 如果具体API要求512B、64B、128B或其他粒度，必须在API注释、config结构和示例中写明。
 - UB workspace字段必须说明：
   - 地址空间。

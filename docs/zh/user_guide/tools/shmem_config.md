@@ -1,6 +1,6 @@
 # shmem-config 命令参考
 
-`shmem-config` 是 SHMEM Python 包自带的配置查询工具，安装 `cann-shmem` 后即可使用。用于查询安装路径、后端类型、编译链接参数、环境检测和诊断信息。Atlas A2系列产品/Atlas A3系列产品/Ascend 950PR&950DT系列产品的完整环境准备和安装步骤参见[快速开始](../../quick_start.md#5-快速上手)。
+`shmem-config` 是 SHMEM Python 包自带的配置查询工具，安装 `cann-shmem` 后即可使用，用于查询安装路径、后端类型、编译链接参数、环境检测和诊断信息。Atlas A2系列产品/Atlas A3系列产品/Ascend 950PR&950DT系列产品的完整环境准备和安装步骤参见[快速开始](../../quick_start.md#5-快速上手)。
 
 ## 命令概览
 
@@ -109,7 +109,7 @@ $ shmem-config --runtime-root
 
 ```json
 {
-  "version": "9.0.0.beta.2",
+  "version": "1.0.0",
   "backend": {
     "selected": "910",
     "auto_detected_soc": "910",

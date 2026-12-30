@@ -96,8 +96,8 @@ UDMA 是异步 NBI 接口，benchmark 把 `put_nbi/get_nbi` 提交与 `quiet` �
 
 - **`--metric bw`（默认）**：`prof_start → loop(*_nbi) → quiet → prof_end`，窗口包含 `quiet`。
   - `Bandwidth/GB/s` = `datasize × qp_count × loop_count / (window_us × 1000)`。`datasize` 是单个 QP 每轮传输的字节数，`window_us` 以微秒为单位，GB/s 使用十进制。
-  - `CoreMaxTime/SingleCoreTime` 列填 `window_us / loop_count`
-  - 适用于 `put / bi_put / get / bi_get / put_signal / put_value / put_reduce / get_reduce`
+  - `CoreMaxTime/SingleCoreTime` 列填 `window_us / loop_count`。
+  - 适用于 `put / bi_put / get / bi_get / put_signal / put_value / put_reduce / get_reduce`。
 - **`--metric lat`**：测量接口下发时延（不含完成等待），支持 `-t put` / `put_value` / `put_reduce` / `get_reduce` 且单 QP；`-t put` 遍历四种接口形态，`put_value` / `put_reduce` / `get_reduce` 仅输出 `plain` 槽位，见下方"时延路径的接口遍历"。
 
 CSV 文件名加 metric 前缀；多 QP 场景追加 QP 数后缀：`output/udma_<metric>_<test_type>_<dtype>[_qpN]_<pe>.csv`。
@@ -127,10 +127,10 @@ CSV 文件名加 metric 前缀；多 QP 场景追加 QP 数后缀：`output/udma
 `--metric bw` 路径默认是**全异步**：`loop_count` 次普通 `*_nbi` 提交完后，仅在窗口末尾 `quiet` 一次。`--batch <N>` 同时决定 BW 路径的批边界和提交方式：
 
 - `--batch 0`（默认）：普通 NBI 全异步，仅末尾一次 `quiet`，反映稳态吞吐。
-- `--batch 1`：每次普通 NBI 后立刻 `quiet`，等价于同步提交，能反映"提交+完成"的端到端开销。
+- `--batch 1`：每次普通 NBI 后立刻 `quiet`，等价于同步提交，能反映“提交+完成”的端到端开销。
 - `--batch N`（`N > 1`）：每批前 N-1 个操作使用 `defer`，最后一个使用 `submit`，然后 `quiet`；当 `loop_count` 不能整除 N 时，余数批次按实际操作数提交。
 
-性能采集窗口仍只取一次（同 `--metric bw` 原本的实现），即窗口内总时间除以 `loop_count` 给出"含 batched quiet 的平均单次耗时"。`--metric lat` 路径不按 BW 的 batch 语义分组，`--batch` 仅作为聚合窗口（见上方"时延路径的接口遍历"）。
+性能采集窗口仍只取一次（同 `--metric bw` 原本的实现），即窗口内总时间除以 `loop_count` 给出“含 batched quiet 的平均单次耗时”。`--metric lat` 路径不按 BW 的 batch 语义分组，`--batch` 仅作为聚合窗口（见上方“时延路径的接口遍历”）。
 
 适用范围：`put / bi_put / get / bi_get` 在 `--metric bw` 下的 `batch > 1` 使用聚合 action；`put_signal`、`put_value`、`put_reduce`、`get_reduce` 使用普通 NBI，在 `--metric bw` 下按 batch 分组后调用 `quiet`，在 `--metric lat` 下忽略 `--batch`。
 

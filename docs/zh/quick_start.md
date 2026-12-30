@@ -13,7 +13,7 @@
 
 ## 3 目录结构说明
 
-详细介绍见[code_organization](developer_guide/code_organization.md)
+详细介绍见[code_organization](developer_guide/code_organization.md)。
 
 ```text
 ├── 3rdparty // 依赖的第三方库
@@ -68,7 +68,7 @@ SHMEM在Atlas A2系列产品/Atlas A3系列产品上使用RDMA时会调用HCCP�
 
 #### 4.3.2 CANN包安装
 
-参考[快速安装CANN](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/900/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=local)
+参考[快速安装CANN](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/900/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=local)。
 
 9.1.0之前的商发版本需要安装`toolkit`的`.run`包。从CANN 8.5.0版本起，`hccl`等算子已迁移至ops包中，上述商发版本同样需要安装对应SoC的ops包，否则运行时会报缺少`libhccl.so`等库文件的错误。
 
@@ -86,7 +86,7 @@ SHMEM在Atlas A2系列产品/Atlas A3系列产品上使用RDMA时会调用HCCP�
 
 安装toolkit包
 
-```sh
+```bash
 chmod +x Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run
 # 默认安装路径
 ./Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run --install
@@ -96,7 +96,7 @@ chmod +x Ascend-cann-toolkit_${cann_version}_linux-$(uname -m).run
 
 安装ops包
 
-```sh
+```bash
 chmod +x Ascend-cann-${soc_name}-ops_${cann_version}_linux-$(uname -m).run
 # 默认安装路径
 ./Ascend-cann-${soc_name}-ops_${cann_version}_linux-$(uname -m).run --install
@@ -140,7 +140,7 @@ source ${install_path}/ascend-toolkit/set_env.sh
 
 + 安装`PyTorch`框架：
 
-```sh
+```bash
 # 下载PyTorch框架
 wget https://download.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp311-cp311-manylinux_2_28_aarch64.whl
 # 安装
@@ -149,7 +149,7 @@ pip3 install torch-2.7.1+cpu-cp311-cp311-manylinux_2_28_aarch64.whl
 
 + 安装`TorchNPU`插件
 
-```sh
+```bash
 # 下载TorchNPU插件
 wget https://gitcode.com/Ascend/pytorch/releases/download/v26.0.0-pytorch2.7.1/torch_npu-2.7.1.post4-cp311-cp311-manylinux_2_28_aarch64.whl
 # 安装命令
@@ -195,7 +195,7 @@ python3 -m pip install -r requirements-examples.txt
 
 ### 4.9 Docker 容器环境
 
-用户可以根据具体芯片类型，操作系统在[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub)拉取已配置好CANN环境的容器进行项目开发。Docker使用方法可以参考昇腾CANN镜像仓库内[快速开始](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)章节
+用户可以根据具体芯片类型、操作系统在[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub)拉取已配置好CANN环境的容器进行项目开发。Docker使用方法可以参考昇腾CANN镜像仓库内[快速开始](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)章节。
 
 本仓当前不维护独立Dockerfile。建议使用昇腾官方CANN容器镜像作为基础环境，再按本文档完成源码拉取、第三方依赖准备、编译和运行。容器内运行UT或examples仍需宿主机提供可用NPU、驱动、设备挂载和CANN运行时。
 
@@ -337,19 +337,19 @@ int32_t ret = aclshmemx_set_conf_store_tls(false, NULL, 0);
 
 - Atlas A2系列产品/Atlas A3系列产品平台:
 
-```sh
+```bash
 bash scripts/build.sh -examples
 ```
 
 - Ascend 950PR&950DT系列产品平台:
 
-```sh
+```bash
 bash scripts/build.sh -soc_type Ascend950 -examples
 ```
 
 2.在shmem/examples/allgather目录执行demo:
 
-```sh
+```bash
 bash run.sh -pes 2 -type int32_t
 ```
 
@@ -357,7 +357,7 @@ bash run.sh -pes 2 -type int32_t
 
 `run.sh`脚本提供`-pes`、`-type`、`-ipport`、`-gnpus`、`-fnpu`、`-fpe`等参数，自定义执行用例的卡数、数据类型、ip端口、NPU卡数、起始NPU卡号和起始PE号等。例：
 
-```sh
+```bash
 # 2卡，数据类型int32_t
 bash run.sh -pes 2 -type int32_t
 ```
@@ -370,13 +370,13 @@ bash run.sh -pes 2 -type int32_t
 
 - Atlas A2系列产品/Atlas A3系列产品平台:
 
-   ```sh
+   ```bash
    bash scripts/build.sh -examples -debug
    ```
 
 - Ascend 950PR&950DT系列产品平台:
 
-   ```sh
+   ```bash
    bash scripts/build.sh -soc_type Ascend950 -examples -debug
    ```
 
@@ -405,11 +405,11 @@ bash run.sh -pes 2 -type int32_t
 
 `test.py`为用户自行编写的测试脚本，可参考仓库中`examples/python_extension/test/`目录下的已有测试文件（如`core/test_init_final.py`）进行编写。
 
-```sh
+```bash
 torchrun --nproc-per-node=<n> test.py # <n> 为想运行的ranksize，替换为实际数值
 ```
 
-看到日志中打印出"test.py running success!"即为demo运行成功
+看到日志中打印出“test.py running success!”即为demo运行成功。
 
 ## 7 unique id初始化方式
 
@@ -498,7 +498,7 @@ bash scripts/run_examples.sh
 
 ### 8.3 样例单独执行
 
-可查看examples目录下对应的样例目录下的README.md
+可查看examples目录下对应的样例目录下的README.md。
 
 ### 8.4 运行Python测试用例
 

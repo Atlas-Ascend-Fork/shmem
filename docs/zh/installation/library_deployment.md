@@ -6,10 +6,10 @@
 
 ### 1.1.1 部署原则
 
-- 1）SO文件统一拷贝到用户项目自有目录（示例：`${CUSTOM_PROJECT}/lib/`）。
-- 2）运行时从项目自有目录加载，不依赖系统公共目录。
-- 3）bootstrap插件（`aclshmem_bootstrap_config_store.so`、`aclshmem_bootstrap_mpi.so`）在当前实现中优先按`aclshmem.so`同目录绝对路径加载，部署时需与`libshmem.so`放置在同一目录。
-- 4）其他外部运行时SO（如CANN/OpenSSL相关）仍需满足其各自的安装与可见性要求。
+- （1）SO文件统一拷贝到用户项目自有目录（示例：`${CUSTOM_PROJECT}/lib/`）。
+- （2）运行时从项目自有目录加载，不依赖系统公共目录。
+- （3）bootstrap插件（`aclshmem_bootstrap_config_store.so`、`aclshmem_bootstrap_mpi.so`）在当前实现中优先按`aclshmem.so`同目录绝对路径加载，部署时需与`libshmem.so`放置在同一目录。
+- （4）其他外部运行时SO（如CANN/OpenSSL相关）仍需满足其各自的安装与可见性要求。
 
 ## 1.2 必拷贝SO文件清单
 
@@ -106,10 +106,10 @@ chmod 755 ${CUSTOM_PROJECT}/lib/*.so
 
 为避免多版本库共存导致的加载漂移，建议固定以下可见性策略：
 
-- 1）将`libshmem.so`、`aclshmem_bootstrap_config_store.so`、`aclshmem_bootstrap_mpi.so`、`libshmem_utils.so`统一部署到`${CUSTOM_PROJECT}/lib/`。
-- 2）业务程序优先从`${CUSTOM_PROJECT}/bin/`启动，确保主程序与目标库目录映射关系固定。
-- 3）避免在系统公共目录保留同名旧版本SO，避免命中历史残留库。
-- 4）问题排查时使用`LD_DEBUG=libs,files`确认实际加载路径，确保`aclshmem_bootstrap_config_store.so`来自与`libshmem.so`相同目录。
+- （1）将`libshmem.so`、`aclshmem_bootstrap_config_store.so`、`aclshmem_bootstrap_mpi.so`、`libshmem_utils.so`统一部署到`${CUSTOM_PROJECT}/lib/`。
+- （2）业务程序优先从`${CUSTOM_PROJECT}/bin/`启动，确保主程序与目标库目录映射关系固定。
+- （3）避免在系统公共目录保留同名旧版本SO，避免命中历史残留库。
+- （4）问题排查时使用`LD_DEBUG=libs,files`确认实际加载路径，确保`aclshmem_bootstrap_config_store.so`来自与`libshmem.so`相同目录。
 
 补充说明（两阶段加载逻辑）：
 
@@ -171,9 +171,9 @@ objdump -p ${CUSTOM_PROJECT}/lib/aclshmem_bootstrap_config_store.so | grep NEEDE
 
 ### 1.6.3 常见依赖问题与处置
 
-- 1）依赖缺失：补齐缺失SO到`${CUSTOM_PROJECT}/lib/`并重新验证`ldd`。
-- 2）版本不匹配：更换为与构建环境一致的SO版本并重测。
-- 3）拷贝不完整：重新执行`cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/`。
+- （1）依赖缺失：补齐缺失SO到`${CUSTOM_PROJECT}/lib/`并重新验证`ldd`。
+- （2）版本不匹配：更换为与构建环境一致的SO版本并重测。
+- （3）拷贝不完整：重新执行`cp -f install/shmem/lib/*.so ${CUSTOM_PROJECT}/lib/`。
 
 ## 1.7 验证方法（Linux）
 

@@ -23,7 +23,7 @@
 | 并发能力 | 同 peer 多核（默认 32 核切分数据） | 强制单核（UDMA 不允许同 peer 并发） | 单 QP；XSCALE 和 HNS_1825 支持多 QP 并行；IN_DIE/XSCALE 支持聚合提交 |
 | `-b/--block-size` | 控制核数 | 兼容入参，强制 1 | 兼容入参，设置任何值都不生效，实际并行度由 `-q/--qp` 决定 |
 | UB 缓冲 | MTE 必需 | UDMA 必须 | 必须，至少 192B，默认 192B |
-| 测试模式 | put / bi_put / get / bi_get | put / bi_put / get / bi_get / **put_signal** | put / bi_put / get / bi_get |
+| 测试模式 | put / bi_put / get / bi_get | put / bi_put / get / bi_get / `put_signal` | put / bi_put / get / bi_get |
 | SOC 限制 | 通用 | 仅 Ascend 950PR系列产品 | Ascend 950PR系列产品（需 XSCALE/HNS_1825 后端）或 Atlas A2系列产品/Atlas A3系列产品 |
 | CSV 文件名 | `<test>_<dtype>_<pe>.csv` | `udma_<test>_<dtype>_<pe>.csv` | `rdma_<metric>_<test>_<dtype>_<pe>.csv` |
 
@@ -99,7 +99,7 @@ bash run.sh [选项]
 
 ### HBM 与对称内存约束
 
-- 仅测试 HBM（`DEVICE_SIDE`）内存路径，**不支持 D2H / `HOST_SIDE` (DRAM)**。
+- 仅测试 HBM（`DEVICE_SIDE`）内存路径，**不支持 D2H / `HOST_SIDE` （DRAM）**。
 - 通过 `aclshmem_malloc` 分配输入/输出缓冲区，Put/Get 的本地和远端操作数都必须指向对称内存。
 - 默认 1 GB 本地内存，数据量较大时自动上调（最多 40 GB）。
 
@@ -127,7 +127,7 @@ IN_DIE 在单 QP 且消息严格小于 32 KiB、XSCALE 在 `qp_num <= 2` 且消�
 
 #### 单 QP 诊断模式（`--qp N --qp-index K`）
 
-固定使用第 K 个 QP（0 ≤ K < N）完成全部测试，其他 QP 不参与。用于比较单个 QP 的行为或排查特定 QP 的问题。
+固定使用第 K 个 QP（0 ≤ K < N）完成全部测试，其他 QP 不参与，用于比较单个 QP 的行为或排查特定 QP 的问题。
 
 - `-q N` 声明 QP 池大小，`-i K` 固定选择第 K 个 QP。`-i` 必须满足 `-1 ≤ K < N`，否则 `run.sh` 会报错退出。
 - 时延测试（`--metric lat`）要求 `qp_num=1`，不支持 `qp_num>1`；计时只覆盖唯一 QP 的传输耗时。

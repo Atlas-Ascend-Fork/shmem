@@ -170,7 +170,7 @@ bash run.sh -pes ${PEs} -type ${TYPE}
 ### 参数说明
 
 - PEs：指定用于运行的设备（NPU）数量，限定单台机器内。
-- TYPE：指定传输数据类型，当前支持：int，uint8，int64，fp16，fp32。
+- TYPE：指定传输数据类型，当前支持：int、uint8、int64、fp16、fp32。
 
 ### 运行示例：使用2个NPU测试int类型数据
 
@@ -195,18 +195,18 @@ PE 1 Finished!
 
 程序会在`output/`目录下生成以下CSV文件：
 
-#### 1. `{PE_ID}_band.csv` - 带宽性能测试结果
+#### 1. `{PE_ID}_band.csv`：带宽性能测试结果
 
 包含以下列：
 
-- `loop_times`: 循环次数（默认100次）
-- `copy_size_per_loop`: 每次循环拷贝的数据大小，当前为 64MB
-- `blocks`: 使用的 block 数量，当前为 20
-- `copypad_size`: 单次DataCopy操作的数据大小
+- `loop_times`：循环次数（默认100次）
+- `copy_size_per_loop`：每次循环拷贝的数据大小，当前为 64MB
+- `blocks`：使用的 block 数量，当前为 20
+- `copypad_size`：单次DataCopy操作的数据大小
 - `no_prefetch_time/us`、`host_prefetch_time/us`、`device_block_prefetch_time/us`：各模式每个 AIV 的平均拷贝时间；CSV 中取 100 次样本的 p50
 - `no_prefetch_band/Gbps`、`host_prefetch_band/Gbps`、`device_block_prefetch_band/Gbps`：各模式所有 AIV 的带宽之和；CSV 中取 100 次样本的 p50
 
-#### 2. `{PE_ID}_cmo_nbi.csv` - 单核 CMO 延迟结果
+#### 2. `{PE_ID}_cmo_nbi.csv`：单核 CMO 延迟结果
 
 - `loop_times`：统计循环次数，当前为 100 次；另有 1 次 warmup，不参与统计
 - `blocks`：当前固定为 1
@@ -216,7 +216,7 @@ PE 1 Finished!
 
 该文件的每一行是 100 次样本的 p05、p50 和 p95。由于不带 QP 的路径只由 0 号 AIV 发起，延迟只统计 0 号 AIV；拷贝校验仍由测试 kernel 执行，但不作为该 CSV 的输出指标。
 
-#### 3. `{PE_ID}_cmo_qp.csv` - 多 QP CMO 延迟结果
+#### 3. `{PE_ID}_cmo_qp.csv`：多 QP CMO 延迟结果
 
 - `loop_times`：统计循环次数，当前为 100 次；另有 1 次 warmup，不参与统计
 - `aiv_num`：并发 AIV/QP 数量，依次为 1、2、4、8、16、32、40
@@ -247,8 +247,8 @@ PE 1 Finished!
 
 ### 性能指标说明
 
-- **带宽**：衡量数据传输速率，单位为GB/s
-- **延迟**：衡量操作完成时间，单位为微秒
+- **带宽**：衡量数据传输速率，单位为GB/s。
+- **延迟**：衡量操作完成时间，单位为微秒。
 - **分位数**：用于统计分布情况，p50为中位数。
 
 ## 参考文档

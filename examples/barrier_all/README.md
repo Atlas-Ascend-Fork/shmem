@@ -51,7 +51,7 @@ bash examples/barrier_all/run.sh <n_pes> <n_pes_per_node> <node_id> <tcp://rank0
 bash examples/barrier_all/run.sh 8 8 0 "tcp://<rank0-IP>:8899"
 ```
 
-### 双机每台 8 卡（MTE + RDMA）
+### 双机每台 8 卡（MTE 与 RDMA）
 
 在两台服务器分别执行，使用相同的节点 0 IP 和端口：
 

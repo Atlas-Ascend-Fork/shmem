@@ -68,19 +68,19 @@ Ascend 950PR系列产品平台运行前需设置 `IBV_EXTEND_DRIVERS` 环境变�
 
 在shmem/目录执行以下命令进行编译（RDMA 后端完整参数说明见 [编译与构建 - RDMA 参数使用说明](../../docs/zh/installation/build.md#rdma参数使用说明)）：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh -enable_rdma -examples
 ```
 
-- Ascend 950PR系列产品平台（云脉网卡 XSCALE）:
+- Ascend 950PR系列产品平台（云脉网卡 XSCALE）：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend XSCALE -examples
 ```
 
-- Ascend 950PR系列产品平台（1825 网卡 HNS_1825）:
+- Ascend 950PR系列产品平台（1825 网卡 HNS_1825）：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -enable_rdma -rdma_backend HNS_1825 -examples

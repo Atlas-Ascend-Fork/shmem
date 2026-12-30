@@ -36,13 +36,13 @@ Kernel 启动 `pe_size` 个 AIV core。发送阶段中，`core_id == dst_rank` �
 
 在仓库根目录执行：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```bash
 bash scripts/build.sh -examples
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```bash
 bash scripts/build.sh -soc_type Ascend950 -examples
@@ -82,9 +82,9 @@ bash scripts/run.sh -pes 8 -bs 8 -h 16 -topk 2 -expertPerPe 8 -type int32_t
 --perf                性能测试模式：保留正确性校验，并将性能 CSV 写入 --output-dir 目录。
 --warmup <n>          性能测试的预热迭代次数，不计入统计（默认 5）。
 --loops <n>           性能测试的正式测量迭代次数（默认 50）。
--pes-list <a,b,...>   性能测试模式下扫描的 PE 数量列表。
--bs-list <a,b,...>    性能测试模式下扫描的每个 PE token 数列表。
--h-list <a,b,...>     性能测试模式下扫描的 hidden size 列表。
+--pes-list <a,b,...>  性能测试模式下扫描的 PE 数量列表。
+--bs-list <a,b,...>   性能测试模式下扫描的每个 PE token 数列表。
+--h-list <a,b,...>    性能测试模式下扫描的 hidden size 列表。
 --topk-list <a,b,...> 性能测试模式下扫描的 topk 列表。
 --expert-per-pe-list <a,b,...>
                       性能测试模式下扫描的 local expert 数列表。

@@ -58,7 +58,7 @@ simt::aclshmemx_int32_put_nbi_warp(__gm__ int32_t *dst, __ubuf__ int32_t *src, s
 5. **UB 到本地 GM**：每个 PE 使用 `aclshmemx_int32_put_nbi_warp` 将 UB 缓冲区中的数据写入自身 `res_prev`。
 6. **结果校验**：通信操作完成后，各 PE 将数据拷贝回 Host 并自动校验传输结果——`res_prev` 应等于上一个 PE 的 `origin`，`res_next` 应等于下一个 PE 的 `origin`。
 
-其中步骤 2~3 演示的是「UB 中转 + 远端写」，步骤 4~5 演示的是「远端读 + UB 中转」，二者合起来覆盖了 UB 与 GM 之间的四条数据路径。
+其中步骤 2~3 演示的是“UB 中转 + 远端写”，步骤 4~5 演示的是“远端读 + UB 中转”，二者合起来覆盖了 UB 与 GM 之间的四条数据路径。
 
 ## 支持的设备
 

@@ -68,15 +68,15 @@ pip3 install --upgrade mstx-xxxxx.whl --target ${ASCEND_HOME_PATH}/tools/mstx/
 
 ### 三、shmem 使能mssanitizer工具能力
 
-在shmem/目录编译:
+在shmem/目录编译：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```sh
 bash scripts/build.sh -mssanitizer
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -mssanitizer
@@ -102,7 +102,7 @@ mssanitizer -- application parameter1 parameter2 ...
 mssanitizer --tool=racecheck --check-cross-npu-races=yes application
 ```
 
-如果需要更详细的工具能力可参考[MindStudio Sanitizer 使用指南](https://gitcode.com/Ascend/mssanitizer/blob/master/docs/zh/user_guide/mssanitizer_user_guide.md)按如下格式控制参数
+如果需要更详细的工具能力可参考[MindStudio Sanitizer 使用指南](https://gitcode.com/Ascend/mssanitizer/blob/master/docs/zh/user_guide/mssanitizer_user_guide.md)按如下格式控制参数。
 
 ```sh
 mssanitizer <options> -- <user_program> <user_options>
@@ -112,21 +112,21 @@ mssanitizer <options> -- <user_program> <user_options>
 
 shmem的[AllGather](https://gitcode.com/cann/shmem/tree/master/examples/allgather)样例运行脚本提供了tool选项选择拉起工具。
 
-编译样例且使能工具能力
+编译样例且使能工具能力：
 
-- Atlas A2系列产品/Atlas A3系列产品平台:
+- Atlas A2系列产品/Atlas A3系列产品平台：
 
 ```sh
 bash scripts/build.sh -examples -mssanitizer
 ```
 
-- Ascend 950PR&950DT系列产品平台:
+- Ascend 950PR&950DT系列产品平台：
 
 ```sh
 bash scripts/build.sh -soc_type Ascend950 -examples -mssanitizer
 ```
 
-用mssanitizer工具拉起allgather样例进行内存检测
+用mssanitizer工具拉起allgather样例进行内存检测：
 
 ```sh
 cd examples/allgather
@@ -135,9 +135,9 @@ mssanitizer -- bash run.sh -pes 2
 
 ### 内存越界日志
 
-当内存发生越界时工具会先打屏越界地址，越界内存大小、所属kernel，核号、卡号等信息。
+当内存发生越界时工具会先打屏越界地址、越界内存大小、所属kernel、核号、卡号等信息。
 
-随后打屏越界代码的调用栈。可以协助开发快速定位越界问题以及排查代码漏洞。
+随后打屏越界代码的调用栈，可以协助开发快速定位越界问题以及排查代码漏洞。
 
 ![image](figures/debugging_tools/mssanitizer_example.png)
 
@@ -145,4 +145,4 @@ mssanitizer -- bash run.sh -pes 2
 
 ## profiling
 
-shmem提供了Profiling打点工具，通过采集系统时钟周期数并转换为实际时间，精准量化不同Block（计算核）、不同Frame（埋点 ID）下的MTE搬运性能，详细介绍请参考[在示例中使用Profiling工具](../developer_guide/cycle_profiling.md).
+shmem提供了Profiling打点工具，通过采集系统时钟周期数并转换为实际时间，精准量化不同Block（计算核）、不同Frame（埋点 ID）下的MTE搬运性能，详细介绍请参考[在示例中使用Profiling工具](../developer_guide/cycle_profiling.md)。

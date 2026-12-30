@@ -230,7 +230,7 @@ CSV文件包含以下字段：
    错误: 设备ID无效
    ```
 
-   解决方案：使用 `npu-smi info` 检查可用设备，确保device1和device2参数正确
+   解决方案：使用 `npu-smi info` 检查可用设备，确保device1和device2参数正确。
 
 2. **内存分配失败**
 
@@ -238,7 +238,7 @@ CSV文件包含以下字段：
    错误: aclrtMalloc failed
    ```
 
-   解决方案：减小数据量范围或核数，确保设备有足够内存
+   解决方案：减小数据量范围或核数，确保设备有足够内存。
 
 3. **Peer Access失败**
 
@@ -246,7 +246,7 @@ CSV文件包含以下字段：
    错误: aclrtDeviceEnablePeerAccess failed
    ```
 
-   解决方案：确保两个设备之间支持Peer Access
+   解决方案：确保两个设备之间支持Peer Access。
 
 4. **数据验证失败**
 

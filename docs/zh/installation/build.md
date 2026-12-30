@@ -34,7 +34,7 @@ mkdir -p 3rdparty/json && tar -xzf json-3.11.3.tar.gz --strip-components=1 -C 3r
 
 ### 编译
 
-进入shmem的根目录，编译
+进入shmem的根目录，编译。
 
 ```shell
 cd shmem
@@ -48,7 +48,7 @@ bash scripts/build.sh -soc_type Ascend950
 
 ### SHMEM编译相关说明
 
-SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生成版本信息，并创建安装包(默认情况下不会编译RDMA能力、示例、测试、python接口)。后可跟参数，实现不同功能：
+SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生成版本信息，并创建安装包（默认情况下不会编译RDMA能力、示例、测试、python接口）。后可跟参数，实现不同功能：
 
 - `-use_cxx11_abi1`：启用 `C++11 ABI`，默认
 - `-use_cxx11_abi0`：禁用 `C++11 ABI`
@@ -64,7 +64,7 @@ SHMEM的基本编译命令是`bash scripts/build.sh`，默认构建模式下生�
     * 生成同时包含 910/950 后端的 Python wheel `cann_shmem-*.whl`，路径为 `{project_root}/package/{arch}/`
 - `-python_extension`：生成同时包含 910/950 后端的 Python wheel `cann_shmem-*.whl`，路径为 `{project_root}/dist/`
 - `-gendoc`：生成文档
-- `-onlygendoc`: 生成文档，不构建源码
+- `-onlygendoc`：生成文档，不构建源码
 - `-debug`：设置构建类型为 `Debug` 模式
 - `-mssanitizer`：example启用mssanitizer内存检测工具，脚本执行需用mssanitizer拉起任务才能实际生效，allgather样例运行脚本提供了tool选项使用工具。工具使用方法参见[异常检测工具（msSanitizer，MindStudio Sanitizer）](https://www.hiascend.com/document/detail/zh/canncommercial/850/devaids/optool/atlasopdev_16_0039.html) 注：如果开启该选项请确保使用mssanitizer工具拉起算子，如使用其他方式拉起算子可能导致未知错误！
 - `-soc_type`：如果SOC是Ascend950类别，需要增加`-soc_type Ascend950`参数，可以通过`npu-smi info`命令查看，其他SOC可不加该参数。
@@ -115,7 +115,7 @@ target_link_libraries(operator_kernel PRIVATE "${SHMEM_LIB_DIR}/libshmem_device.
 
 ### RDMA参数使用说明
 
-若需要使用 RDMA 功能，需要在编译时开启 `-enable_rdma` 参数。之后用户需要根据服务器类型与使用的网卡种类进行参数配置来配置后端
+若需要使用 RDMA 功能，需要在编译时开启 `-enable_rdma` 参数。之后用户需要根据服务器类型与使用的网卡种类进行参数配置来配置后端。
 
 - Atlas A2系列产品/Atlas A3系列产品平台
   - 仅需要使用 `-enable_rdma` 参数，不需要额外参数，后端使用默认配置
@@ -274,9 +274,9 @@ bash scripts/build.sh -examples -soc_type Ascend950 -multi_link -enable_relay
 
 ### `scripts`目录
 
-   - `install.sh`: 安装脚本
-   - `uninstall.sh`: 卸载脚本
-   - `build.sh`: 编译脚本
+   - `install.sh`：安装脚本
+   - `uninstall.sh`：卸载脚本
+   - `build.sh`：编译脚本
    - `release.sh`：全自动构建与打包脚本
    - `set_env.sh`：SHMEM的环境变量设置文件
    - `preinstall_check.sh`：芯片、版本、拓扑、通信能力和包产物环境检测脚本
@@ -287,7 +287,7 @@ UT（单元测试）测试用例运行脚本。
 
 #### 可选的覆盖率工具
 
-SHMEM 安装和正常使用不需要 `lcov`。`scripts/run.sh` 会在单元测试结束后尝试生成主机端代码覆盖率报告；
+SHMEM 安装和正常使用不需要 `lcov`。`scripts/run.sh` 会在单元测试结束后尝试生成主机端代码覆盖率报告。
 未检测到可用的 `lcov` 时会提示并跳过覆盖率生成，单元测试仍会执行。
 
 需要覆盖率报告时，先安装 `lcov`（包含 `genhtml`）。例如 Ubuntu/Debian 环境可执行：
@@ -311,13 +311,13 @@ GoogleTest 宏生成的函数可能触发 `mismatched end line` 告警；脚本�
 
 #### 执行测试
 
-```sh
+```shell
 bash scripts/run.sh
 ```
 
-提供多种参数支持自定义用例执行
+提供多种参数支持自定义用例执行。
 
-```sh
+```shell
 -ranks          # 总rank数
 -frank          # 该服务器第一个rank
 -ipport         # host:port（脚本自动拼接 tcp://）
@@ -326,7 +326,7 @@ bash scripts/run.sh
 -test_filter    # gtest_filter
 
 # 例如
-bash scripts/run.sh -ranks 4 -fnpu 2 -gnpus 4 -test_filter ScalarP # 会在2-6卡
+bash scripts/run.sh -ranks 4 -fnpu 2 -gnpus 4 -test_filter ScalarP # 会在2-5卡
 bash scripts/run.sh -ranks 8 -ipport 127.0.0.1:8666 -test_filter Init
 
 ```
@@ -344,7 +344,7 @@ bash scripts/run.sh -ranks 8 -ipport 127.0.0.1:8666 -test_filter Init
 
 安装目录
 
-```sh
+```shell
 ${INSTALL_PATH}
     |--shmem
         |--latest

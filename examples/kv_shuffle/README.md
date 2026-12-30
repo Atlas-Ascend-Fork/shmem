@@ -4,13 +4,13 @@
 
 1. **编译项目**
    在 `shmem/` 根目录下执行编译脚本：
-   - Atlas A2系列产品/Atlas A3系列产品平台:
+   - Atlas A2系列产品/Atlas A3系列产品平台：
 
    ```bash
    bash scripts/build.sh -examples
    ```
 
-   - Ascend 950PR&950DT系列产品平台:
+   - Ascend 950PR&950DT系列产品平台：
 
    ```bash
    bash scripts/build.sh -soc_type Ascend950 -examples
@@ -82,7 +82,7 @@ private:
 
 ### torch接口
 
-```py
+```python
 # 创建算子
 kv_shuffle = torch.classes.ShmemOps.KVShuffle()
 # 计算
@@ -96,12 +96,12 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
 
 #### 1. global_shuffle_tensor
 
-- 含义 ：全局shuffle表，存储每个进程的配对信息和操作类型
-- 数据类型 ：PyTorch张量， torch.int64 类型
-- 形状 ：二维数组，形状为 [n_pes, 2] ，其中n_pes是进程总数
-- 内容结构 ：
+- 含义：全局shuffle表，存储每个进程的配对信息和操作类型
+- 数据类型：PyTorch张量，torch.int64 类型
+- 形状：二维数组，形状为 [n_pes, 2]，其中n_pes是进程总数
+- 内容结构：
 
-  ```py
+  ```python
   [
     [pair_rank_0, operation_0],
     [pair_rank_1, operation_1],
@@ -110,7 +110,7 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
   ]
   ```
 
-- 数据限制 ：
+- 数据限制：
   - 必须在NPU设备上（使用 .npu() 方法转换）
   - operation 只能是0或1（0表示发送，1表示接收）
   - 配对关系必须是双向的（A的pair_rank是B，则B的pair_rank必须是A）
@@ -118,19 +118,19 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
 
 #### 2. aclshmem_k_cache_tensor
 
-- 含义 ：指向键缓存全局内存的张量，存储需要进行shuffle操作的键数据块
-- 数据类型 ：PyTorch张量，torch.int8 类型
-- 形状 ：四维数组，形状为 [block_nums, kv_head_num, page_size, head_dim]
-- 数据限制 ：
+- 含义：指向键缓存全局内存的张量，存储需要进行shuffle操作的键数据块
+- 数据类型：PyTorch张量，torch.int8 类型
+- 形状：四维数组，形状为 [block_nums, kv_head_num, page_size, head_dim]
+- 数据限制：
   - 通过 aclshmem_common.malloc_like() 创建的ACL SHMEM共享内存张量
   - 维度顺序必须严格为 [块数, 头数, 页大小, 头维度]
   - 块数必须与 block_nums 参数匹配
 
 #### 3. aclshmem_v_cache_tensor
 
-- 含义 ：指向值缓存全局内存的张量，存储需要进行shuffle操作的值数据块
-- 数据类型 ：PyTorch张量，与 aclshmem_k_cache_tensor 相同
-- 形状 ：四维数组，形状与 aclshmem_k_cache_tensor 相同： [block_nums, kv_head_num, page_size, head_dim]
+- 含义：指向值缓存全局内存的张量，存储需要进行shuffle操作的值数据块
+- 数据类型：PyTorch张量，与 aclshmem_k_cache_tensor 相同
+- 形状：四维数组，形状与 aclshmem_k_cache_tensor 相同：[block_nums, kv_head_num, page_size, head_dim]
 - 数据限制 ：
   - 通过 aclshmem_common.malloc_like() 创建的ACL SHMEM共享内存张量
   - 在NPU设备上
@@ -139,10 +139,10 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
 
 #### 4. src_block_tensor
 
-- 含义 ：源块索引表，指示每个shuffle操作的源块ID
-- 数据类型 ：PyTorch张量， torch.int64 类型
-- 形状 ：一维数组，长度为 block_nums
-- 数据限制 ：
+- 含义：源块索引表，指示每个shuffle操作的源块ID
+- 数据类型：PyTorch张量，torch.int64 类型
+- 形状：一维数组，长度为 block_nums
+- 数据限制：
   - 必须在NPU设备上
   - 数据类型必须是 int64
   - 每个元素的值必须是有效的块ID（0 ≤ src_block_id < block_nums）
@@ -150,10 +150,10 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
 
 #### 5. dst_block_tensor
 
-- 含义 ：目标块索引表，指示每个shuffle操作的目标块ID
-- 数据类型 ：PyTorch张量， torch.int64 类型
-- 形状 ：一维数组，长度为 block_nums
-- 数据限制 ：
+- 含义：目标块索引表，指示每个shuffle操作的目标块ID
+- 数据类型：PyTorch张量，torch.int64 类型
+- 形状：一维数组，长度为 block_nums
+- 数据限制：
   - 必须在NPU设备上
   - 数据类型必须是 int64
   - 每个元素的值必须是有效的块ID（0 ≤ dst_block_id < block_nums）
@@ -163,10 +163,10 @@ kv_shuffle.compute(global_shuffle_tensor, aclshmem_k_cache_tensor,
 
 在PyTorch扩展的C++实现中，以下参数从输入张量中推导出来：
 
-- block_nums ：从 dst_block_tensor.size(0) 获取，表示需要处理的块数量。
-- kv_head_num ：从 KeyCache.size(1) 获取，表示键值数据的头数量。
-- page_size ：从 KeyCache.size(2) 获取，表示每个页面的token数量。
-- head_dim ：从 KeyCache.size(3) 获取，表示每个头的维度。
+- block_nums：从 dst_block_tensor.size(0) 获取，表示需要处理的块数量。
+- kv_head_num：从 KeyCache.size(1) 获取，表示键值数据的头数量。
+- page_size：从 KeyCache.size(2) 获取，表示每个页面的token数量。
+- head_dim：从 KeyCache.size(3) 获取，表示每个头的维度。
 
 ### KVShuffle算子数据流转效果说明
 

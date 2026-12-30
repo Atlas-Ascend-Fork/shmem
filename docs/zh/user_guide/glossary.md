@@ -55,7 +55,7 @@
 | `UBMEM` / `UBmem` | UBMEM | 内存语义 | 华为新一代互联协议，提供内存语义通信。 |
 | `URMA` | Unified Remote Memory Access | 统一远程内存访问 | 华为新一代互联协议，基于 UB 总线，提供类似本地访问语义的远程内存操作能力。 |
 | `PCIe` | Peripheral Component Interconnect Express | 高速外设互联总线 | CPU 与 NPU 等其他外设的连接标准，也用于部分拓扑中的跨组互联。 |
-| `SIO` | **S**erial **I**/**O** Link | SIO 链路/通路 | 昇腾 A3 处理器片内，两个物理 Die （芯片裸片）之间的高速互联通路。 |
+| `SIO` | **S**erial **I**/**O** Link | SIO 链路/通路 | 昇腾 A3 处理器片内，两个物理 Die（芯片裸片）之间的高速互联通路。 |
 | `RoCE` / `ROCE` | RDMA over Converged Ethernet | 基于融合以太网的 RDMA | RDMA 引擎使用的网络协议，常用于跨节点通信。 |
 | `D2D` | Device to Device | 设备到设备 | 本端 NPU Device 内存与对端 NPU Device 内存之间的数据访问或搬运。 |
 | `D2H` | Device to Host | 设备到主机 | 本端 NPU Device 内存到本端 Host 内存的数据通路。 |

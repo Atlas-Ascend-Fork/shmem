@@ -21,7 +21,7 @@ SDMA功能需要CANN 9.0.0-beta.2及以上版本支持。请参考[CANN版本说
     bash scripts/build.sh -examples
     ```
 
-3. 在`shmem/examples/notifywait`目录执行demo:
+3. 在`shmem/examples/notifywait`目录执行demo：
 
     ```bash
     bash run.sh -pes ${PES} -type ${TYPES}
@@ -29,7 +29,7 @@ SDMA功能需要CANN 9.0.0-beta.2及以上版本支持。请参考[CANN版本说
 
     **参数说明**：
     - PES：指定用于运行的设备（NPU）数量，仅支持2、4、8卡，限定单台机器内。
-    - TYPES：指定传输数据类型，当前支持：int，uint8，int64，fp32。
+    - TYPES：指定传输数据类型，当前支持：int、uint8、int64、fp32。
 
 ### 容量与AIV限制
 

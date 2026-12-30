@@ -4,22 +4,22 @@
 
 注意：本example执行依赖多个端口，默认执行脚本会将预留端口设置为1024-2047，可在run.sh中的SHMEM_INSTANCE_PORT_RANGE环境变量中自定义。
 
-使用方式:
+使用方式：
 
-1. 在shmem/目录编译:
-    - Atlas A2系列产品/Atlas A3系列产品平台:
+1. 在shmem/目录编译：
+    - Atlas A2系列产品/Atlas A3系列产品平台：
 
     ```bash
     bash scripts/build.sh -examples
     ```
 
-    - Ascend 950PR&950DT系列产品平台:
+    - Ascend 950PR&950DT系列产品平台：
 
     ```bash
     bash scripts/build.sh -soc_type Ascend950 -examples
     ```
 
-2. 在shmem/examples/multi_instance目录执行demo:
+2. 在shmem/examples/multi_instance目录执行demo：
 
     ```bash
     # 完成PEs卡下的allgather同时验证精度。

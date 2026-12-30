@@ -2,23 +2,23 @@
 
 本样例演示基于 SHMEM 的 allgather 集合通信：各 PE 将本地数据汇聚到所有 PE，同时完成精度验证。默认不开启性能采集，显式指定 `-tool msprof` 后，性能数据输出在 `result.csv` 中。
 
-使用方式:
+使用方式：
 
-1. 在shmem/目录编译:
+1. 在shmem/目录编译：
 
-    - Atlas A2系列产品/Atlas A3系列产品平台:
+    - Atlas A2系列产品/Atlas A3系列产品平台：
 
     ```bash
     bash scripts/build.sh -examples
     ```
 
-    - Ascend 950PR&950DT系列产品平台:
+    - Ascend 950PR&950DT系列产品平台：
 
     ```bash
     bash scripts/build.sh -soc_type Ascend950 -examples
     ```
 
-2. 在shmem/examples/allgather目录执行demo:
+2. 在shmem/examples/allgather目录执行demo：
 
     ```bash
     bash run.sh -pes ${PEs} -type ${TYPEs}
