@@ -15,6 +15,15 @@ ci:
   autoupdate_schedule: monthly
 
 repos:
+  - repo: local
+    hooks:
+      - id: check-license-exact
+        name: check-license-exact
+        entry: python3 tools/pre-commit/check_license_exact.py
+        language: system
+        pass_filenames: true
+        files: \.(cpp|cc|c|h|hpp|py|sh|toml|txt)$|(^|/)CMakeLists\.txt$
+
   # pre-commit 基础检查
   - repo: https://gitcode.com/pre-commit/pre-commit-hooks
     rev: v4.6.0
