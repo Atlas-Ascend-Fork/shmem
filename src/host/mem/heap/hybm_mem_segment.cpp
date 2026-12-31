@@ -229,13 +229,13 @@ bool MemSegment::IsSdmaAccessible(uint32_t superPodId, uint32_t serverId, uint32
         return (deviceId / ASC910B_CONN_RANKS) == (logicDeviceId_ / ASC910B_CONN_RANKS);
     }
 
-    if (superPodId_ == invalidSuperPodId || superPodId == invalidSuperPodId) {
-        SHM_LOG_WARN("The local or remote superPodId values is unset. Initialize superPodId on both hosts.");
-    }
-
     if (superPodId != superPodId_) {
         SHM_LOG_DEBUG("remote superPodId: " << superPodId << ", local superPodId: " << superPodId_ << " cannot reach.");
         return false;
+    }
+    if (superPodId_ == invalidSuperPodId) {
+        SHM_LOG_WARN("The local or remote superPodId values is unset. Initialize superPodId on both hosts.");
+        return serverId == serverId_;
     }
     return true;
 }
@@ -280,13 +280,13 @@ void MemSegmentDevice::LogUnreachableSummary(uint32_t unreachableCnt, bool anySu
           "On 910B, serverIds must match (including the platform default) and both logicDevIds "
           "must be in the same group of "
        << ASC910B_CONN_RANKS
-       << ". On other platforms, SDMA/MTE treats peers with matching superPodIds as reachable, "
-          "even when both use the default value.";
+       << ". On other platforms, SDMA/MTE requires matching superPodIds. "
+          "If both are unset, the effective serverIds must also match.";
     if (!anySuspicious) {
         SHM_LOG_INFO(os.str());
         return;
     }
-    os << " The default superPodId indicates that it is unset. Configure it on the affected hosts as soon as possible.";
+    os << " Configure superPodId for hosts in the same super pod. For independent servers, enable RDMA (RoCE).";
     SHM_LOG_WARN(os.str());
 }
 
