@@ -526,9 +526,9 @@ function fn_build_sphinx()
     [[ "$COVERAGE_TYPE" != "" ]] && return 0
     pip install sphinx
     pip install sphinx_rtd_theme
-    pip install myst_parser
+    pip install "myst_parser==4.0.1"
     pip install breathe
-    pip install linkify-it-py
+    pip install "linkify-it-py==2.0.3"
 }
 
 function fn_gen_doc()
